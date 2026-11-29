@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
             AudioRecord mic=null;
             AcousticEchoCanceler aec=null;
             OnlineStream stream=null;
+            audio.soniqo.speech.VadDetector vad=null;
             try {
                 if (speechId!=id || !foreground) return;
                 if (engine==null) {
@@ -83,21 +84,31 @@ public class MainActivity extends Activity {
                     aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
                     if(aec!=null) aec.setEnabled(true);
                 }
+                java.io.File dir=new java.io.File(getFilesDir(),"soniqo-vad");
+                dir.mkdirs();
+                java.io.File modelFile=new java.io.File(dir,"silero-vad.onnx");
+                try(java.io.InputStream in=getAssets().open("vad/silero-vad.onnx"); java.io.FileOutputStream out=new java.io.FileOutputStream(modelFile)){
+                    byte[] b=new byte[8192]; int count; while((count=in.read(b))!=-1)out.write(b,0,count);
+                }
+                vad=audio.soniqo.speech.VadDetector.Companion.invoke(new audio.soniqo.speech.VadConfig(dir.getAbsolutePath(),0.5f,0.35f,0.15f,0.55f,0.6f,15f,false));
                 stream=engine.createStream("");
                 mic.startRecording();
                 sendSpeech(reply,id,"start","",false);
-                short[] pcm=new short[800];
+                short[] pcm=new short[512];
+                boolean heard=false;
                 String last="";
                 while(speechId==id && foreground) {
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
                     float[] samples=new float[n];
                     for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
+                    if(n==512)vad.pushAudio(samples);
+                    if(vad.isSpeaking())heard=true;
                     stream.acceptWaveform(samples,16000);
                     while(engine.isReady(stream)) engine.decode(stream);
                     String value=engine.getResult(stream).getText().trim();
-                    boolean endpoint=engine.isEndpoint(stream);
-                    if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
+                    boolean endpoint=engine.isEndpoint(stream) || (heard && !vad.isSpeaking());
+                    if(heard && !value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
                         if(endpoint || value.matches("(?iu)^(sus|dur|devam et)$")) sendSpeech(reply,id,"result",value,endpoint);
@@ -105,7 +116,7 @@ public class MainActivity extends Activity {
                     }
                     if(endpoint) {
                         if(!last.isEmpty()) sendSpeech(reply,id,"speechend","",false);
-                        engine.reset(stream); last="";
+                        engine.reset(stream); last=""; heard=false;
                     }
                 }
             } catch(Throwable e) {
@@ -115,6 +126,7 @@ public class MainActivity extends Activity {
                 if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
                 if(aec!=null)aec.release();
                 if(stream!=null)stream.release();
+                if(vad!=null)vad.close();
                 sendSpeech(reply,id,"end","",false);
             }
         });
