@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace 'tr.com.kumtas.yakut'
-    compileSdk 35
+    compileSdk 37
 
     defaultConfig {
         applicationId 'tr.com.kumtas.yakut'
@@ -20,6 +20,7 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    packaging { jniLibs { pickFirsts += ['**/libc++_shared.so', '**/libonnxruntime.so'] } }
     androidResources {
         noCompress += ['onnx']
     }
