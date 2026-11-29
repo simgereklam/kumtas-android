@@ -15,10 +15,108 @@ import android.webkit.WebResourceRequest;
 import android.webkit.PermissionRequest;
 import android.webkit.JavascriptInterface;
 import android.view.WindowManager;
+import android.media.AudioRecord;
+import android.media.AudioFormat;
+import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import androidx.webkit.JavaScriptReplyProxy;
+import com.k2fsa.sherpa.onnx.*;
+import org.json.JSONObject;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
 
 public class MainActivity extends Activity {
 
     private WebView webView;
+    private final ExecutorService speechWorker = Executors.newSingleThreadExecutor();
+    private volatile int speechId = -1;
+    private volatile boolean foreground = true;
+    private OnlineRecognizer engine;
+    private int permissionId = -1;
+    private JavaScriptReplyProxy permissionReply;
+
+    private void sendSpeech(JavaScriptReplyProxy reply, int id, String type, String value, boolean fin) {
+        runOnUiThread(() -> {
+            try {
+                JSONObject m = new JSONObject();
+                m.put("id", id); m.put("type", type);
+                m.put("text", value); m.put("final", fin);
+                reply.postMessage(m.toString());
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void startNative(int id, JavaScriptReplyProxy reply) {
+        if (!foreground) { sendSpeech(reply,id,"end","",false); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissionId=id; permissionReply=reply;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);
+            return;
+        }
+        speechId=id;
+        speechWorker.execute(() -> {
+            AudioRecord mic=null;
+            AcousticEchoCanceler aec=null;
+            OnlineStream stream=null;
+            try {
+                if (speechId!=id || !foreground) return;
+                if (engine==null) {
+                    OnlineRecognizerConfig cfg=new OnlineRecognizerConfig();
+                    OnlineModelConfig model=cfg.getModelConfig();
+                    model.getTransducer().setEncoder("seda/encoder.int8.onnx");
+                    model.getTransducer().setDecoder("seda/decoder.onnx");
+                    model.getTransducer().setJoiner("seda/joiner.int8.onnx");
+                    model.setTokens("seda/tokens.txt");
+                    model.setNumThreads(2);
+                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.7f);
+                    engine=new OnlineRecognizer(getAssets(),cfg);
+                }
+                int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
+                    if(aec!=null) aec.setEnabled(true);
+                }
+                stream=engine.createStream("");
+                mic.startRecording();
+                sendSpeech(reply,id,"start","",false);
+                short[] pcm=new short[800];
+                String last="";
+                while(speechId==id && foreground) {
+                    int n=mic.read(pcm,0,pcm.length);
+                    if(n<=0) throw new IllegalStateException("microphone read");
+                    float[] samples=new float[n];
+                    for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
+                    stream.acceptWaveform(samples,16000);
+                    while(engine.isReady(stream)) engine.decode(stream);
+                    String value=engine.getResult(stream).getText().trim();
+                    boolean endpoint=engine.isEndpoint(stream);
+                    if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
+                        if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
+                        sendSpeech(reply,id,"result",value,endpoint);
+                        last=value;
+                    }
+                    if(endpoint) {
+                        if(!last.isEmpty()) sendSpeech(reply,id,"speechend","",false);
+                        engine.reset(stream); last="";
+                    }
+                }
+            } catch(Throwable e) {
+                android.util.Log.e("YakutSpeech","Native recognition failed",e);
+                sendSpeech(reply,id,"error","audio-capture",false);
+            } finally {
+                if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
+                if(aec!=null)aec.release();
+                if(stream!=null)stream.release();
+                sendSpeech(reply,id,"end","",false);
+            }
+        });
+    }
+
     private PermissionRequest pendingRequest;
     private AudioManager audioManager;
     private int previousAudioMode;
@@ -149,6 +247,22 @@ public class MainActivity extends Activity {
 
         }, "KumtasNativeBridge");
 
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+            && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            HashSet<String> origins=new HashSet<>(Arrays.asList("https://"+HOST,"https://www."+HOST));
+            WebViewCompat.addWebMessageListener(webView,"YakutMic",origins,
+                (view,message,origin,mainFrame,reply)-> {
+                    if(!mainFrame || !trusted(origin))return;
+                    String data=message.getData();
+                    if(data==null)return;
+                    try {
+                        int id=Integer.parseInt(data.substring(data.indexOf(':')+1));
+                        if(data.startsWith("start:"))startNative(id,reply);
+                        else if(data.startsWith("stop:") && speechId==id)speechId=-1;
+                    }catch(Exception ignored){}
+                });
+            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=0;class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.final; r.onresult?.({results:[a],resultIndex:0});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
+        }
         webView.loadUrl("https://" + HOST + "/?yakutapk=1");
     }
 
@@ -179,11 +293,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        foreground=true;
         enableNormalAudioMode();
     }
 
     @Override
     protected void onPause() {
+        foreground=false;
+        speechId=-1;
         restoreAudioMode();
         super.onPause();
     }
@@ -196,6 +313,13 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(
             requestCode, permissions, grantResults);
 
+        if(requestCode==101 && permissionReply!=null) {
+            JavaScriptReplyProxy reply=permissionReply;
+            int id=permissionId;
+            permissionReply=null;
+            if(grantResults.length>0 && grantResults[0]==PackageManager.PERMISSION_GRANTED)startNative(id,reply);
+            else {sendSpeech(reply,id,"error","not-allowed",false);sendSpeech(reply,id,"end","",false);}
+        }
         if (requestCode == 100 && pendingRequest != null) {
 
             if (grantResults.length > 0
@@ -225,6 +349,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        foreground=false; speechId=-1;
+        speechWorker.execute(()->{if(engine!=null)engine.release();});
+        speechWorker.shutdown();
         restoreAudioMode();
 
         if (webView != null) {
