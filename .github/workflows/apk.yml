@@ -49,6 +49,11 @@ jobs:
         run: |
           curl --fail --location --retry 3 https://huggingface.co/atasoglu/seda-v0.2/resolve/main/README.md -o app/src/main/assets/seda/README.md
 
+      - name: Download Soniqo Silero VAD
+        run: |
+          mkdir -p app/src/main/assets/vad
+          curl --fail --location --retry 3 https://huggingface.co/soniqo/Silero-VAD-v5-ONNX/resolve/main/silero-vad.onnx -o app/src/main/assets/vad/silero-vad.onnx
+
       - name: Build APK
         run: gradle assembleDebug
 
