@@ -192,6 +192,16 @@ public class MainActivity extends Activity {
         webView.getSettings().setAllowContentAccess(false);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri=request.getUrl();
+                if(trusted(uri) && "/yakut-v9.js".equals(uri.getPath())){
+                    try{return new android.webkit.WebResourceResponse("application/javascript","UTF-8",getAssets().open("yakut-apk.js"));}
+                    catch(java.io.IOException e){android.util.Log.e("YakutSpeech","APK script missing",e);}
+                }
+                return super.shouldInterceptRequest(view,request);
+            }
+
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
