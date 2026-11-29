@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     private WebView webView;
     private final ExecutorService speechWorker = Executors.newSingleThreadExecutor();
     private volatile int speechId = -1;
+    private volatile JavaScriptReplyProxy activeReply;
+    private volatile boolean recorderRunning=false;
     private volatile boolean foreground = true;
     private OnlineRecognizer engine;
     private int permissionId = -1;
@@ -57,14 +59,17 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);
             return;
         }
+        activeReply=reply;
         speechId=id;
+        if(recorderRunning)return;
+        recorderRunning=true;
         speechWorker.execute(() -> {
             AudioRecord mic=null;
             AcousticEchoCanceler aec=null;
             android.media.audiofx.NoiseSuppressor ns=null;
             OnlineStream stream=null;
             try {
-                if (speechId!=id || !foreground) return;
+                if (!foreground) return;
                 if (engine==null) {
                     OnlineRecognizerConfig cfg=new OnlineRecognizerConfig();
                     OnlineModelConfig model=cfg.getModelConfig();
@@ -90,12 +95,16 @@ public class MainActivity extends Activity {
                 }
                 stream=engine.createStream("");
                 mic.startRecording();
-                sendSpeech(reply,id,"start","",false);
+                int boundId=-1;
+                JavaScriptReplyProxy boundReply=null;
                 short[] pcm=new short[800];
                 String last="";
-                while(speechId==id && foreground) {
+                while(foreground) {
+                    int target=speechId;
+                    if(target!=boundId){engine.reset(stream);last="";boundId=target;boundReply=activeReply;if(target>=0)sendSpeech(boundReply,target,"start","",false);}
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
+                    if(boundId<0 || speechId!=boundId)continue;
                     float[] samples=new float[n];
                     for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
                     stream.acceptWaveform(samples,16000);
@@ -103,35 +112,36 @@ public class MainActivity extends Activity {
                     String value=engine.getResult(stream).getText().trim();
                     boolean endpoint=engine.isEndpoint(stream);
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
-                        if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
+                        if(last.isEmpty()) sendSpeech(boundReply,boundId,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
                         String normalized=value.toLowerCase(new java.util.Locale("tr","TR")).replaceAll("[\\p{Punct}]+"," ").trim();
                         java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|dur+|devam et)(?:\\s+lütfen)?$").matcher(normalized);
                         if(control.find()) {
                             String command=control.group(1).startsWith("dur")?"dur":control.group(1).startsWith("sus")?"sus":"devam et";
-                            sendSpeech(reply,id,"result",command,true);
-                            sendSpeech(reply,id,"speechend","",false);
+                            sendSpeech(boundReply,boundId,"result",command,true);
+                            sendSpeech(boundReply,boundId,"speechend","",false);
                             android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
                             engine.reset(stream); last="";
                             continue;
                         }
-                        if(endpoint) sendSpeech(reply,id,"result",value,true);
+                        if(endpoint) sendSpeech(boundReply,boundId,"result",value,true);
                         last=value;
                     }
                     if(endpoint) {
-                        if(!last.isEmpty()) sendSpeech(reply,id,"speechend","",false);
+                        if(!last.isEmpty()) sendSpeech(boundReply,boundId,"speechend","",false);
                         engine.reset(stream); last="";
                     }
                 }
             } catch(Throwable e) {
                 android.util.Log.e("YakutSpeech","Native recognition failed",e);
-                sendSpeech(reply,id,"error","audio-capture",false);
+                sendSpeech(activeReply,speechId,"error","audio-capture",false);
             } finally {
                 if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
                 if(aec!=null)aec.release();
                 if(ns!=null)ns.release();
                 if(stream!=null)stream.release();
-                sendSpeech(reply,id,"end","",false);
+                recorderRunning=false;
+                sendSpeech(activeReply,speechId,"end","",false);
             }
         });
     }
@@ -287,7 +297,7 @@ public class MainActivity extends Activity {
                     try {
                         int id=Integer.parseInt(data.substring(data.indexOf(':')+1));
                         if(data.startsWith("start:"))startNative(id,reply);
-                        else if(data.startsWith("stop:") && speechId==id)speechId=-1;
+                        else if(data.startsWith("stop:") && speechId==id){speechId=-1;sendSpeech(reply,id,"end","",false);}
                     }catch(Exception ignored){}
                 });
             WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=Math.floor(Math.random()*1000000000);class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;this.finals=[];current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();if(current===this){current=null;queueMicrotask(()=>this.onend?.({}));}}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let t=m.text;let n=t.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim();if(m.final&&/^(?:(?:yakut|bana|lutfen) )*(?:(?:bu |bulundugumuz )?sayfa(?:yi| hakkinda|daki bilgileri|yi bana)? )?(?:anlat|anlatir misin|bilgi ver|bilgi verir misin|bilgi verebilir misin|ozetle)(?: lutfen)?$/.test(n))t='sayfa hakkında bilgi ver';let a=[{transcript:t,confidence:0.9}];a.isFinal=m.final;let index=r.finals.length;let results=r.finals.concat([a]);if(m.final)r.finals.push(a);r.onresult?.({results:results,resultIndex:index});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
