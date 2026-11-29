@@ -72,7 +72,9 @@ public class MainActivity extends Activity {
                     model.getTransducer().setJoiner("seda/joiner.int8.onnx");
                     model.setTokens("seda/tokens.txt");
                     model.setNumThreads(2);
-                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.7f);
+                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.9f);
+                    cfg.setDecodingMethod("modified_beam_search");
+                    cfg.setMaxActivePaths(4);
                     engine=new OnlineRecognizer(getAssets(),cfg);
                 }
                 int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
