@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
         speechWorker.execute(() -> {
             AudioRecord mic=null;
             AcousticEchoCanceler aec=null;
+            android.media.audiofx.NoiseSuppressor ns=null;
             OnlineStream stream=null;
             try {
                 if (speechId!=id || !foreground) return;
@@ -82,6 +83,10 @@ public class MainActivity extends Activity {
                 if (AcousticEchoCanceler.isAvailable()) {
                     aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
                     if(aec!=null) aec.setEnabled(true);
+                }
+                if(android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                    ns=android.media.audiofx.NoiseSuppressor.create(mic.getAudioSessionId());
+                    if(ns!=null)ns.setEnabled(true);
                 }
                 stream=engine.createStream("");
                 mic.startRecording();
@@ -114,6 +119,7 @@ public class MainActivity extends Activity {
             } finally {
                 if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
                 if(aec!=null)aec.release();
+                if(ns!=null)ns.release();
                 if(stream!=null)stream.release();
                 sendSpeech(reply,id,"end","",false);
             }
