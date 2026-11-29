@@ -127,7 +127,14 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl("https://" + HOST + "/");
+       webView.addJavascriptInterface(new Object() {
+    @android.webkit.JavascriptInterface
+    public boolean isAndroidApp() {
+        return true;
+    }
+}, "KumtasNativeBridge");
+
+webView.loadUrl("https://" + HOST + "/?yakutapk=1");
     }
 
     @Override
