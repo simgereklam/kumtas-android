@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
                     boolean endpoint=engine.isEndpoint(stream);
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
+                        if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
                         sendSpeech(reply,id,"result",value,endpoint);
                         last=value;
                     }
@@ -263,7 +264,7 @@ public class MainActivity extends Activity {
                         else if(data.startsWith("stop:") && speechId==id)speechId=-1;
                     }catch(Exception ignored){}
                 });
-            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=0;class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.final; r.onresult?.({results:[a],resultIndex:0});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
+            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=0;class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;this.finals=[];current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.final;let index=r.finals.length;let results=r.finals.concat([a]);if(m.final)r.finals.push(a);r.onresult?.({results:results,resultIndex:index});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
         }
         webView.loadUrl("https://" + HOST + "/?yakutapk=1");
     }
