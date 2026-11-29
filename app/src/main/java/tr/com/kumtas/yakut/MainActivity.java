@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
                     model.getTransducer().setJoiner("seda/joiner.int8.onnx");
                     model.setTokens("seda/tokens.txt");
                     model.setNumThreads(2);
-                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.35f);
+                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.45f);
                     cfg.setDecodingMethod("modified_beam_search");
                     cfg.setMaxActivePaths(4);
                     engine=new OnlineRecognizer(getAssets(),cfg);
@@ -186,6 +186,10 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
 
                 if (trusted(uri)) {
+                    if(request.isForMainFrame() && uri.getQueryParameter("yakutapk")==null) {
+                        view.loadUrl(uri.buildUpon().appendQueryParameter("yakutapk","1").build().toString());
+                        return true;
+                    }
                     return false;
                 }
 
@@ -276,7 +280,7 @@ public class MainActivity extends Activity {
                         else if(data.startsWith("stop:") && speechId==id)speechId=-1;
                     }catch(Exception ignored){}
                 });
-            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=Math.floor(Math.random()*1000000000);class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;this.finals=[];current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let t=m.text;let n=t.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim();if(m.final&&/^(?:(?:yakut|bana|lutfen) )*(?:(?:bu |bulundugumuz )?sayfa(?:yi| hakkinda|daki bilgileri|yi bana)? )?(?:anlat|anlatir misin|bilgi ver|bilgi verir misin|bilgi verebilir misin|ozetle)(?: lutfen)?$/.test(n))t='sayfa hakkında bilgi ver';let a=[{transcript:t,confidence:0.9}];a.isFinal=m.final;let index=r.finals.length;let results=r.finals.concat([a]);if(m.final)r.finals.push(a);r.onresult?.({results:results,resultIndex:index});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
+            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=Math.floor(Math.random()*1000000000);class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;this.finals=[];current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();if(current===this){current=null;queueMicrotask(()=>this.onend?.({}));}}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let t=m.text;let n=t.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim();if(m.final&&/^(?:(?:yakut|bana|lutfen) )*(?:(?:bu |bulundugumuz )?sayfa(?:yi| hakkinda|daki bilgileri|yi bana)? )?(?:anlat|anlatir misin|bilgi ver|bilgi verir misin|bilgi verebilir misin|ozetle)(?: lutfen)?$/.test(n))t='sayfa hakkında bilgi ver';let a=[{transcript:t,confidence:0.9}];a.isFinal=m.final;let index=r.finals.length;let results=r.finals.concat([a]);if(m.final)r.finals.push(a);r.onresult?.({results:results,resultIndex:index});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
         }
         webView.loadUrl("https://" + HOST + "/?yakutapk=1");
     }
