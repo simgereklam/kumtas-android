@@ -1,3 +1,4 @@
+
 package tr.com.kumtas.yakut;
 
 import android.Manifest;
@@ -6,17 +7,22 @@ import android.os.Bundle;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.media.AudioManager;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.PermissionRequest;
+import android.webkit.JavascriptInterface;
 import android.view.WindowManager;
 
 public class MainActivity extends Activity {
 
     private WebView webView;
     private PermissionRequest pendingRequest;
+    private AudioManager audioManager;
+    private int previousAudioMode;
+    private boolean audioModeChanged = false;
 
     private static final String HOST =
         "xn--kentseldnm-lcb7ea99k.com.tr";
@@ -45,6 +51,12 @@ public class MainActivity extends Activity {
 
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
+
+        audioManager =
+            (AudioManager) getSystemService(AUDIO_SERVICE);
+
+        enableCommunicationMode();
+
         webView.getSettings()
             .setMediaPlaybackRequiresUserGesture(false);
 
@@ -127,14 +139,52 @@ public class MainActivity extends Activity {
             }
         });
 
-       webView.addJavascriptInterface(new Object() {
-    @android.webkit.JavascriptInterface
-    public boolean isAndroidApp() {
-        return true;
-    }
-}, "KumtasNativeBridge");
+        webView.addJavascriptInterface(new Object() {
 
-webView.loadUrl("https://" + HOST + "/?yakutapk=1");
+            @JavascriptInterface
+            public boolean isAndroidApp() {
+                return true;
+            }
+
+        }, "KumtasNativeBridge");
+
+        webView.loadUrl("https://" + HOST + "/?yakutapk=1");
+    }
+
+    private void enableCommunicationMode() {
+        if (audioManager != null && !audioModeChanged) {
+            try {
+                previousAudioMode = audioManager.getMode();
+
+                audioManager.setMode(
+                    AudioManager.MODE_IN_COMMUNICATION
+                );
+
+                audioModeChanged = true;
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void restoreAudioMode() {
+        if (audioManager != null && audioModeChanged) {
+            try {
+                audioManager.setMode(previousAudioMode);
+            } catch (Exception ignored) {}
+
+            audioModeChanged = false;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        enableCommunicationMode();
+    }
+
+    @Override
+    protected void onPause() {
+        restoreAudioMode();
+        super.onPause();
     }
 
     @Override
@@ -170,5 +220,20 @@ webView.loadUrl("https://" + HOST + "/?yakutapk=1");
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        restoreAudioMode();
+
+        if (webView != null) {
+            webView.removeJavascriptInterface(
+                "KumtasNativeBridge"
+            );
+            webView.stopLoading();
+            webView.destroy();
+        }
+
+        super.onDestroy();
     }
 }
