@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
-                        sendSpeech(reply,id,"result",value,endpoint);
+                        if(endpoint || value.matches("(?iu)^(sus|dur|devam et)$")) sendSpeech(reply,id,"result",value,endpoint);
                         last=value;
                     }
                     if(endpoint) {
@@ -166,6 +166,12 @@ public class MainActivity extends Activity {
         webView.getSettings().setAllowContentAccess(false);
 
         webView.setWebViewClient(new WebViewClient() {
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                speechId=-1;
+                super.onPageStarted(view,url,icon);
+            }
 
             @Override
             public boolean shouldOverrideUrlLoading(
@@ -264,7 +270,7 @@ public class MainActivity extends Activity {
                         else if(data.startsWith("stop:") && speechId==id)speechId=-1;
                     }catch(Exception ignored){}
                 });
-            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=0;class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;this.finals=[];current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let t=m.text;let n=t.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim();if(m.final&&/^(?:(?:yakut|bana|lutfen) )*(?:(?:bu |bulundugumuz )?sayfa(?:yi| hakkinda|daki bilgileri|yi bana)? )?(?:anlat|anlatir misin|bilgi ver|bilgi verir misin|bilgi verebilir misin|ozetle)(?: lutfen)?$/.test(n))t='sayfa hakkında bilgi ver';let a=[{transcript:t,confidence:0.9}];a.isFinal=m.final;let index=r.finals.length;let results=r.finals.concat([a]);if(m.final)r.finals.push(a);r.onresult?.({results:results,resultIndex:index});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
+            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=Math.floor(Math.random()*1000000000);class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;this.finals=[];current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let t=m.text;let n=t.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim();if(m.final&&/^(?:(?:yakut|bana|lutfen) )*(?:(?:bu |bulundugumuz )?sayfa(?:yi| hakkinda|daki bilgileri|yi bana)? )?(?:anlat|anlatir misin|bilgi ver|bilgi verir misin|bilgi verebilir misin|ozetle)(?: lutfen)?$/.test(n))t='sayfa hakkında bilgi ver';let a=[{transcript:t,confidence:0.9}];a.isFinal=m.final;let index=r.finals.length;let results=r.finals.concat([a]);if(m.final)r.finals.push(a);r.onresult?.({results:results,resultIndex:index});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
         }
         webView.loadUrl("https://" + HOST + "/?yakutapk=1");
     }
