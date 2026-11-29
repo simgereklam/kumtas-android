@@ -38,7 +38,7 @@ jobs:
       - name: Download Turkish SEDA Model
         run: |
           mkdir -p app/src/main/assets/seda
-          BASE="https://huggingface.co/atasoglu/seda-v0.2/resolve/main/c32"
+          BASE="https://huggingface.co/atasoglu/seda-v0.1/resolve/b5cf32ae4936968b284df3f1c4c79714af71e1fe"
           for FILE in encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt; do
             curl --fail --location --retry 3 \
               "$BASE/$FILE" \
@@ -47,7 +47,7 @@ jobs:
 
       - name: Include SEDA model attribution
         run: |
-          curl --fail --location --retry 3 https://huggingface.co/atasoglu/seda-v0.2/resolve/main/README.md -o app/src/main/assets/seda/README.md
+          curl --fail --location --retry 3 https://huggingface.co/atasoglu/seda-v0.1/resolve/b5cf32ae4936968b284df3f1c4c79714af71e1fe/README.md -o app/src/main/assets/seda/README.md
 
       - name: Download Soniqo Silero VAD
         run: |
