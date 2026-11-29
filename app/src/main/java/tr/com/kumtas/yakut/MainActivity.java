@@ -105,7 +105,15 @@ public class MainActivity extends Activity {
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
-                        if(endpoint || value.matches("(?iu)^(sus|dur|devam et)$")) sendSpeech(reply,id,"result",value,endpoint);
+                        String normalized=value.toLowerCase(new java.util.Locale("tr","TR")).replaceAll("[\\p{Punct}]+"," ").trim();
+                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus|dur|devam et)(?:\\s+lütfen)?$").matcher(normalized);
+                        if(control.find()) {
+                            sendSpeech(reply,id,"result",control.group(1),true);
+                            android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
+                            engine.reset(stream); last="";
+                            continue;
+                        }
+                        if(endpoint) sendSpeech(reply,id,"result",value,true);
                         last=value;
                     }
                     if(endpoint) {
