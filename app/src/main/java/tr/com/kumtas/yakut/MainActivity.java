@@ -55,7 +55,8 @@ public class MainActivity extends Activity {
         audioManager =
             (AudioManager) getSystemService(AUDIO_SERVICE);
 
-        enableCommunicationMode();
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        enableNormalAudioMode();
 
         webView.getSettings()
             .setMediaPlaybackRequiresUserGesture(false);
@@ -151,13 +152,13 @@ public class MainActivity extends Activity {
         webView.loadUrl("https://" + HOST + "/?yakutapk=1");
     }
 
-    private void enableCommunicationMode() {
+    private void enableNormalAudioMode() {
         if (audioManager != null && !audioModeChanged) {
             try {
                 previousAudioMode = audioManager.getMode();
 
                 audioManager.setMode(
-                    AudioManager.MODE_IN_COMMUNICATION
+                    AudioManager.MODE_NORMAL
                 );
 
                 audioModeChanged = true;
@@ -178,7 +179,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        enableCommunicationMode();
+        enableNormalAudioMode();
     }
 
     @Override
