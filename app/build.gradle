@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace 'tr.com.kumtas.yakut'
-    compileSdk 37
+    compileSdk 35
 
     defaultConfig {
         applicationId 'tr.com.kumtas.yakut'
-        minSdk 26
+        minSdk 23
         targetSdk 35
         versionCode 3
-        versionName '1.2-soniqo'
+        versionName '1.3-sherpa'
     }
 
     compileOptions {
@@ -20,14 +20,12 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
-    packaging { jniLibs { pickFirsts += ['**/libc++_shared.so', '**/libonnxruntime.so'] } }
     androidResources {
         noCompress += ['onnx']
     }
 }
 
 dependencies {
-    implementation 'audio.soniqo:speech:0.0.28'
     implementation 'androidx.browser:browser:1.8.0'
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
