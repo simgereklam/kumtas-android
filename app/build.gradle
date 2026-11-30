@@ -31,3 +31,22 @@ dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
     implementation files('libs/sherpa-onnx-2.0.3.aar')
 }
+
+ // Bundle original Emel recordings at build time; website repository is read-only.
+ def emelDir = layout.buildDirectory.dir('generated/emelAssets')
+ tasks.register('bundleEmel', Exec) {
+     outputs.dir(emelDir)
+     commandLine 'bash', '-c', '''
+ set -eu
+ tmp=$(mktemp -d)
+ trap 'rm -rf "$tmp"' EXIT
+ git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git "$tmp/site"
+ git -C "$tmp/site" sparse-checkout set yakut-sesler
+ mkdir -p "$1"
+ cp -R "$tmp/site/yakut-sesler" "$1/"
+ cp "$tmp/site/yakut-site-voice.js" "$1/"
+ test "$(find "$1/yakut-sesler" -name '*.mp3' | wc -l)" -gt 0
+ ''', 'bundle-emel', emelDir.get().asFile.absolutePath
+ }
+ android.sourceSets.main.assets.srcDir(emelDir)
+ tasks.named('preBuild').configure { dependsOn('bundleEmel') }
