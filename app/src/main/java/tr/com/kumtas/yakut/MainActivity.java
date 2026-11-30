@@ -76,6 +76,12 @@ public class MainActivity extends Activity {
                     cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.8f);
                     cfg.setDecodingMethod("modified_beam_search");
                     cfg.setMaxActivePaths(4);
+                    try(java.io.InputStream hot=getAssets().open("seda/hotwords.txt")){
+                        if(hot.read()!=-1){
+                            cfg.setHotwordsFile("seda/hotwords.txt");
+                            cfg.setHotwordsScore(1.5f);
+                        }
+                    }catch(java.io.IOException ignored){}
                     engine=new OnlineRecognizer(getAssets(),cfg);
                 }
                 int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
