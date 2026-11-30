@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
                 m.put("id", id); m.put("type", type);
                 m.put("text", value); m.put("final", fin);
                 reply.postMessage(m.toString());
-            } catch (Exception ignored) {}
+            } catch (Exception e) { android.util.Log.w("YakutSpeech","Reply failed: "+type,e); }
         });
     }
 
@@ -118,7 +118,9 @@ public class MainActivity extends Activity {
                             sendSpeech(reply,id,"result",command,true);
                             sendSpeech(reply,id,"speechend","",false);
                             android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
-                            engine.reset(stream); last="";
+                            stream.release();
+                            stream=engine.createStream("");
+                            last="";
                             continue;
                         }
                         if(endpoint) sendSpeech(reply,id,"result",value,true);
