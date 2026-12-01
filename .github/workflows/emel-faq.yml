@@ -1,0 +1,54 @@
+name: Generate Emel FAQ audio
+on:
+  push:
+    paths:
+      - '.github/workflows/emel-faq.yml'
+      - 'voice-production/*.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install edge-tts
+      - run: |
+          python - <<'PY'
+          import asyncio, json, hashlib
+          from pathlib import Path
+          import edge_tts
+          async def main():
+              out=Path('generated-emel')
+              out.mkdir(exist_ok=True)
+              entries=[]
+              for f in sorted(Path('voice-production').glob('faq-extra-tr*.json')):
+                  data=json.loads(f.read_text())
+                  if isinstance(data,dict):
+                      data=next(v for v in data.values() if isinstance(v,list))
+                  entries.extend(data)
+              manifest={}
+              for item in entries:
+                  answer=item['answer']
+                  name=hashlib.sha256(answer.encode()).hexdigest()[:24]+'.mp3'
+                  dest=out/name
+                  for attempt in range(4):
+                      try:
+                          await edge_tts.Communicate(answer,'tr-TR-EmelNeural').save(str(dest))
+                          assert dest.stat().st_size>100
+                          break
+                      except Exception:
+                          if attempt==3: raise
+                          await asyncio.sleep(2**attempt)
+                  manifest[item['question']]={'answer':answer,'file':name}
+              assert len(manifest)==58, len(manifest)
+              (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
+          asyncio.run(main())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emel-faq-mp3
+          path: generated-emel/
