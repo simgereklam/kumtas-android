@@ -1,0 +1,102 @@
+[
+  {
+    "question": "Yapı denetimi ne yapar?",
+    "answer": "Yapının proje ve ilgili teknik kurallara uygunluğunu denetler.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Beton numunesi neden alınır?",
+    "answer": "Betonun dayanımının kontrol edilmesi için numuneler alınır ve laboratuvarda test edilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Donatı pas payı nedir?",
+    "answer": "Beton yüzeyi ile donatı arasındaki koruyucu beton kalınlığıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Teminat mektubu ne işe yarar?",
+    "answer": "Sözleşmede belirtilen yükümlülükler için belirli koşullarda mali güvence sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "İş programı nedir?",
+    "answer": "İnşaat aşamalarının sürelerini ve birbirleriyle ilişkisini gösteren plandır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Geçici kabul nedir?",
+    "answer": "Tamamlanan işin sözleşme koşullarına göre incelenmesi ve varsa eksiklerinin belirlenmesi aşamasıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Teslimde nelere bakılmalı?",
+    "answer": "Bağımsız bölüm, tesisatlar, ortak alanlar, sözleşmedeki malzemeler ve teslim belgeleri kontrol edilmelidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Brüt ve net alan farkı nedir?",
+    "answer": "Net alan kullanılabilir iç alanı ifade eder. Brüt alan hesabının kapsamı kullanılan tanıma göre değişebilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "İpotekli daire dönüşüme girebilir mi?",
+    "answer": "Tapu kayıtları, kredi sözleşmesi ve dönüşüm işlemleri birlikte değerlendirilmelidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Mirasçılar dönüşümde ne yapmalı?",
+    "answer": "Mirasçılık ve tapu kayıtları netleştirilmeli, temsil ve karar işlemleri için hukuki destek alınmalıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Bodrumda su neden oluşur?",
+    "answer": "Yeraltı suyu, drenaj eksikliği, tesisat kaçağı veya yalıtım sorunları araştırılmalıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Drenaj ne işe yarar?",
+    "answer": "Yapı çevresindeki suyun kontrollü biçimde uzaklaştırılmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Radye temel nedir?",
+    "answer": "Yapı yüklerini geniş bir temel plağı üzerinden zemine aktaran temel sistemidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Perde beton nedir?",
+    "answer": "Taşıyıcı sistemde yatay ve düşey yüklerin karşılanmasına katkı sağlayan betonarme duvar elemanıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Isı köprüsü nedir?",
+    "answer": "Yapı kabuğunda ısının daha kolay geçtiği bölgedir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Çatı yalıtımı neden yapılır?",
+    "answer": "Isı kaybını ve su girişini azaltmak için uygun çatı katmanları tasarlanır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Yangın merdiveni neden gerekir?",
+    "answer": "Yangın sırasında güvenli tahliyeye yardımcı olur. Gereklilikleri yapı özelliklerine ve mevzuata bağlıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Otopark sayısı nasıl belirlenir?",
+    "answer": "Yapının kullanım türü, proje özellikleri ve geçerli otopark mevzuatı birlikte değerlendirilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Malzeme değişikliği yapılabilir mi?",
+    "answer": "Değişiklikler sözleşme, teknik şartname ve gerekli onaylar çerçevesinde değerlendirilmelidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Şantiye güvenliğinden kim sorumludur?",
+    "answer": "İşveren ve ilgili görev sahiplerinin sorumlulukları yürürlükteki iş sağlığı ve güvenliği kurallarına göre belirlenir.",
+    "voice": "tr-TR-EmelNeural"
+  }
+]
