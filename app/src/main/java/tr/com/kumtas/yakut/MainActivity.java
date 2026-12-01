@@ -103,10 +103,7 @@ public class MainActivity extends Activity {
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
                     float[] samples=new float[n];
-                    double energy=0; for(int i=0;i<n;i++){double v=pcm[i]/32768.0; energy+=v*v;}
-                    double rms=Math.sqrt(energy/n);
-                    double gain=Math.max(1.0,Math.min(8.0,0.045/Math.max(rms,0.004)));
-                    for(int i=0;i<n;i++) samples[i]=(float)Math.max(-1.0,Math.min(1.0,pcm[i]/32768.0*gain));
+                    for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
                     stream.acceptWaveform(samples,16000);
                     while(engine.isReady(stream)) engine.decode(stream);
                     String value=engine.getResult(stream).getText().trim();
