@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
         for(String[] item:faq){String k=norm(item[0]);if(k.equals(q)){result=item[1];best=1000;break;}int score=0;for(String w:k.split(" +"))if(w.length()>3&&words.contains(w))score++;if(score>best){best=score;result=item[1];}}
         localSpeak(best>=2?result:"Bu soruya ait hazır bir cevabım bulunmuyor.");
     }
-    private void localStart(){if(!foreground||speechId!=-1)return;startNative(++nativeSeq,null);}
+    private void localStart(){if(!foreground||speechId!=-1||permissionId!=-1)return;startNative(++nativeSeq,null);}
 
     private WebView webView;
     private final ExecutorService speechWorker = Executors.newSingleThreadExecutor();
@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
             if(reply==null){
                 if(status==null)return;
                 if(type.equals("result")&&fin)localResult(value);
+                else if(type.equals("result"))status.setText("Duyulan: "+value);
                 else if(type.equals("start"))status.setText("Dinliyorum");
                 else if(type.equals("error"))status.setText("Mikrofon hatası: "+value+" • Dinle düğmesiyle tekrar deneyin");
                 else if(type.equals("end")&&speechId==id)speechId=-1;
@@ -172,7 +173,7 @@ public class MainActivity extends Activity {
                     engine=new OnlineRecognizer(getAssets(),cfg);
                 }
                 int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
+                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
                 if (AcousticEchoCanceler.isAvailable()) {
                     aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
                     if(aec!=null) aec.setEnabled(true);
@@ -182,10 +183,13 @@ public class MainActivity extends Activity {
                     if(ns!=null)ns.setEnabled(true);
                 }
                 stream=engine.createStream("");
+                if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("microphone init");
                 mic.startRecording();
+                if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
                 sendSpeech(reply,id,"start","",false);
                 short[] pcm=new short[320];
                 String last="";
+                long lastChange=android.os.SystemClock.elapsedRealtime();
                 while(speechId==id && foreground) {
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
@@ -194,7 +198,9 @@ public class MainActivity extends Activity {
                     stream.acceptWaveform(samples,16000);
                     while(engine.isReady(stream)) engine.decode(stream);
                     String value=engine.getResult(stream).getText().trim();
-                    boolean endpoint=engine.isEndpoint(stream);
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(!value.equals(last))lastChange=now;
+                    boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>1100);
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
@@ -210,7 +216,7 @@ public class MainActivity extends Activity {
                             last="";
                             continue;
                         }
-                        if(endpoint) sendSpeech(reply,id,"result",value,true);
+                        sendSpeech(reply,id,"result",value,endpoint);
                         last=value;
                     }
                     if(endpoint) {
@@ -248,6 +254,7 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        audioManager=(AudioManager)getSystemService(AUDIO_SERVICE);
 
         getWindow().setFlags(
             WindowManager.LayoutParams.FLAG_FULLSCREEN,
@@ -272,7 +279,7 @@ public class MainActivity extends Activity {
         android.widget.Button resume=new android.widget.Button(this);resume.setText("Devam et");resume.setOnClickListener(v->localResult("devam et"));root.addView(resume);
         setContentView(root);
         localSpeak("Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?");
-        localStart();
+        // Listening starts in onResume after permission/lifecycle settles.
     }
 
     private void enableNormalAudioMode() {
