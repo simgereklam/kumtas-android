@@ -82,6 +82,34 @@ jobs:
           tar -xjf /tmp/piper.tar.bz2 -C app/src/main/assets
           test -s app/src/main/assets/vits-piper-tr_TR-dfki-medium/tr_TR-dfki-medium.onnx
 
+      - name: Generate and bundle Emel audio
+        run: |
+          python3 -m pip install edge-tts
+          python3 - <<'PY'
+          import asyncio,json,hashlib
+          from pathlib import Path
+          import edge_tts
+          async def main():
+              out=Path('app/src/main/assets/yakut-sesler')
+              out.mkdir(parents=True,exist_ok=True)
+              answers=["Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?","Sizi dinliyorum.","Bu soruya ait hazır bir cevabım bulunmuyor."]
+              for f in sorted(Path('voice-production').glob('faq-extra-tr*.json')):
+                  data=json.loads(f.read_text())
+                  if isinstance(data,dict): data=next(v for v in data.values() if isinstance(v,list))
+                  answers.extend(x['answer'] for x in data)
+              for answer in set(answers):
+                  dest=out/(hashlib.sha256(answer.encode()).hexdigest()[:24]+'.mp3')
+                  for attempt in range(4):
+                      try:
+                          await edge_tts.Communicate(answer,'tr-TR-EmelNeural').save(str(dest))
+                          assert dest.stat().st_size>100
+                          break
+                      except Exception:
+                          if attempt==3: raise
+                          await asyncio.sleep(2**attempt)
+          asyncio.run(main())
+          PY
+
       - name: Build APK
         run: gradle assembleDebug
 
