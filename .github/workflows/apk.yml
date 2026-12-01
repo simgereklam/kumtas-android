@@ -76,6 +76,12 @@ jobs:
           print('Validated hotwords:',len(lines))
           PY
 
+      - name: Bundle Turkish Piper model
+        run: |
+          curl --fail --location --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-tr_TR-dfki-medium.tar.bz2 -o /tmp/piper.tar.bz2
+          tar -xjf /tmp/piper.tar.bz2 -C app/src/main/assets
+          test -s app/src/main/assets/vits-piper-tr_TR-dfki-medium/tr_TR-dfki-medium.onnx
+
       - name: Build APK
         run: gradle assembleDebug
 
