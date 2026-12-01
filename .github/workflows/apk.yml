@@ -86,7 +86,7 @@ jobs:
         run: |
           python3 -m pip install edge-tts
           python3 - <<'PY'
-          import asyncio,json,hashlib
+          import asyncio,json,hashlib,subprocess
           from pathlib import Path
           import edge_tts
           async def main():
@@ -101,8 +101,11 @@ jobs:
                   dest=out/(hashlib.sha256(answer.encode()).hexdigest()[:24]+'.mp3')
                   for attempt in range(4):
                       try:
-                          await edge_tts.Communicate(answer,'tr-TR-EmelNeural').save(str(dest))
+                          await edge_tts.Communicate(answer,'tr-TR-EmelNeural',rate='+0%',volume='+0%',pitch='+0Hz').save(str(dest))
                           assert dest.stat().st_size>100
+                          temp=dest.with_suffix('.normalized.mp3')
+                          subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-i',str(dest),'-af','loudnorm=I=-18:TP=-2:LRA=7','-ar','24000','-ac','1','-b:a','64k',str(temp)],check=True)
+                          temp.replace(dest)
                           break
                       except Exception:
                           if attempt==3: raise
