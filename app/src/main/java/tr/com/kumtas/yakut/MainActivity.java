@@ -31,6 +31,85 @@ import java.util.concurrent.ExecutorService;
 
 public class MainActivity extends Activity {
 
+
+    private android.widget.TextView status, answerView;
+    private EmelPlayer emel;
+    private int nativeSeq=100000;
+    private boolean paused=false;
+    private String lastAnswer="";
+    private final String[][] faq = new String[][]{{"Müteahhit seçerken nelere dikkat edilmeli?","Yetki belgesi, tamamlanmış projeler, mali yeterlilik, teknik kadro ve sözleşme güvenceleri birlikte incelenmelidir."},
+{"Zemin etüdü neden yapılır?","Zeminin taşıma özelliklerini ve yerel koşullarını belirlemek, temel ve taşıyıcı sistem tasarımına veri sağlamak için yapılır."},
+{"Müteahhit işi yarım bırakırsa ne olur?","Sözleşme, teminatlar ve işin gerçekleşme durumu incelenmelidir. Hak kaybı yaşamamak için uzman hukuk desteği alınmalıdır."},
+{"Su yalıtımı neden önemlidir?","Su yalıtımı yapı elemanlarını nem ve su etkisinden korumaya yardımcı olur. Temel, çatı ve ıslak hacimlerde uygun detaylar uygulanmalıdır."},
+{"Ses yalıtımı nasıl sağlanır?","Duvar, döşeme, tesisat ve birleşim detayları birlikte tasarlanarak hava ve darbe kaynaklı ses geçişi azaltılabilir."},
+{"Daire paylaşımı nasıl belirlenir?","Arsa payları, imar koşulları, bağımsız bölüm değerleri ve maliklerle yapılan anlaşma birlikte değerlendirilir."},
+{"İnşaat gecikirse ne yapılmalı?","Sözleşmedeki teslim tarihi, gecikme hükümleri ve gerçekleşen iş programı incelenmelidir."},
+{"Tapu devri ne zaman yapılmalı?","Tapu devrinin zamanı ve koşulları sözleşmede açıkça belirlenmeli, işlem öncesinde hukuki güvence değerlendirilmelidir."},
+{"Yapı denetimi ne yapar?","Yapının proje ve ilgili teknik kurallara uygunluğunu denetler."},
+{"Beton numunesi neden alınır?","Betonun dayanımının kontrol edilmesi için numuneler alınır ve laboratuvarda test edilir."},
+{"Donatı pas payı nedir?","Beton yüzeyi ile donatı arasındaki koruyucu beton kalınlığıdır."},
+{"Teminat mektubu ne işe yarar?","Sözleşmede belirtilen yükümlülükler için belirli koşullarda mali güvence sağlar."},
+{"İş programı nedir?","İnşaat aşamalarının sürelerini ve birbirleriyle ilişkisini gösteren plandır."},
+{"Geçici kabul nedir?","Tamamlanan işin sözleşme koşullarına göre incelenmesi ve varsa eksiklerinin belirlenmesi aşamasıdır."},
+{"Teslimde nelere bakılmalı?","Bağımsız bölüm, tesisatlar, ortak alanlar, sözleşmedeki malzemeler ve teslim belgeleri kontrol edilmelidir."},
+{"Brüt ve net alan farkı nedir?","Net alan kullanılabilir iç alanı ifade eder. Brüt alan hesabının kapsamı kullanılan tanıma göre değişebilir."},
+{"İpotekli daire dönüşüme girebilir mi?","Tapu kayıtları, kredi sözleşmesi ve dönüşüm işlemleri birlikte değerlendirilmelidir."},
+{"Mirasçılar dönüşümde ne yapmalı?","Mirasçılık ve tapu kayıtları netleştirilmeli, temsil ve karar işlemleri için hukuki destek alınmalıdır."},
+{"Bodrumda su neden oluşur?","Yeraltı suyu, drenaj eksikliği, tesisat kaçağı veya yalıtım sorunları araştırılmalıdır."},
+{"Drenaj ne işe yarar?","Yapı çevresindeki suyun kontrollü biçimde uzaklaştırılmasına yardımcı olur."},
+{"Radye temel nedir?","Yapı yüklerini geniş bir temel plağı üzerinden zemine aktaran temel sistemidir."},
+{"Perde beton nedir?","Taşıyıcı sistemde yatay ve düşey yüklerin karşılanmasına katkı sağlayan betonarme duvar elemanıdır."},
+{"Isı köprüsü nedir?","Yapı kabuğunda ısının daha kolay geçtiği bölgedir."},
+{"Çatı yalıtımı neden yapılır?","Isı kaybını ve su girişini azaltmak için uygun çatı katmanları tasarlanır."},
+{"Yangın merdiveni neden gerekir?","Yangın sırasında güvenli tahliyeye yardımcı olur. Gereklilikleri yapı özelliklerine ve mevzuata bağlıdır."},
+{"Otopark sayısı nasıl belirlenir?","Yapının kullanım türü, proje özellikleri ve geçerli otopark mevzuatı birlikte değerlendirilir."},
+{"Malzeme değişikliği yapılabilir mi?","Değişiklikler sözleşme, teknik şartname ve gerekli onaylar çerçevesinde değerlendirilmelidir."},
+{"Şantiye güvenliğinden kim sorumludur?","İşveren ve ilgili görev sahiplerinin sorumlulukları yürürlükteki iş sağlığı ve güvenliği kurallarına göre belirlenir."},
+{"Sözleşme ekleri neden önemlidir?","Teknik şartname, proje ve paylaşım çizelgesi gibi ekler tarafların yükümlülüklerini somutlaştırır."},
+{"Vekalet verirken nelere dikkat edilmeli?","Yetkilerin kapsamı ve süresi incelenmeli, gereksiz geniş yetkilerden kaçınılmalıdır."},
+{"Kat irtifakı nedir?","Yapılacak veya yapılmakta olan binadaki bağımsız bölümlere ilişkin arsa payına bağlı bir haktır."},
+{"Kat mülkiyeti nedir?","Tamamlanmış yapının bağımsız bölümleri üzerinde kurulan mülkiyet hakkıdır."},
+{"Tapu takyidatı nedir?","Taşınmaz üzerindeki ipotek, haciz, şerh ve diğer kayıtları ifade eder."},
+{"Arsa payı nasıl belirlenir?","Bağımsız bölümlerin değerleriyle orantılı olarak belirlenir."},
+{"Teknik şartname nedir?","Malzeme, işçilik ve uygulama özelliklerini tanımlayan belgedir."},
+{"Hakediş nedir?","Gerçekleştirilen işlerin sözleşmeye göre hesaplanan bedelidir."},
+{"Mücbir sebep nedir?","Tarafların kontrolü dışındaki olayların sözleşmeye etkisi, olayın niteliğine ve hukuki koşullara göre değerlendirilir."},
+{"Gecikme cezası nedir?","Sözleşmede belirlenen gecikme halinde uygulanabilecek yaptırımdır."},
+{"Teslim tutanağı neden düzenlenir?","Teslim tarihini, durumu ve varsa eksikleri belgelemek için düzenlenir."},
+{"Ayıplı imalat nedir?","Sözleşmeye veya gerekli teknik özelliklere uygun olmayan imalattır."},
+{"Ortak alanlar nelerdir?","Merdiven, giriş ve ortak tesisat gibi ortak kullanıma ayrılan alanlardır."},
+{"Yönetim planı nedir?","Ana taşınmazın yönetim ve kullanım esaslarını düzenleyen belgedir."},
+{"Aidat nasıl belirlenir?","Ortak giderler yönetim planı ve ilgili mevzuat çerçevesinde paylaştırılır."},
+{"Şerefiye nedir?","Kat, cephe ve konum gibi özelliklerden doğan değer farkıdır."},
+{"Bağımsız bölüm numarası değişebilir mi?","Onaylı proje ve tapu işlemleri kapsamında değişiklik mümkün olabilir."},
+{"Proje tadilatı nedir?","Onaylı projede gerekli izinlerle yapılan değişikliktir."},
+{"Aplikasyon nedir?","Projedeki konumların arazi üzerinde işaretlenmesidir."},
+{"Hafriyat nedir?","Kazı ve çıkan malzemenin taşınması işlemleridir."},
+{"İksa nedir?","Kazı çevresindeki zemini desteklemek için kullanılan sistemdir."},
+{"Grobeton nedir?","Temel altında düzgün ve temiz çalışma yüzeyi oluşturabilen düşük dayanımlı beton tabakasıdır."},
+{"Beton kürü nedir?","Betonun dayanım gelişimi için uygun nem ve sıcaklık koşullarının korunmasıdır."},
+{"Kalıp ne işe yarar?","Taze betona tasarlanan şekli verir ve yeterli dayanım oluşana kadar destekler."},
+{"Mekanik tesisat neleri kapsar?","Su, ısıtma, havalandırma ve benzeri bina sistemlerini kapsar."},
+{"Topraklama neden yapılır?","Elektrik tesisatında güvenliğe katkı sağlamak için yapılır."},
+{"Kaçak akım rölesi ne işe yarar?","Belirli kaçak akımları algılayarak elektrik devresini keser."},
+{"Mantolama nedir?","Bina dış kabuğuna uygulanan ısı yalıtım sistemidir."},
+{"Yoğuşma neden oluşur?","Nemli havanın yeterince soğuk yüzeyle karşılaşması sonucu oluşabilir."},
+{"Asansör kontrolü neden yapılır?","Asansörün güvenli çalışmasının değerlendirilmesi için yapılır."}};
+    private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
+    private void localSpeak(String s){lastAnswer=s;paused=false;answerView.setText(s);if(!emel.speak(s))status.setText("Dinliyorum • Ses kaydı bulunamadı");}
+    private void localResult(String raw){
+        String q=norm(raw);
+        status.setText("Algılandı: "+raw);
+        if(q.matches("(yakut )?(dur|sus)( lutfen)?")){emel.pause();paused=true;return;}
+        if(q.matches("(yakut )?devam et( lutfen)?")){if(paused)emel.resume();paused=false;return;}
+        if(q.equals("yakut")||q.equals("konus")){localSpeak("Sizi dinliyorum.");return;}
+        int best=0;String result=null;
+        java.util.Set<String> words=new java.util.HashSet<>(java.util.Arrays.asList(q.split(" +")));
+        for(String[] item:faq){String k=norm(item[0]);if(k.equals(q)){result=item[1];best=1000;break;}int score=0;for(String w:k.split(" +"))if(w.length()>3&&words.contains(w))score++;if(score>best){best=score;result=item[1];}}
+        localSpeak(best>=2?result:"Bu soruya ait hazır bir cevabım bulunmuyor.");
+    }
+    private void localStart(){if(!foreground||speechId!=-1)return;startNative(++nativeSeq,null);}
+
     private WebView webView;
     private final ExecutorService speechWorker = Executors.newSingleThreadExecutor();
     private volatile int speechId = -1;
@@ -41,6 +120,14 @@ public class MainActivity extends Activity {
 
     private void sendSpeech(JavaScriptReplyProxy reply, int id, String type, String value, boolean fin) {
         runOnUiThread(() -> {
+            if(reply==null){
+                if(status==null)return;
+                if(type.equals("result")&&fin)localResult(value);
+                else if(type.equals("start"))status.setText("Dinliyorum");
+                else if(type.equals("error"))status.setText("Mikrofon hatası: "+value+" • Dinle düğmesiyle tekrar deneyin");
+                else if(type.equals("end")&&speechId==id)speechId=-1;
+                return;
+            }
             try {
                 JSONObject m = new JSONObject();
                 m.put("id", id); m.put("type", type);
@@ -171,145 +258,21 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         );
 
-        webView = new WebView(this);
-        setContentView(webView);
-
-        webView.getSettings().setJavaScriptEnabled(true);
-        webView.getSettings().setDomStorageEnabled(true);
-        webView.getSettings().setUseWideViewPort(true);
-        webView.getSettings().setLoadWithOverviewMode(false);
-        webView.getSettings().setTextZoom(100);
-
-        audioManager =
-            (AudioManager) getSystemService(AUDIO_SERVICE);
-
-        setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        enableNormalAudioMode();
-
-        webView.getSettings()
-            .setMediaPlaybackRequiresUserGesture(false);
-
-        webView.getSettings().setAllowFileAccess(false);
-        webView.getSettings().setAllowContentAccess(false);
-
-        webView.setWebViewClient(new WebViewClient() {
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                if(trusted(Uri.parse(url))) view.evaluateJavascript("(()=>{if(document.getElementById('apk-layout-fix'))return;const s=document.createElement('style');s.id='apk-layout-fix';s.textContent=\"html body .header .navwrap{display:flex!important;flex-direction:column!important;align-items:center!important;width:100%!important;min-width:0!important;gap:10px!important}html body .header .brand-company{position:static!important;transform:none!important;margin:0!important;width:100%!important;min-width:0!important;max-width:100%!important;justify-content:center!important;overflow:visible!important}html body .header .brand-text{min-width:0!important}html body .header .brand-text strong{font-size:clamp(16px,5vw,24px)!important;white-space:normal!important}html body .header .brand-text em{white-space:normal!important}html body .header .brand-emblem{width:40px!important;height:57px!important}html body .header .navwrap .menu{display:flex!important;flex-wrap:wrap!important;justify-content:center!important;width:100%!important;min-width:0!important;overflow:visible!important;gap:8px 12px!important}html body .header .menu a{font-size:13px!important;position:static!important;transform:none!important;margin:0!important;padding:4px 0!important}\";document.head.appendChild(s);})();", null);
-            }
-
-            @Override
-            public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-                speechId=-1;
-                super.onPageStarted(view,url,icon);
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(
-                WebView view, WebResourceRequest request) {
-
-                Uri uri = request.getUrl();
-
-                if (trusted(uri)) {
-                    if(request.isForMainFrame() && uri.getQueryParameter("yakutapk")==null) {
-                        view.loadUrl(uri.buildUpon().appendQueryParameter("yakutapk","1").build().toString());
-                        return true;
-                    }
-                    return false;
-                }
-
-                try {
-                    startActivity(new Intent(
-                        Intent.ACTION_VIEW, uri));
-                } catch (Exception ignored) {}
-
-                return true;
-            }
-        });
-
-        webView.setWebChromeClient(new WebChromeClient() {
-
-            @Override
-            public void onPermissionRequest(
-                PermissionRequest request) {
-
-                runOnUiThread(() -> {
-
-                    if (!trusted(request.getOrigin())) {
-                        request.deny();
-                        return;
-                    }
-
-                    boolean audio = false;
-
-                    for (String resource : request.getResources()) {
-                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                            .equals(resource)) {
-                            audio = true;
-                        }
-                    }
-
-                    if (!audio) {
-                        request.deny();
-                        return;
-                    }
-
-                    if (checkSelfPermission(
-                        Manifest.permission.RECORD_AUDIO)
-                        == PackageManager.PERMISSION_GRANTED) {
-
-                        request.grant(new String[]{
-                            PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                        });
-
-                    } else {
-                        pendingRequest = request;
-
-                        requestPermissions(new String[]{
-                            Manifest.permission.RECORD_AUDIO
-                        }, 100);
-                    }
-                });
-            }
-
-            @Override
-            public void onPermissionRequestCanceled(
-                PermissionRequest request) {
-
-                if (pendingRequest == request) {
-                    pendingRequest = null;
-                }
-            }
-        });
-
-        webView.addJavascriptInterface(new Object() {
-
-            @JavascriptInterface
-            public boolean isAndroidApp() {
-                return true;
-            }
-
-        }, "KumtasNativeBridge");
-
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-            && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            HashSet<String> origins=new HashSet<>(Arrays.asList("https://"+HOST,"https://www."+HOST));
-            WebViewCompat.addWebMessageListener(webView,"YakutMic",origins,
-                (view,message,origin,mainFrame,reply)-> {
-                    if(!mainFrame || !trusted(origin))return;
-                    String data=message.getData();
-                    if(data==null)return;
-                    try {
-                        int id=Integer.parseInt(data.substring(data.indexOf(':')+1));
-                        if(data.startsWith("start:"))startNative(id,reply);
-                        else if(data.startsWith("stop:") && speechId==id)speechId=-1;
-                    }catch(Exception ignored){}
-                });
-            WebViewCompat.addDocumentStartJavaScript(webView,"(()=>{if(window.top!==window||!window.YakutMic)return;let current=null,seq=Math.floor(Math.random()*1000000000);class Recognition{constructor(){this.continuous=true;this.interimResults=true;}start(){if(current)throw new Error('recognition active');this.id=++seq;this.finals=[];current=this;YakutMic.postMessage('start:'+this.id);}stop(){if(current===this)YakutMic.postMessage('stop:'+this.id);}abort(){this.stop();if(current===this){current=null;queueMicrotask(()=>this.onend?.({}));}}}YakutMic.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='end')current=null;if(m.type==='result'){let t=m.text;let n=t.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim();if(m.final&&/^(?:(?:yakut|bana|lutfen) )*(?:(?:bu |bulundugumuz )?sayfa(?:yi| hakkinda|daki bilgileri|yi bana)? )?(?:anlat|anlatir misin|bilgi ver|bilgi verir misin|bilgi verebilir misin|ozetle)(?: lutfen)?$/.test(n))t='sayfa hakkında bilgi ver';let a=[{transcript:t,confidence:0.9}];a.isFinal=m.final;let index=r.finals.length;let results=r.finals.concat([a]);if(m.final)r.finals.push(a);r.onresult?.({results:results,resultIndex:index});}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.({});};window.SpeechRecognition=window.webkitSpeechRecognition=Recognition;})();",origins);
-        }
-        webView.loadUrl("https://" + HOST + "/?yakutapk=1");
+        emel=new EmelPlayer(this);
+        android.widget.LinearLayout root=new android.widget.LinearLayout(this);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        root.setPadding(32,48,32,32);
+        root.setBackgroundColor(0xfff4f7fb);
+        android.widget.TextView title=new android.widget.TextView(this);
+        title.setText("KUMTAŞ İNŞAAT\nYakut • Dijital Asistan");title.setTextSize(25);title.setTextColor(0xff173b70);root.addView(title);
+        status=new android.widget.TextView(this);status.setTextSize(16);root.addView(status);
+        answerView=new android.widget.TextView(this);answerView.setTextSize(20);root.addView(answerView);
+        android.widget.Button listen=new android.widget.Button(this);listen.setText("Dinle");listen.setOnClickListener(v->localStart());root.addView(listen);
+        android.widget.Button stop=new android.widget.Button(this);stop.setText("Sus");stop.setOnClickListener(v->localResult("sus"));root.addView(stop);
+        android.widget.Button resume=new android.widget.Button(this);resume.setText("Devam et");resume.setOnClickListener(v->localResult("devam et"));root.addView(resume);
+        setContentView(root);
+        localSpeak("Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?");
+        localStart();
     }
 
     private void enableNormalAudioMode() {
@@ -341,6 +304,7 @@ public class MainActivity extends Activity {
         super.onResume();
         foreground=true;
         enableNormalAudioMode();
+        if(status!=null)localStart();
     }
 
     @Override
@@ -359,10 +323,10 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(
             requestCode, permissions, grantResults);
 
-        if(requestCode==101 && permissionReply!=null) {
+        if(requestCode==101 && permissionId!=-1) {
             JavaScriptReplyProxy reply=permissionReply;
             int id=permissionId;
-            permissionReply=null;
+            permissionReply=null; permissionId=-1;
             if(grantResults.length>0 && grantResults[0]==PackageManager.PERMISSION_GRANTED)startNative(id,reply);
             else {sendSpeech(reply,id,"error","not-allowed",false);sendSpeech(reply,id,"end","",false);}
         }
@@ -386,7 +350,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView.canGoBack()) {
+        if (webView!=null && webView.canGoBack()) {
             webView.goBack();
         } else {
             super.onBackPressed();
@@ -396,6 +360,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         foreground=false; speechId=-1;
+        if(emel!=null)emel.stop();
         speechWorker.execute(()->{if(engine!=null)engine.release();});
         speechWorker.shutdown();
         restoreAudioMode();
