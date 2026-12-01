@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
     private int nativeSeq=100000;
     private boolean paused=false;
     private String lastAnswer="";
+    private long lastFallbackAt=0;
+    private static final String FALLBACK="Bu soruya ait hazır bir cevabım bulunmuyor.";
     private final String[][] faq = new String[][]{{"Müteahhit seçerken nelere dikkat edilmeli?","Yetki belgesi, tamamlanmış projeler, mali yeterlilik, teknik kadro ve sözleşme güvenceleri birlikte incelenmelidir."},
 {"Zemin etüdü neden yapılır?","Zeminin taşıma özelliklerini ve yerel koşullarını belirlemek, temel ve taşıyıcı sistem tasarımına veri sağlamak için yapılır."},
 {"Müteahhit işi yarım bırakırsa ne olur?","Sözleşme, teminatlar ve işin gerçekleşme durumu incelenmelidir. Hak kaybı yaşamamak için uzman hukuk desteği alınmalıdır."},
@@ -98,15 +100,28 @@ public class MainActivity extends Activity {
     private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
     private void localSpeak(String s){lastAnswer=s;paused=false;answerView.setText(s);if(!emel.speak(s))status.setText("Dinliyorum • Ses kaydı bulunamadı");}
     private void localResult(String raw){
-        String q=norm(raw);
+        String q=norm(raw).replaceAll(" +"," ");
         status.setText("Algılandı: "+raw);
-        if(q.matches("(yakut )?(dur|sus)( lutfen)?")){emel.pause();paused=true;return;}
+        if(q.matches("(yakut )?(dur+|sus+)( lutfen)?")){emel.pause();paused=true;return;}
         if(q.matches("(yakut )?devam et( lutfen)?")){if(paused)emel.resume();paused=false;return;}
-        if(q.equals("yakut")||q.equals("konus")){localSpeak("Sizi dinliyorum.");return;}
+        if(q.equals("yakut")||q.equals("konus")||q.equals("merhaba")||q.equals("yakut merhaba")){localSpeak("Sizi dinliyorum.");return;}
+        q=q.replaceFirst("^yakut +","");
+        if(q.isEmpty())return;
+        String echo=norm(lastAnswer);
+        if(q.length()>=5 && echo.contains(q))return;
+        java.util.Set<String> echoWords=new java.util.HashSet<>(java.util.Arrays.asList(echo.split(" +")));
+        int echoHits=0, echoTotal=0;
+        for(String w:q.split(" +"))if(w.length()>3){echoTotal++;if(echoWords.contains(w))echoHits++;}
+        if(echoTotal>=2 && echoHits*4>=echoTotal*3)return;
+        if(q.equals("perde duvar nedir"))q="perde beton nedir";
         int best=0;String result=null;
         java.util.Set<String> words=new java.util.HashSet<>(java.util.Arrays.asList(q.split(" +")));
-        for(String[] item:faq){String k=norm(item[0]);if(k.equals(q)){result=item[1];best=1000;break;}int score=0;for(String w:k.split(" +"))if(w.length()>3&&words.contains(w))score++;if(score>best){best=score;result=item[1];}}
-        localSpeak(best>=2?result:"Bu soruya ait hazır bir cevabım bulunmuyor.");
+        for(String[] item:faq){String k=norm(item[0]);if(k.equals(q)){result=item[1];best=1000;break;}int score=0;for(String w:k.split(" +"))if(w.length()>3&&!java.util.Arrays.asList("nedir","neden","nasil","yapilir","nelerdir","belirlenir","olmali","edilmeli","gerekir").contains(w)&&words.contains(w))score++;if(score>best){best=score;result=item[1];}}
+        if(best>=2){localSpeak(result);return;}
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastFallbackAt<4000 || (lastAnswer.equals(FALLBACK)&&echoHits>0))return;
+        lastFallbackAt=now;
+        localSpeak(FALLBACK);
     }
     private void localStart(){if(!foreground||speechId!=-1||permissionId!=-1)return;startNative(++nativeSeq,null);}
 
@@ -288,7 +303,7 @@ public class MainActivity extends Activity {
                 previousAudioMode = audioManager.getMode();
 
                 audioManager.setMode(
-                    AudioManager.MODE_NORMAL
+                    AudioManager.MODE_IN_COMMUNICATION
                 );
 
                 audioModeChanged = true;
