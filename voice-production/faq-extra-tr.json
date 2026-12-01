@@ -1,0 +1,42 @@
+[
+  {
+    "question": "Müteahhit seçerken nelere dikkat edilmeli?",
+    "answer": "Yetki belgesi, tamamlanmış projeler, mali yeterlilik, teknik kadro ve sözleşme güvenceleri birlikte incelenmelidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Zemin etüdü neden yapılır?",
+    "answer": "Zeminin taşıma özelliklerini ve yerel koşullarını belirlemek, temel ve taşıyıcı sistem tasarımına veri sağlamak için yapılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Müteahhit işi yarım bırakırsa ne olur?",
+    "answer": "Sözleşme, teminatlar ve işin gerçekleşme durumu incelenmelidir. Hak kaybı yaşamamak için uzman hukuk desteği alınmalıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Su yalıtımı neden önemlidir?",
+    "answer": "Su yalıtımı yapı elemanlarını nem ve su etkisinden korumaya yardımcı olur. Temel, çatı ve ıslak hacimlerde uygun detaylar uygulanmalıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Ses yalıtımı nasıl sağlanır?",
+    "answer": "Duvar, döşeme, tesisat ve birleşim detayları birlikte tasarlanarak hava ve darbe kaynaklı ses geçişi azaltılabilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Daire paylaşımı nasıl belirlenir?",
+    "answer": "Arsa payları, imar koşulları, bağımsız bölüm değerleri ve maliklerle yapılan anlaşma birlikte değerlendirilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "İnşaat gecikirse ne yapılmalı?",
+    "answer": "Sözleşmedeki teslim tarihi, gecikme hükümleri ve gerçekleşen iş programı incelenmelidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Tapu devri ne zaman yapılmalı?",
+    "answer": "Tapu devrinin zamanı ve koşulları sözleşmede açıkça belirlenmeli, işlem öncesinde hukuki güvence değerlendirilmelidir.",
+    "voice": "tr-TR-EmelNeural"
+  }
+]
