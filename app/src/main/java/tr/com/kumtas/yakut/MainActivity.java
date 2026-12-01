@@ -176,6 +176,9 @@ public class MainActivity extends Activity {
 
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
+        webView.getSettings().setUseWideViewPort(true);
+        webView.getSettings().setLoadWithOverviewMode(false);
+        webView.getSettings().setTextZoom(100);
 
         audioManager =
             (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -190,6 +193,12 @@ public class MainActivity extends Activity {
         webView.getSettings().setAllowContentAccess(false);
 
         webView.setWebViewClient(new WebViewClient() {
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if(trusted(Uri.parse(url))) view.evaluateJavascript("(()=>{if(document.getElementById('apk-layout-fix'))return;const s=document.createElement('style');s.id='apk-layout-fix';s.textContent=\"html body .header .navwrap{display:flex!important;flex-direction:column!important;align-items:center!important;width:100%!important;min-width:0!important;gap:10px!important}html body .header .brand-company{position:static!important;transform:none!important;margin:0!important;width:100%!important;min-width:0!important;max-width:100%!important;justify-content:center!important;overflow:visible!important}html body .header .brand-text{min-width:0!important}html body .header .brand-text strong{font-size:clamp(16px,5vw,24px)!important;white-space:normal!important}html body .header .brand-text em{white-space:normal!important}html body .header .brand-emblem{width:40px!important;height:57px!important}html body .header .navwrap .menu{display:flex!important;flex-wrap:wrap!important;justify-content:center!important;width:100%!important;min-width:0!important;overflow:visible!important;gap:8px 12px!important}html body .header .menu a{font-size:13px!important;position:static!important;transform:none!important;margin:0!important;padding:4px 0!important}\";document.head.appendChild(s);})();", null);
+            }
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
