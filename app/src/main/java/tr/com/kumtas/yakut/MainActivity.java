@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
                     engine=new OnlineRecognizer(getAssets(),cfg);
                 }
                 int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
+                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
                 if (AcousticEchoCanceler.isAvailable()) {
                     aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
                     if(aec!=null) aec.setEnabled(true);
