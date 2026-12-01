@@ -1,0 +1,152 @@
+[
+  {
+    "question": "Sözleşme ekleri neden önemlidir?",
+    "answer": "Teknik şartname, proje ve paylaşım çizelgesi gibi ekler tarafların yükümlülüklerini somutlaştırır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Vekalet verirken nelere dikkat edilmeli?",
+    "answer": "Yetkilerin kapsamı ve süresi incelenmeli, gereksiz geniş yetkilerden kaçınılmalıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kat irtifakı nedir?",
+    "answer": "Yapılacak veya yapılmakta olan binadaki bağımsız bölümlere ilişkin arsa payına bağlı bir haktır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kat mülkiyeti nedir?",
+    "answer": "Tamamlanmış yapının bağımsız bölümleri üzerinde kurulan mülkiyet hakkıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Tapu takyidatı nedir?",
+    "answer": "Taşınmaz üzerindeki ipotek, haciz, şerh ve diğer kayıtları ifade eder.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Arsa payı nasıl belirlenir?",
+    "answer": "Bağımsız bölümlerin değerleriyle orantılı olarak belirlenir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Teknik şartname nedir?",
+    "answer": "Malzeme, işçilik ve uygulama özelliklerini tanımlayan belgedir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Hakediş nedir?",
+    "answer": "Gerçekleştirilen işlerin sözleşmeye göre hesaplanan bedelidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Mücbir sebep nedir?",
+    "answer": "Tarafların kontrolü dışındaki olayların sözleşmeye etkisi, olayın niteliğine ve hukuki koşullara göre değerlendirilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Gecikme cezası nedir?",
+    "answer": "Sözleşmede belirlenen gecikme halinde uygulanabilecek yaptırımdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Teslim tutanağı neden düzenlenir?",
+    "answer": "Teslim tarihini, durumu ve varsa eksikleri belgelemek için düzenlenir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Ayıplı imalat nedir?",
+    "answer": "Sözleşmeye veya gerekli teknik özelliklere uygun olmayan imalattır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Ortak alanlar nelerdir?",
+    "answer": "Merdiven, giriş ve ortak tesisat gibi ortak kullanıma ayrılan alanlardır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Yönetim planı nedir?",
+    "answer": "Ana taşınmazın yönetim ve kullanım esaslarını düzenleyen belgedir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Aidat nasıl belirlenir?",
+    "answer": "Ortak giderler yönetim planı ve ilgili mevzuat çerçevesinde paylaştırılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Şerefiye nedir?",
+    "answer": "Kat, cephe ve konum gibi özelliklerden doğan değer farkıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Bağımsız bölüm numarası değişebilir mi?",
+    "answer": "Onaylı proje ve tapu işlemleri kapsamında değişiklik mümkün olabilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Proje tadilatı nedir?",
+    "answer": "Onaylı projede gerekli izinlerle yapılan değişikliktir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Aplikasyon nedir?",
+    "answer": "Projedeki konumların arazi üzerinde işaretlenmesidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Hafriyat nedir?",
+    "answer": "Kazı ve çıkan malzemenin taşınması işlemleridir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "İksa nedir?",
+    "answer": "Kazı çevresindeki zemini desteklemek için kullanılan sistemdir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Grobeton nedir?",
+    "answer": "Temel altında düzgün ve temiz çalışma yüzeyi oluşturabilen düşük dayanımlı beton tabakasıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Beton kürü nedir?",
+    "answer": "Betonun dayanım gelişimi için uygun nem ve sıcaklık koşullarının korunmasıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kalıp ne işe yarar?",
+    "answer": "Taze betona tasarlanan şekli verir ve yeterli dayanım oluşana kadar destekler.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Mekanik tesisat neleri kapsar?",
+    "answer": "Su, ısıtma, havalandırma ve benzeri bina sistemlerini kapsar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Topraklama neden yapılır?",
+    "answer": "Elektrik tesisatında güvenliğe katkı sağlamak için yapılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kaçak akım rölesi ne işe yarar?",
+    "answer": "Belirli kaçak akımları algılayarak elektrik devresini keser.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Mantolama nedir?",
+    "answer": "Bina dış kabuğuna uygulanan ısı yalıtım sistemidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Yoğuşma neden oluşur?",
+    "answer": "Nemli havanın yeterince soğuk yüzeyle karşılaşması sonucu oluşabilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Asansör kontrolü neden yapılır?",
+    "answer": "Asansörün güvenli çalışmasının değerlendirilmesi için yapılır.",
+    "voice": "tr-TR-EmelNeural"
+  }
+]
