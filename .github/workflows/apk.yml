@@ -82,6 +82,12 @@ jobs:
           tar -xjf /tmp/piper.tar.bz2 -C app/src/main/assets
           test -s app/src/main/assets/vits-piper-tr_TR-dfki-medium/tr_TR-dfki-medium.onnx
 
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+
       - name: Generate and bundle Emel audio
         run: |
           python3 -m pip install edge-tts
