@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
     private void localSpeak(String s){lastAnswer=s;paused=false;answerView.setText(s);if(!emel.speak(s))status.setText("Dinliyorum • Ses kaydı bulunamadı");}
     private void localResult(String raw){
         String q=norm(raw).replaceAll(" +"," ");
+        q=q.replaceAll("\\bdirenci\\b","drenaj").replaceAll("\\b(hakeris|hakeriş|hakediş)\\b","hakedis").replaceAll("\\bzemin eti\\b","zemin etudu").replaceAll("\\bmantalama\\b","mantolama").replaceAll("\\brobeton\\b","grobeton").replaceAll("\\bfisik koprusu\\b","isi koprusu");
         status.setText("Algılandı: "+raw);
         if(q.matches("(yakut )?(dur+|sus+|suz|sus sus|dur dur)( lutfen)?")){emel.pause();paused=true;status.setText("Duraklatıldı");return;}
         if(q.matches("(yakut )?(devam ?et|devam|devam edin|de vam et)( lutfen)?")){if(paused)emel.resume();paused=false;status.setText("Dinliyorum");return;}
@@ -174,13 +175,13 @@ public class MainActivity extends Activity {
                     model.getTransducer().setJoiner("seda/joiner.int8.onnx");
                     model.setTokens("seda/tokens.txt");
                     model.setNumThreads(2);
-                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.35f);
+                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.25f);
                     cfg.setDecodingMethod("modified_beam_search");
                     cfg.setMaxActivePaths(4);
                     try(java.io.InputStream hot=getAssets().open("seda/hotwords.txt")){
                         if(hot.read()!=-1){
                             cfg.setHotwordsFile("seda/hotwords.txt");
-                            cfg.setHotwordsScore(1.5f);
+                            cfg.setHotwordsScore(2.5f);
                         }
                     }catch(java.io.IOException ignored){}
                     engine=new OnlineRecognizer(getAssets(),cfg);
