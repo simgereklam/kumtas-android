@@ -27,6 +27,55 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Download Sherpa ONNX
+        run: |
+          mkdir -p app/libs
+          curl --fail --location --retry 3 \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar \
+            -o app/libs/sherpa-onnx-2.0.3.aar
+          echo "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50  app/libs/sherpa-onnx-2.0.3.aar" | sha256sum -c -
+
+      - name: Download Turkish SEDA Model
+        run: |
+          mkdir -p app/src/main/assets/seda
+          BASE="https://huggingface.co/atasoglu/seda-v0.1/resolve/b5cf32ae4936968b284df3f1c4c79714af71e1fe"
+          for FILE in encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt; do
+            curl --fail --location --retry 3 \
+              "$BASE/$FILE" \
+              -o "app/src/main/assets/seda/$FILE"
+          done
+
+      - name: Include SEDA model attribution
+        run: |
+          curl --fail --location --retry 3 https://huggingface.co/atasoglu/seda-v0.1/resolve/b5cf32ae4936968b284df3f1c4c79714af71e1fe/README.md -o app/src/main/assets/seda/README.md
+
+      - name: Prepare validated Turkish hotwords
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('app/src/main/assets/seda')
+          vocab={line.rsplit(maxsplit=1)[0] for line in (p/'tokens.txt').read_text().splitlines() if len(line.rsplit(maxsplit=1))==2}
+          words=['dur','sus','devam et','yakut','ana sayfa','kurumsal','projelerimiz','hizmetlerimiz','bölgelerimiz','iletişim','ücretsiz keşif','kentsel dönüşüm','sayfa hakkında bilgi ver','sayfayı anlat']
+          def encode(s):
+              dp={0:[]}
+              for i in range(len(s)):
+                  if i not in dp: continue
+                  for j in range(i+1,len(s)+1):
+                      if s[i:j] in vocab and (j not in dp or len(dp[i])+1<len(dp[j])):
+                          dp[j]=dp[i]+[s[i:j]]
+              return dp.get(len(s))
+          lines=[]
+          for word in words:
+              # SentencePiece vocabulary: explicit word boundaries.
+              if not any(t.startswith('▁') for t in vocab): break
+              parts=encode('▁'+word.replace(' ','▁'))
+              if parts:
+                  lines.append(' '.join(parts))
+                  print(word,parts)
+          (p/'hotwords.txt').write_text(''.join(x+'\n' for x in lines))
+          print('Validated hotwords:',len(lines))
+          PY
+
       - name: Build APK
         run: gradle assembleDebug
 
