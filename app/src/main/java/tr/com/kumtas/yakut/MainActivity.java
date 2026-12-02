@@ -10,61 +10,122 @@ import android.speech.*;
 import android.widget.*;
 import android.view.*;
 import androidx.webkit.*;
-import org.json.*;
+import org.json.*; import android.media.*; import android.media.audiofx.AcousticEchoCanceler; import com.k2fsa.sherpa.onnx.*;
 import java.util.Collections;
 import java.util.ArrayList;
 
 public class MainActivity extends Activity {
  private static final String HOST="xn--kentseldnm-lcb7ea99k.com.tr", BASE="https://"+HOST;
  private WebView web; private SpeechRecognizer speech; private PermissionRequest pending;
- private JavaScriptReplyProxy reply; private int active=-1, waiting=-1; private boolean permissionInFlight=false; private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper()); private int generation=0; private int requested=-1;
+ private JavaScriptReplyProxy reply; private volatile int active=-1; private int waiting=-1; private boolean permissionInFlight=false; private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper()); private int generation=0; private int requested=-1;
  private boolean trusted(Uri u){return "https".equals(u.getScheme())&&(HOST.equals(u.getHost())||("www."+HOST).equals(u.getHost()));}
  private void send(int id,String type,String value){try{if(reply!=null)reply.postMessage(new JSONObject().put("id",id).put("type",type).put("text",value).toString());}catch(Exception ignored){}}
- private volatile android.media.AudioRecord recorder;
- private volatile int captureEpoch=0;
- private void stop(){generation++;active=-1;captureEpoch++;android.media.AudioRecord rec=recorder;recorder=null;if(rec!=null){try{rec.stop();}catch(Exception ignored){}}}
- private void start(int id){
-  if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){waiting=id;permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}
-  stop();active=id;final int epoch=captureEpoch;
-  new Thread(()->{
-   android.media.AudioRecord rec=null;android.media.audiofx.AcousticEchoCanceler aec=null;
-   try{
-    int size=Math.max(4096,android.media.AudioRecord.getMinBufferSize(16000,16,2)*2);
-    rec=new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,size);
-    if(rec.getState()!=android.media.AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("AudioRecord");
-    if(epoch!=captureEpoch)return;
-    recorder=rec;
-    if(android.media.audiofx.AcousticEchoCanceler.isAvailable()){aec=android.media.audiofx.AcousticEchoCanceler.create(rec.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}
-    rec.startRecording();handler.post(()->{if(epoch==captureEpoch)send(id,"start","");});
-    short[] block=new short[320];java.io.ByteArrayOutputStream pcm=new java.io.ByteArrayOutputStream();int quiet=0,voiced=0;
-    java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean(false);
-    while(epoch==captureEpoch){
-     int n=rec.read(block,0,block.length);if(n<=0)break;
-     double energy=0;for(int k=0;k<n;k++)energy+=(double)block[k]*block[k];boolean voice=Math.sqrt(energy/n)>180;
-     if(pcm.size()==0&&!voice)continue;
-     for(int k=0;k<n;k++){pcm.write(block[k]&255);pcm.write((block[k]>>8)&255);}
-     quiet=voice?0:quiet+n;if(voice)voiced+=n;
-     if(quiet<4800&&pcm.size()<108000)continue;
-     byte[] data=pcm.toByteArray();pcm.reset();boolean valid=voiced>=1600;quiet=voiced=0;
-     if(!valid||!busy.compareAndSet(false,true))continue;
-     new Thread(()->{try{
-      java.nio.ByteBuffer wav=java.nio.ByteBuffer.allocate(44+data.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-      wav.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(36+data.length).put("WAVEfmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(16).putShort((short)1).putShort((short)1).putInt(16000).putInt(32000).putShort((short)2).putShort((short)16).put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(data.length).put(data);
-      java.net.HttpURLConnection conn=(java.net.HttpURLConnection)new java.net.URL("https://kumtas-yakut-chat.simgereklam.workers.dev/stop-stt").openConnection();
-      try{conn.setRequestMethod("POST");conn.setConnectTimeout(5000);conn.setReadTimeout(8000);conn.setDoOutput(true);conn.setRequestProperty("Origin",BASE);conn.setRequestProperty("Content-Type","application/json");
-      byte[] body=new JSONObject().put("audio",android.util.Base64.encodeToString(wav.array(),android.util.Base64.NO_WRAP)).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-      try(java.io.OutputStream out=conn.getOutputStream()){out.write(body);}
-      int status=conn.getResponseCode();android.util.Log.i("YakutMic","Whisper HTTP "+status);
-      if(status!=200)handler.post(()->{if(epoch==captureEpoch)Toast.makeText(this,"Ses tanıma sunucusu: HTTP "+status,Toast.LENGTH_SHORT).show();});
-      if(status==200){java.io.ByteArrayOutputStream response=new java.io.ByteArrayOutputStream();try(java.io.InputStream in=conn.getInputStream()){byte[] b=new byte[4096];int len;while((len=in.read(b))!=-1)response.write(b,0,len);}
-      String t=new JSONObject(response.toString("UTF-8")).optString("text").trim();if(!t.isEmpty())handler.post(()->{if(epoch==captureEpoch&&requested==id){send(id,"speechstart","");send(id,"final",t);send(id,"speechend","");}});}
-      }finally{conn.disconnect();}
-     }catch(Exception e){android.util.Log.e("YakutMic","STT",e);handler.post(()->{if(epoch==captureEpoch)Toast.makeText(this,"Ses tanıma bağlantısı başarısız",Toast.LENGTH_SHORT).show();});}finally{busy.set(false);}},"Yakut-STT").start();
+ private volatile boolean foreground=true;
+ private final java.util.concurrent.ExecutorService speechWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+ private com.k2fsa.sherpa.onnx.OnlineRecognizer engine;
+ private void stop(){generation++;active=-1;}
+ private void start(int id){startNative(id);}
+ private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested==id)send(id,type.equals("result")?(fin?"final":"partial"):type,value);});}
+    private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
+    private void startNative(int id) {
+        if (!foreground) { sendSpeech(id,"end","",false); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            waiting=id;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);
+            return;
+        }
+        active=id;
+        speechWorker.execute(() -> {
+            AudioRecord mic=null;
+            AcousticEchoCanceler aec=null;
+            android.media.audiofx.NoiseSuppressor ns=null;
+            OnlineStream stream=null;
+            try {
+                if (active!=id || !foreground) return;
+                if (engine==null) {
+                    OnlineRecognizerConfig cfg=new OnlineRecognizerConfig();
+                    OnlineModelConfig model=cfg.getModelConfig();
+                    model.getTransducer().setEncoder("seda/encoder.int8.onnx");
+                    model.getTransducer().setDecoder("seda/decoder.onnx");
+                    model.getTransducer().setJoiner("seda/joiner.int8.onnx");
+                    model.setTokens("seda/tokens.txt");
+                    model.setNumThreads(2);
+                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.35f);
+                    cfg.setDecodingMethod("modified_beam_search");
+                    cfg.setMaxActivePaths(4);
+                    try(java.io.InputStream hot=getAssets().open("seda/hotwords.txt")){
+                        if(hot.read()!=-1){
+                            cfg.setHotwordsFile("seda/hotwords.txt");
+                            cfg.setHotwordsScore(1.5f);
+                        }
+                    }catch(java.io.IOException ignored){}
+                    engine=new OnlineRecognizer(getAssets(),cfg);
+                }
+                int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
+                    if(aec!=null) aec.setEnabled(true);
+                }
+                if(android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                    ns=android.media.audiofx.NoiseSuppressor.create(mic.getAudioSessionId());
+                    if(ns!=null)ns.setEnabled(true);
+                }
+                stream=engine.createStream("");
+                if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("microphone init");
+                mic.startRecording();
+                if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
+                sendSpeech(reply,id,"start","",false);
+                short[] pcm=new short[320];
+                String last="";
+                long lastChange=android.os.SystemClock.elapsedRealtime();
+                while(active==id && foreground) {
+                    int n=mic.read(pcm,0,pcm.length);
+                    if(n<=0) throw new IllegalStateException("microphone read");
+                    float[] samples=new float[n];
+                    for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
+                    stream.acceptWaveform(samples,16000);
+                    while(engine.isReady(stream)) engine.decode(stream);
+                    String value=engine.getResult(stream).getText().trim();
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(!value.equals(last))lastChange=now;
+                    boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>1100);
+                    if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
+                        if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
+                        if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
+                        String normalized=norm(value).replaceAll(" +"," ");
+                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|suz|dur+|devam ?et|devam edin|de vam et)(?:\\s+lutfen)?$").matcher(normalized);
+                        if(control.find()) {
+                            String command=control.group(1).startsWith("dur")?"dur":(control.group(1).startsWith("sus")||control.group(1).equals("suz"))?"sus":"devam et";
+                            sendSpeech(reply,id,"result",command,true);
+                            sendSpeech(reply,id,"speechend","",false);
+                            android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
+                            engine.reset(stream);
+                            last="";
+                            lastChange=now;
+                            continue;
+                        }
+                        sendSpeech(reply,id,"result",value,endpoint);
+                        last=value;
+                    }
+                    if(endpoint) {
+                        if(!last.isEmpty()) sendSpeech(reply,id,"speechend","",false);
+                        engine.reset(stream); last="";
+                    }
+                }
+            } catch(Throwable e) {
+                android.util.Log.e("YakutSpeech","Native recognition failed",e);
+                sendSpeech(reply,id,"error","audio-capture",false);
+            } finally {
+                if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
+                if(aec!=null)aec.release();
+                if(ns!=null)ns.release();
+                if(stream!=null)stream.release();
+                sendSpeech(reply,id,"end","",false);
+            }
+        });
     }
-   }catch(Exception e){android.util.Log.e("YakutMic","Capture",e);handler.post(()->{if(epoch==captureEpoch){send(id,"error","audio-capture");send(id,"end","");}});}
-   finally{if(aec!=null)aec.release();if(rec!=null){try{rec.stop();}catch(Exception ignored){}rec.release();}if(recorder==rec)recorder=null;}
-  },"Yakut-AudioRecord").start();
- }
+
  private void restart(int id,long delay){int ticket=generation;handler.postDelayed(()->{if(requested==id&&generation==ticket)start(id);},delay);}
  private static final String BRIDGE="(()=>{window.KumtasNativeBridge={};let seq=Math.floor(Math.random()*1000000000),current;class R{start(){this.id=++seq;this.results=[];current=this;NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'start'}))}abort(){NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'stop'}));let r=this;setTimeout(()=>r.onend?.(),0)}stop(){this.abort()}}NativeSpeech.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='partial'||m.type==='final'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.type==='final';let i=r.results.length;if(i&&!r.results[i-1].isFinal)i--;r.results[i]=a;r.onresult?.({resultIndex:i,results:r.results.slice()})}else if(m.type==='error')r.onerror?.({error:m.text});else if(m.type==='start'){if(!r.started){r.started=true;r.onstart?.()}}else r['on'+m.type]?.()};window.SpeechRecognition=window.webkitSpeechRecognition=R;})();";
  private void style(){web.evaluateJavascript("(()=>{if(document.getElementById('apk-style'))return;let s=document.createElement('style');s.id='apk-style';s.textContent='.footer,.float-wa{display:none!important}.header .menu{position:relative!important;z-index:10000!important;pointer-events:auto!important}.header .menu a{pointer-events:auto!important}.header-preview-videos{pointer-events:none!important}';document.head.append(s);})()",null);}
@@ -87,8 +148,8 @@ public class MainActivity extends Activity {
  web.setWebChromeClient(new WebChromeClient(){public void onPermissionRequest(PermissionRequest r){runOnUiThread(()->{if(!trusted(r.getOrigin())){r.deny();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else{pending=r;permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},102);}});}});
  setContentView(root);if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},103);}else page("index.html");}
  @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);boolean ok=g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED;if(c==103){permissionInFlight=false;page("index.html");return;}if(c==101&&waiting!=-1){permissionInFlight=false;int id=waiting;waiting=-1;if(ok){web.reload();}else{send(id,"error","not-allowed");send(id,"end","");}}if(c==102&&pending!=null){permissionInFlight=false;if(ok)pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else pending.deny();pending=null;}}
- @Override protected void onPause(){if(!permissionInFlight){requested=-1;stop();web.onPause();}super.onPause();}
- @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
+ @Override protected void onPause(){if(!permissionInFlight){foreground=false;requested=-1;stop();web.onPause();}super.onPause();}
+ @Override protected void onResume(){super.onResume();foreground=true;if(web!=null)web.onResume();}
  @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
- @Override protected void onDestroy(){requested=-1;stop();web.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){requested=-1;stop();speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();web.destroy();super.onDestroy();}
 }
