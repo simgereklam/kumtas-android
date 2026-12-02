@@ -2,30 +2,23 @@ package tr.com.kumtas.yakut;
 import android.Manifest;
 import android.app.Activity;
 import android.os.Bundle;
-import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.net.Uri;
-import android.webkit.*;
-import android.speech.*;
 import android.widget.*;
 import android.view.*;
-import androidx.webkit.*;
-import org.json.*; import android.media.*; import android.media.audiofx.AcousticEchoCanceler; import com.k2fsa.sherpa.onnx.*;
-import java.util.Collections;
-import java.util.ArrayList;
-
+import android.media.*;
+import android.media.audiofx.AcousticEchoCanceler;
+import com.k2fsa.sherpa.onnx.*;
 public class MainActivity extends Activity {
- private static final String HOST="xn--kentseldnm-lcb7ea99k.com.tr", BASE="https://"+HOST;
- private WebView web; private SpeechRecognizer speech; private PermissionRequest pending;
- private JavaScriptReplyProxy reply; private volatile int active=-1; private int waiting=-1; private boolean permissionInFlight=false; private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper()); private int generation=0; private int requested=-1;
- private boolean trusted(Uri u){return "https".equals(u.getScheme())&&(HOST.equals(u.getHost())||("www."+HOST).equals(u.getHost()));}
- private void send(int id,String type,String value){try{if(reply!=null)reply.postMessage(new JSONObject().put("id",id).put("type",type).put("text",value).toString());}catch(Exception ignored){}}
+ private volatile int active=-1;
+ private int waiting=-1, requested=-1;
  private volatile boolean foreground=true;
+ private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
  private final java.util.concurrent.ExecutorService speechWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
- private com.k2fsa.sherpa.onnx.OnlineRecognizer engine;
- private void stop(){generation++;active=-1;}
- private void start(int id){startNative(id);}
- private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested==id)send(id,type.equals("result")?(fin?"final":"partial"):type,value);});}
+ private OnlineRecognizer engine;
+ private TextView status, body, pageTitle;
+ private int sequence=0;
+ private final String[] pages={"Ana Sayfa","Kurumsal","Kentsel Dönüşüm","Hizmetlerimiz","Bölgelerimiz","Projelerimiz","İmar Planları","Malzemeler","İletişim","Ücretsiz Keşif"};
+ private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası");else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);for(String p:pages)if(n.equals(norm(p))||n.equals(norm(p)+" sayfasini ac")){showPage(p);break;}}}});}
     private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
     private void startNative(int id) {
         if (!foreground) { sendSpeech(id,"end","",false); return; }
@@ -126,30 +119,22 @@ public class MainActivity extends Activity {
         });
     }
 
- private void restart(int id,long delay){int ticket=generation;handler.postDelayed(()->{if(requested==id&&generation==ticket)start(id);},delay);}
- private static final String BRIDGE="(()=>{window.KumtasNativeBridge={};let seq=Math.floor(Math.random()*1000000000),current;class R{start(){this.id=++seq;this.results=[];current=this;NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'start'}))}abort(){NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'stop'}));let r=this;setTimeout(()=>r.onend?.(),0)}stop(){this.abort()}}NativeSpeech.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='partial'||m.type==='final'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.type==='final';let i=r.results.length;if(i&&!r.results[i-1].isFinal)i--;r.results[i]=a;r.onresult?.({resultIndex:i,results:r.results.slice()})}else if(m.type==='error')r.onerror?.({error:m.text});else if(m.type==='start'){if(!r.started){r.started=true;r.onstart?.()}}else r['on'+m.type]?.()};window.SpeechRecognition=window.webkitSpeechRecognition=R;})();";
- private void style(){web.evaluateJavascript("(()=>{if(document.getElementById('apk-style'))return;let s=document.createElement('style');s.id='apk-style';s.textContent='.footer,.float-wa{display:none!important}.header .menu{position:relative!important;z-index:10000!important;pointer-events:auto!important}.header .menu a{pointer-events:auto!important}.header-preview-videos{pointer-events:none!important}';document.head.append(s);})()",null);}
- private void page(String p){requested=-1;stop();web.loadUrl(BASE+"/"+p+"?yakutapk=1");}
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
- LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff5f8fc);
- TextView title=new TextView(this);title.setText("KUMTAŞ İNŞAAT  |  YAKUT");title.setTextColor(0xff16477e);title.setTextSize(21);title.setGravity(Gravity.CENTER);title.setPadding(8,22,8,16);/* Original site header and typography are retained. */
- web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setMediaPlaybackRequiresUserGesture(false);
- if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
- WebViewCompat.addWebMessageListener(web,"NativeSpeech",new java.util.HashSet<>(java.util.Arrays.asList(BASE,"https://www."+HOST)),(v,m,o,main,r)->{if(!main||!trusted(o))return;try{JSONObject j=new JSONObject(m.getData());reply=r;int id=j.getInt("id");String action=j.getString("action");runOnUiThread(()->{if("start".equals(action)){requested=id;stop();restart(id,250);}else if(requested==id){requested=-1;stop();}});}catch(Exception ignored){}});
- WebViewCompat.addDocumentStartJavaScript(web,BRIDGE,new java.util.HashSet<>(java.util.Arrays.asList(BASE,"https://www."+HOST)));}
- web.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(trusted(r.getUrl())){if(r.isForMainFrame()){requested=-1;stop();}return false;}try{startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl()));}catch(Exception ignored){}return true;}public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
- Uri u=req.getUrl();if(!trusted(u)||!"/yakut-v9.js".equals(u.getPath()))return null;
- try{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(u.toString()).openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setUseCaches(true);
- String js;try(java.io.InputStream in=c.getInputStream()){java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);js=out.toString("UTF-8");}finally{c.disconnect();}
- js=js.replace("if(persistentMobileTest){if(ready&&listenEnabled&&!hidden&&!document.hidden)startPersistentMobile();return;}","").replace("if(persistentMobileTest){startPersistentMobile();return;}","return;").replace("if(Date.now()-lastRecognitionActivity<(/Android/i.test(navigator.userAgent)?30000:10000))return;","if(window.KumtasNativeBridge)return; if(Date.now()-lastRecognitionActivity<30000)return;");
- return new WebResourceResponse("application/javascript","UTF-8",new java.io.ByteArrayInputStream(js.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
- }catch(Exception e){android.util.Log.e("YakutMic","APK script adaptation",e);return null;}
- }public void onPageFinished(WebView v,String url){if(trusted(Uri.parse(url)))style();}});
- web.setWebChromeClient(new WebChromeClient(){public void onPermissionRequest(PermissionRequest r){runOnUiThread(()->{if(!trusted(r.getOrigin())){r.deny();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else{pending=r;permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},102);}});}});
- setContentView(root);if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},103);}else page("index.html");}
- @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);boolean ok=g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED;if(c==103){permissionInFlight=false;page("index.html");return;}if(c==101&&waiting!=-1){permissionInFlight=false;int id=waiting;waiting=-1;if(ok){web.reload();}else{send(id,"error","not-allowed");send(id,"end","");}}if(c==102&&pending!=null){permissionInFlight=false;if(ok)pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else pending.deny();pending=null;}}
- @Override protected void onPause(){if(!permissionInFlight){foreground=false;requested=-1;stop();web.onPause();}super.onPause();}
- @Override protected void onResume(){super.onResume();foreground=true;if(web!=null)web.onResume();}
- @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
- @Override protected void onDestroy(){requested=-1;stop();speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();web.destroy();super.onDestroy();}
+
+ private int dp(int x){return (int)(x*getResources().getDisplayMetrics().density+0.5f);}
+ private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff16477e);t.setPadding(dp(12),dp(8),dp(12),dp(8));return t;}
+ private void showPage(String p){pageTitle.setText(p);body.setText(p.equals("Ana Sayfa")?"Güvenle yükselen yaşam alanları":p.equals("Kurumsal")?"Kumtaş İnşaat • 2004":"Bu bölümün yerel içeriği hazırlanıyor.");}
+ private void listen(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}if(active!=-1)return;requested=++sequence;startNative(requested);}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(AudioManager.STREAM_MUSIC);
+ LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xffffffff);
+ ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.kumtas);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);root.addView(logo,new LinearLayout.LayoutParams(-1,dp(80)));
+ TextView banner=label("KUMTAŞ İNŞAAT",24);banner.setGravity(Gravity.CENTER);banner.setTypeface(null,1);root.addView(banner);
+ Spinner menu=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,pages);menu.setAdapter(adapter);root.addView(menu,new LinearLayout.LayoutParams(-1,dp(52)));
+ ScrollView scroll=new ScrollView(this);LinearLayout section=new LinearLayout(this);section.setOrientation(1);pageTitle=label("",24);body=label("",18);section.addView(pageTitle);section.addView(body);scroll.addView(section);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+ TextView yakut=label("YAKUT • Dijital Asistan",20);yakut.setGravity(Gravity.CENTER);root.addView(yakut);status=label("Ses motoru hazırlanıyor",16);status.setGravity(Gravity.CENTER);root.addView(status);
+ menu.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> a,View v,int i,long l){showPage(pages[i]);}public void onNothingSelected(AdapterView<?> a){}});
+ setContentView(root);showPage(pages[0]);listen();}
+ @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);if(c==101&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)listen();else status.setText("Mikrofon izni gerekli");}
+ @Override protected void onPause(){foreground=false;active=-1;requested=-1;super.onPause();}
+ @Override protected void onResume(){super.onResume();foreground=true;if(status!=null&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen();}
+ @Override protected void onDestroy(){foreground=false;active=-1;requested=-1;speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();super.onDestroy();}
 }
