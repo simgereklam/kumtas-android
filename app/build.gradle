@@ -11,7 +11,7 @@ android {
         minSdk 23
         targetSdk 35
         versionCode 4
-        versionName '1.4-seda-piper'
+        versionName '1.5-vosk'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -38,5 +38,6 @@ dependencies {
     implementation 'androidx.browser:browser:1.8.0'
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
-    implementation files('libs/sherpa-onnx-2.0.3.aar')
+    implementation 'com.alphacephei:vosk-android:0.3.47'
+    implementation 'net.java.dev.jna:jna:5.13.0@aar'
 }
