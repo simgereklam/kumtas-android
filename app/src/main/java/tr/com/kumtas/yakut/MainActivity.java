@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
     private void localSpeak(String s){lastAnswer=s;paused=false;answerView.setText(s);if(!emel.speak(s))status.setText("Dinliyorum • Ses kaydı bulunamadı");}
     private void localResult(String raw){
         String q=norm(raw).replaceAll(" +"," ");
-        q=q.replaceAll("\\bdirenci\\b","drenaj").replaceAll("\\b(hakeris|hakeriş|hakediş)\\b","hakedis").replaceAll("\\bzemin eti\\b","zemin etudu").replaceAll("\\bmantalama\\b","mantolama").replaceAll("\\brobeton\\b","grobeton").replaceAll("\\bfisik koprusu\\b","isi koprusu");
+        q=q.replaceAll("\\bdirenci\\b","drenaj").replaceAll("\\b(hakeris|hak edis|hakediş)\\b","hakedis").replaceAll("\\bzemin eti\\b","zemin etudu").replaceAll("\\bmantalama\\b","mantolama").replaceAll("\\b(robeton|girobeton|gro beton)\\b","grobeton").replaceAll("\\bfisik koprusu\\b","isi koprusu");
         status.setText("Algılandı: "+raw);
         if(q.matches("(yakut )?(dur+|sus+|suz|sus sus|dur dur)( lutfen)?")){emel.pause();paused=true;status.setText("Duraklatıldı");return;}
         if(q.matches("(yakut )?(devam ?et|devam|devam edin|de vam et)( lutfen)?")){if(paused)emel.resume();paused=false;status.setText("Dinliyorum");return;}
@@ -115,12 +115,35 @@ public class MainActivity extends Activity {
         for(String w:q.split(" +"))if(w.length()>3){echoTotal++;if(echoWords.contains(w))echoHits++;}
         if(echoTotal>=2 && echoHits*4>=echoTotal*3)return;
         if(q.equals("perde duvar nedir"))q="perde beton nedir";
-        int best=0;String result=null;
-        java.util.Set<String> words=new java.util.HashSet<>(java.util.Arrays.asList(q.split(" +")));
-        for(String[] item:faq){String k=norm(item[0]);if(k.equals(q)){result=item[1];best=1000;break;}int score=0;for(String w:k.split(" +"))if(w.length()>3&&!java.util.Arrays.asList("nedir","neden","nasil","yapilir","nelerdir","belirlenir","olmali","edilmeli","gerekir").contains(w)&&words.contains(w))score++;if(score>best){best=score;result=item[1];}}
-        if(best>=2){localSpeak(result);return;}
+        String result=matchQuestion(q);
+        if(result!=null){localSpeak(result);return;}
         // Unknown ambient speech must not start an audible feedback loop or replace paused audio.
         status.setText(paused ? "Duraklatıldı • Devam et bekleniyor" : "Dinliyorum • Eşleşme bulunamadı: "+raw);
+    }
+    private static final java.util.Set<String> QUESTION_WORDS=new java.util.HashSet<>(java.util.Arrays.asList("nedir","neden","nasil","ne","ise","yarar","yapilir","nelerdir","belirlenir","olmali","edilmeli","gerekir","mi","mu","icin","bilgi","ver","anlat","lutfen","bana","hakkinda","bir","ve"));
+    private String topic(String q){
+        StringBuilder b=new StringBuilder();
+        for(String w:q.split(" +"))if(!QUESTION_WORDS.contains(w)&&!w.isEmpty()){if(b.length()>0)b.append(' ');b.append(w);}
+        return b.toString();
+    }
+    private int editDistance(String a,String b){
+        int[] d=new int[b.length()+1];
+        for(int j=0;j<d.length;j++)d[j]=j;
+        for(int i=1;i<=a.length();i++){int prev=d[0];d[0]=i;for(int j=1;j<d.length;j++){int old=d[j];d[j]=Math.min(Math.min(d[j]+1,d[j-1]+1),prev+(a.charAt(i-1)==b.charAt(j-1)?0:1));prev=old;}}
+        return d[b.length()];
+    }
+    private String matchQuestion(String q){
+        String t=topic(q);
+        if(t.isEmpty())return null;
+        double best=0,second=0;String answer=null;
+        for(String[] item:faq){
+            String k=norm(item[0]),u=topic(k);
+            if(k.equals(q))return item[1];
+            if(u.isEmpty())continue;
+            double score=1.0-(double)editDistance(t,u)/Math.max(t.length(),u.length());
+            if(score>best){second=best;best=score;answer=item[1];}else if(score>second)second=score;
+        }
+        return best>=0.80 && best-second>=0.12 && (t.length()>=5 || best==1.0)?answer:null;
     }
     private void localStart(){if(!foreground||speechId!=-1||permissionId!=-1)return;startNative(++nativeSeq,null);}
 
