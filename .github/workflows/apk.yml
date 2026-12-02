@@ -32,8 +32,14 @@ jobs:
           curl --fail --location --retry 3 https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip -o /tmp/vosk.zip
           unzip -q /tmp/vosk.zip -d /tmp/vosk-model
           mkdir -p app/src/main/assets
-          mv /tmp/vosk-model/vosk-model-small-tr-0.3 app/src/main/assets/vosk-tr
-          test -s app/src/main/assets/vosk-tr/am/final.mdl
+          find /tmp/vosk-model -type f | head -40
+          MODEL_FILE=$(find /tmp/vosk-model -type f -name final.mdl -print -quit)
+          test -n "$MODEL_FILE"
+          MODEL_DIR=$(dirname "$MODEL_FILE")
+          if [ "$(basename "$MODEL_DIR")" = am ]; then MODEL_DIR=$(dirname "$MODEL_DIR"); fi
+          mkdir -p app/src/main/assets/vosk-tr
+          cp -a "$MODEL_DIR"/. app/src/main/assets/vosk-tr/
+          find app/src/main/assets/vosk-tr -name final.mdl | grep -q .
 
       - name: Install FFmpeg
         run: |
