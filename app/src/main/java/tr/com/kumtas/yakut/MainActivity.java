@@ -17,14 +17,14 @@ import java.util.ArrayList;
 public class MainActivity extends Activity {
  private static final String HOST="xn--kentseldnm-lcb7ea99k.com.tr", BASE="https://"+HOST;
  private WebView web; private SpeechRecognizer speech; private PermissionRequest pending;
- private JavaScriptReplyProxy reply; private int active=-1, waiting=-1;
+ private JavaScriptReplyProxy reply; private int active=-1, waiting=-1; private boolean permissionInFlight=false;
  private boolean trusted(Uri u){return "https".equals(u.getScheme())&&(HOST.equals(u.getHost())||("www."+HOST).equals(u.getHost()));}
  private void send(int id,String type,String value){try{if(reply!=null)reply.postMessage(new JSONObject().put("id",id).put("type",type).put("text",value).toString());}catch(Exception ignored){}}
  private void stop(){active=-1;if(speech!=null){speech.cancel();speech.destroy();speech=null;}}
  private void start(int id){
-  stop(); if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){waiting=id;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}
-  if(!SpeechRecognizer.isRecognitionAvailable(this)){send(id,"error","service-not-allowed");send(id,"end","");return;}
-  active=id;speech=SpeechRecognizer.createSpeechRecognizer(this);
+  stop(); if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){waiting=id;permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}
+  if(!SpeechRecognizer.isRecognitionAvailable(this)){Toast.makeText(this,"Türkçe konuşma tanıma servisi bulunamadı",Toast.LENGTH_LONG).show();send(id,"error","service-not-allowed");send(id,"end","");return;}
+  active=id;try{speech=SpeechRecognizer.createSpeechRecognizer(this);}catch(Exception e){send(id,"error","service-not-allowed");stop();send(id,"end","");return;}
   speech.setRecognitionListener(new RecognitionListener(){
    public void onReadyForSpeech(Bundle b){if(active==id)send(id,"start","");}
    public void onBeginningOfSpeech(){if(active==id)send(id,"speechstart","");}
@@ -36,23 +36,23 @@ public class MainActivity extends Activity {
    public void onPartialResults(Bundle b){if(active==id)send(id,"partial",text(b));}
    public void onEvent(int e,Bundle b){}
   });
-  Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR");i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);speech.startListening(i);
+  Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR");i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);try{speech.startListening(i);}catch(Exception e){send(id,"error","audio-capture");send(id,"end","");stop();}
  }
  private static final String BRIDGE="(()=>{window.KumtasNativeBridge={};let seq=0,current;class R{start(){this.id=++seq;current=this;NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'start'}))}abort(){NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'stop'}));this.onend?.()}stop(){this.abort()}}NativeSpeech.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='partial'||m.type==='final'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.type==='final';r.onresult?.({resultIndex:0,results:[a]})}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.()};window.SpeechRecognition=window.webkitSpeechRecognition=R;})();";
- private void style(){web.evaluateJavascript("(()=>{if(document.getElementById('apk-style'))return;let s=document.createElement('style');s.id='apk-style';s.textContent='.header,.footer,.float-wa{display:none!important}body{background:#f5f8fc!important}#yakut-v9{z-index:9999!important}';document.head.append(s);})()",null);}
+ private void style(){web.evaluateJavascript("(()=>{if(document.getElementById('apk-style'))return;let s=document.createElement('style');s.id='apk-style';s.textContent='.footer,.float-wa{display:none!important}';document.head.append(s);})()",null);}
  private void page(String p){stop();web.loadUrl(BASE+"/"+p+"?yakutapk=1");}
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff5f8fc);
- TextView title=new TextView(this);title.setText("KUMTAŞ İNŞAAT  |  YAKUT");title.setTextColor(0xff16477e);title.setTextSize(21);title.setGravity(Gravity.CENTER);title.setPadding(8,22,8,16);root.addView(title);
+ TextView title=new TextView(this);title.setText("KUMTAŞ İNŞAAT  |  YAKUT");title.setTextColor(0xff16477e);title.setTextSize(21);title.setGravity(Gravity.CENTER);title.setPadding(8,22,8,16);/* Original site header and typography are retained. */
  web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setMediaPlaybackRequiresUserGesture(false);
  if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
- WebViewCompat.addWebMessageListener(web,"NativeSpeech",Collections.singleton(BASE),(v,m,o,main,r)->{if(!main||!trusted(o))return;try{JSONObject j=new JSONObject(m.getData());reply=r;int id=j.getInt("id");if("start".equals(j.getString("action")))start(id);else if(active==id)stop();}catch(Exception ignored){}});
+ WebViewCompat.addWebMessageListener(web,"NativeSpeech",new java.util.HashSet<>(java.util.Arrays.asList(BASE,"https://www."+HOST)),(v,m,o,main,r)->{if(!main||!trusted(o))return;try{JSONObject j=new JSONObject(m.getData());reply=r;int id=j.getInt("id");String action=j.getString("action");runOnUiThread(()->{if("start".equals(action))start(id);else if(active==id)stop();});}catch(Exception ignored){}});
  WebViewCompat.addDocumentStartJavaScript(web,BRIDGE,Collections.singleton(BASE));}
  web.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(trusted(r.getUrl()))return false;try{startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl()));}catch(Exception ignored){}return true;}public void onPageFinished(WebView v,String url){if(trusted(Uri.parse(url)))style();}});
  web.setWebChromeClient(new WebChromeClient(){public void onPermissionRequest(PermissionRequest r){runOnUiThread(()->{if(!trusted(r.getOrigin())){r.deny();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else{pending=r;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},102);}});}});
- HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout nav=new LinearLayout(this);scroll.addView(nav);String[] labels={"Ana Sayfa","Kurumsal","Hizmetler","Projeler","Bölgeler","İletişim","Başvuru"};String[] paths={"index.html","kurumsal.html","hizmetlerimiz.html","projelerimiz.html","bolgelerimiz.html","iletisim.html","basvuru.html"};for(int k=0;k<labels.length;k++){final String p=paths[k];Button btn=new Button(this);btn.setText(labels[k]);btn.setOnClickListener(v->page(p));nav.addView(btn);}root.addView(scroll);setContentView(root);page("index.html");}
- @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);boolean ok=g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED;if(c==101&&waiting!=-1){int id=waiting;waiting=-1;if(ok)start(id);else{send(id,"error","not-allowed");send(id,"end","");}}if(c==102&&pending!=null){if(ok)pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else pending.deny();pending=null;}}
- @Override protected void onPause(){stop();web.onPause();super.onPause();}
+ HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout nav=new LinearLayout(this);scroll.addView(nav);String[] labels={"Ana Sayfa","Kurumsal","Hizmetler","Projeler","Bölgeler","İletişim","Başvuru"};String[] paths={"index.html","kurumsal.html","hizmetlerimiz.html","projelerimiz.html","bolgelerimiz.html","iletisim.html","basvuru.html"};for(int k=0;k<labels.length;k++){final String p=paths[k];Button btn=new Button(this);btn.setText(labels[k]);btn.setOnClickListener(v->page(p));nav.addView(btn);}/* Original site menu is retained. */setContentView(root);page("index.html");}
+ @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);boolean ok=g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED;if(c==101&&waiting!=-1){permissionInFlight=false;int id=waiting;waiting=-1;if(ok)start(id);else{send(id,"error","not-allowed");send(id,"end","");}}if(c==102&&pending!=null){if(ok)pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else pending.deny();pending=null;}}
+ @Override protected void onPause(){if(!permissionInFlight){stop();web.onPause();}super.onPause();}
  @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
  @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
  @Override protected void onDestroy(){stop();web.destroy();super.onDestroy();}
