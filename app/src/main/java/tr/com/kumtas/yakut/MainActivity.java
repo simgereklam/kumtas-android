@@ -102,8 +102,8 @@ public class MainActivity extends Activity {
     private void localResult(String raw){
         String q=norm(raw).replaceAll(" +"," ");
         status.setText("Algılandı: "+raw);
-        if(q.matches("(yakut )?(dur+|sus+)( lutfen)?")){emel.pause();paused=true;return;}
-        if(q.matches("(yakut )?devam et( lutfen)?")){if(paused)emel.resume();paused=false;return;}
+        if(q.matches("(yakut )?(dur+|sus+|suz|sus sus|dur dur)( lutfen)?")){emel.pause();paused=true;status.setText("Duraklatıldı");return;}
+        if(q.matches("(yakut )?(devam ?et|devam|devam edin|de vam et)( lutfen)?")){if(paused)emel.resume();paused=false;status.setText("Dinliyorum");return;}
         if(q.equals("yakut")||q.equals("konus")||q.equals("merhaba")||q.equals("yakut merhaba")){localSpeak("Sizi dinliyorum.");return;}
         q=q.replaceFirst("^yakut +","");
         if(q.isEmpty())return;
@@ -118,10 +118,8 @@ public class MainActivity extends Activity {
         java.util.Set<String> words=new java.util.HashSet<>(java.util.Arrays.asList(q.split(" +")));
         for(String[] item:faq){String k=norm(item[0]);if(k.equals(q)){result=item[1];best=1000;break;}int score=0;for(String w:k.split(" +"))if(w.length()>3&&!java.util.Arrays.asList("nedir","neden","nasil","yapilir","nelerdir","belirlenir","olmali","edilmeli","gerekir").contains(w)&&words.contains(w))score++;if(score>best){best=score;result=item[1];}}
         if(best>=2){localSpeak(result);return;}
-        long now=android.os.SystemClock.elapsedRealtime();
-        if(now-lastFallbackAt<4000 || (lastAnswer.equals(FALLBACK)&&echoHits>0))return;
-        lastFallbackAt=now;
-        localSpeak(FALLBACK);
+        // Unknown ambient speech must not start an audible feedback loop or replace paused audio.
+        status.setText(paused ? "Duraklatıldı • Devam et bekleniyor" : "Dinliyorum • Eşleşme bulunamadı: "+raw);
     }
     private void localStart(){if(!foreground||speechId!=-1||permissionId!=-1)return;startNative(++nativeSeq,null);}
 
@@ -219,16 +217,16 @@ public class MainActivity extends Activity {
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
-                        String normalized=value.toLowerCase(new java.util.Locale("tr","TR")).replaceAll("[\\p{Punct}]+"," ").trim();
-                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|dur+|devam et)(?:\\s+lütfen)?$").matcher(normalized);
+                        String normalized=norm(value).replaceAll(" +"," ");
+                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|suz|dur+|devam ?et|devam edin|de vam et)(?:\\s+lutfen)?$").matcher(normalized);
                         if(control.find()) {
-                            String command=control.group(1).startsWith("dur")?"dur":control.group(1).startsWith("sus")?"sus":"devam et";
+                            String command=control.group(1).startsWith("dur")?"dur":(control.group(1).startsWith("sus")||control.group(1).equals("suz"))?"sus":"devam et";
                             sendSpeech(reply,id,"result",command,true);
                             sendSpeech(reply,id,"speechend","",false);
                             android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
-                            stream.release();
-                            stream=engine.createStream("");
+                            engine.reset(stream);
                             last="";
+                            lastChange=now;
                             continue;
                         }
                         sendSpeech(reply,id,"result",value,endpoint);
@@ -270,6 +268,7 @@ public class MainActivity extends Activity {
     public void onCreate(Bundle state) {
         super.onCreate(state);
         audioManager=(AudioManager)getSystemService(AUDIO_SERVICE);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         getWindow().setFlags(
             WindowManager.LayoutParams.FLAG_FULLSCREEN,
@@ -303,7 +302,7 @@ public class MainActivity extends Activity {
                 previousAudioMode = audioManager.getMode();
 
                 audioManager.setMode(
-                    AudioManager.MODE_IN_COMMUNICATION
+                    AudioManager.MODE_NORMAL
                 );
 
                 audioModeChanged = true;
