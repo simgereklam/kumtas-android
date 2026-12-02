@@ -22,7 +22,8 @@ import android.media.audiofx.AcousticEchoCanceler;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import androidx.webkit.JavaScriptReplyProxy;
-import com.k2fsa.sherpa.onnx.*;
+import org.vosk.Model;
+import org.vosk.Recognizer;
 import org.json.JSONObject;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -151,7 +152,7 @@ public class MainActivity extends Activity {
     private final ExecutorService speechWorker = Executors.newSingleThreadExecutor();
     private volatile int speechId = -1;
     private volatile boolean foreground = true;
-    private OnlineRecognizer engine;
+    private Model engine;
     private int permissionId = -1;
     private JavaScriptReplyProxy permissionReply;
 
@@ -175,6 +176,17 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void copyModelAssets(String path,java.io.File dest) throws java.io.IOException {
+        String[] children=getAssets().list(path);
+        if(children!=null && children.length>0){
+            if(!dest.isDirectory()&&!dest.mkdirs())throw new java.io.IOException("model directory");
+            for(String child:children)copyModelAssets(path+"/"+child,new java.io.File(dest,child));
+        }else{
+            try(java.io.InputStream in=getAssets().open(path);java.io.OutputStream out=new java.io.FileOutputStream(dest)){
+                byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+            }
+        }
+    }
     private void startNative(int id, JavaScriptReplyProxy reply) {
         if (!foreground) { sendSpeech(reply,id,"end","",false); return; }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -187,27 +199,16 @@ public class MainActivity extends Activity {
             AudioRecord mic=null;
             AcousticEchoCanceler aec=null;
             android.media.audiofx.NoiseSuppressor ns=null;
-            OnlineStream stream=null;
+            Recognizer stream=null;
             try {
                 if (speechId!=id || !foreground) return;
                 if (engine==null) {
-                    OnlineRecognizerConfig cfg=new OnlineRecognizerConfig();
-                    OnlineModelConfig model=cfg.getModelConfig();
-                    model.getTransducer().setEncoder("seda/encoder.int8.onnx");
-                    model.getTransducer().setDecoder("seda/decoder.onnx");
-                    model.getTransducer().setJoiner("seda/joiner.int8.onnx");
-                    model.setTokens("seda/tokens.txt");
-                    model.setNumThreads(2);
-                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.25f);
-                    cfg.setDecodingMethod("modified_beam_search");
-                    cfg.setMaxActivePaths(4);
-                    try(java.io.InputStream hot=getAssets().open("seda/hotwords.txt")){
-                        if(hot.read()!=-1){
-                            cfg.setHotwordsFile("seda/hotwords.txt");
-                            cfg.setHotwordsScore(2.5f);
-                        }
-                    }catch(java.io.IOException ignored){}
-                    engine=new OnlineRecognizer(getAssets(),cfg);
+                    java.io.File modelDir=new java.io.File(getFilesDir(),"vosk-tr-03");
+                    if(!new java.io.File(modelDir,".ready").exists()){
+                        copyModelAssets("vosk-tr",modelDir);
+                        new java.io.File(modelDir,".ready").createNewFile();
+                    }
+                    engine=new Model(modelDir.getAbsolutePath());
                 }
                 int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
                 mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
@@ -219,7 +220,7 @@ public class MainActivity extends Activity {
                     ns=android.media.audiofx.NoiseSuppressor.create(mic.getAudioSessionId());
                     if(ns!=null)ns.setEnabled(true);
                 }
-                stream=engine.createStream("");
+                stream=new Recognizer(engine,16000f);
                 if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("microphone init");
                 mic.startRecording();
                 if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
@@ -230,14 +231,10 @@ public class MainActivity extends Activity {
                 while(speechId==id && foreground) {
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
-                    float[] samples=new float[n];
-                    for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
-                    stream.acceptWaveform(samples,16000);
-                    while(engine.isReady(stream)) engine.decode(stream);
-                    String value=engine.getResult(stream).getText().trim();
+                    boolean endpoint=stream.acceptWaveForm(pcm,n);
+                    String value=new JSONObject(endpoint?stream.getResult():stream.getPartialResult()).optString(endpoint?"text":"partial").trim();
                     long now=android.os.SystemClock.elapsedRealtime();
                     if(!value.equals(last))lastChange=now;
-                    boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>1100);
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
@@ -248,7 +245,7 @@ public class MainActivity extends Activity {
                             sendSpeech(reply,id,"result",command,true);
                             sendSpeech(reply,id,"speechend","",false);
                             android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
-                            engine.reset(stream);
+                            stream.reset();
                             last="";
                             lastChange=now;
                             continue;
@@ -258,7 +255,7 @@ public class MainActivity extends Activity {
                     }
                     if(endpoint) {
                         if(!last.isEmpty()) sendSpeech(reply,id,"speechend","",false);
-                        engine.reset(stream); last="";
+                        stream.reset(); last="";
                     }
                 }
             } catch(Throwable e) {
@@ -268,7 +265,7 @@ public class MainActivity extends Activity {
                 if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
                 if(aec!=null)aec.release();
                 if(ns!=null)ns.release();
-                if(stream!=null)stream.release();
+                if(stream!=null)stream.close();
                 sendSpeech(reply,id,"end","",false);
             }
         });
@@ -406,7 +403,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         foreground=false; speechId=-1;
         if(emel!=null)emel.stop();
-        speechWorker.execute(()->{if(engine!=null)engine.release();});
+        speechWorker.execute(()->{if(engine!=null)engine.close();});
         speechWorker.shutdown();
         restoreAudioMode();
 
