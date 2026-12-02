@@ -27,57 +27,6 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Bundle offline Turkish Vosk model
-        run: |
-          curl --fail --location --retry 3 https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip -o /tmp/vosk.zip
-          unzip -q /tmp/vosk.zip -d /tmp/vosk-model
-          mkdir -p app/src/main/assets
-          find /tmp/vosk-model -type f | head -40
-          MODEL_FILE=$(find /tmp/vosk-model -type f -name final.mdl -print -quit)
-          test -n "$MODEL_FILE"
-          MODEL_DIR=$(dirname "$MODEL_FILE")
-          if [ "$(basename "$MODEL_DIR")" = am ]; then MODEL_DIR=$(dirname "$MODEL_DIR"); fi
-          mkdir -p app/src/main/assets/vosk-tr
-          cp -a "$MODEL_DIR"/. app/src/main/assets/vosk-tr/
-          find app/src/main/assets/vosk-tr -name final.mdl | grep -q .
-
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          ffmpeg -version
-
-      - name: Generate and bundle Emel audio
-        run: |
-          python3 -m pip install edge-tts
-          python3 - <<'PY'
-          import asyncio,json,hashlib,subprocess
-          from pathlib import Path
-          import edge_tts
-          async def main():
-              out=Path('app/src/main/assets/yakut-sesler')
-              out.mkdir(parents=True,exist_ok=True)
-              answers=["Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?","Sizi dinliyorum.","Bu soruya ait hazır bir cevabım bulunmuyor."]
-              for f in sorted(Path('voice-production').glob('faq-extra-tr*.json')):
-                  data=json.loads(f.read_text())
-                  if isinstance(data,dict): data=next(v for v in data.values() if isinstance(v,list))
-                  answers.extend(x['answer'] for x in data)
-              for answer in set(answers):
-                  dest=out/(hashlib.sha256(answer.encode()).hexdigest()[:24]+'.mp3')
-                  for attempt in range(4):
-                      try:
-                          await edge_tts.Communicate(answer,'tr-TR-EmelNeural',rate='+0%',volume='+0%',pitch='+0Hz').save(str(dest))
-                          assert dest.stat().st_size>100
-                          temp=dest.with_suffix('.normalized.mp3')
-                          subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-i',str(dest),'-af','loudnorm=I=-18:TP=-2:LRA=7','-ar','24000','-ac','1','-b:a','64k',str(temp)],check=True)
-                          temp.replace(dest)
-                          break
-                      except Exception:
-                          if attempt==3: raise
-                          await asyncio.sleep(2**attempt)
-          asyncio.run(main())
-          PY
-
       - name: Build APK
         run: gradle assembleDebug
 
