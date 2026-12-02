@@ -1,420 +1,59 @@
-
 package tr.com.kumtas.yakut;
-
 import android.Manifest;
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.media.AudioManager;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.PermissionRequest;
-import android.webkit.JavascriptInterface;
-import android.view.WindowManager;
-import android.media.AudioRecord;
-import android.media.AudioFormat;
-import android.media.MediaRecorder;
-import android.media.audiofx.AcousticEchoCanceler;
-import androidx.webkit.WebViewCompat;
-import androidx.webkit.WebViewFeature;
-import androidx.webkit.JavaScriptReplyProxy;
-import org.vosk.Model;
-import org.vosk.Recognizer;
-import org.json.JSONObject;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
+import android.webkit.*;
+import android.speech.*;
+import android.widget.*;
+import android.view.*;
+import androidx.webkit.*;
+import org.json.*;
+import java.util.Collections;
+import java.util.ArrayList;
 
 public class MainActivity extends Activity {
-
-
-    private android.widget.TextView status, answerView;
-    private EmelPlayer emel;
-    private int nativeSeq=100000;
-    private boolean paused=false;
-    private String lastAnswer="";
-    private long lastFallbackAt=0;
-    private static final String FALLBACK="Bu soruya ait hazır bir cevabım bulunmuyor.";
-    private final String[][] faq = new String[][]{{"Müteahhit seçerken nelere dikkat edilmeli?","Yetki belgesi, tamamlanmış projeler, mali yeterlilik, teknik kadro ve sözleşme güvenceleri birlikte incelenmelidir."},
-{"Zemin etüdü neden yapılır?","Zeminin taşıma özelliklerini ve yerel koşullarını belirlemek, temel ve taşıyıcı sistem tasarımına veri sağlamak için yapılır."},
-{"Müteahhit işi yarım bırakırsa ne olur?","Sözleşme, teminatlar ve işin gerçekleşme durumu incelenmelidir. Hak kaybı yaşamamak için uzman hukuk desteği alınmalıdır."},
-{"Su yalıtımı neden önemlidir?","Su yalıtımı yapı elemanlarını nem ve su etkisinden korumaya yardımcı olur. Temel, çatı ve ıslak hacimlerde uygun detaylar uygulanmalıdır."},
-{"Ses yalıtımı nasıl sağlanır?","Duvar, döşeme, tesisat ve birleşim detayları birlikte tasarlanarak hava ve darbe kaynaklı ses geçişi azaltılabilir."},
-{"Daire paylaşımı nasıl belirlenir?","Arsa payları, imar koşulları, bağımsız bölüm değerleri ve maliklerle yapılan anlaşma birlikte değerlendirilir."},
-{"İnşaat gecikirse ne yapılmalı?","Sözleşmedeki teslim tarihi, gecikme hükümleri ve gerçekleşen iş programı incelenmelidir."},
-{"Tapu devri ne zaman yapılmalı?","Tapu devrinin zamanı ve koşulları sözleşmede açıkça belirlenmeli, işlem öncesinde hukuki güvence değerlendirilmelidir."},
-{"Yapı denetimi ne yapar?","Yapının proje ve ilgili teknik kurallara uygunluğunu denetler."},
-{"Beton numunesi neden alınır?","Betonun dayanımının kontrol edilmesi için numuneler alınır ve laboratuvarda test edilir."},
-{"Donatı pas payı nedir?","Beton yüzeyi ile donatı arasındaki koruyucu beton kalınlığıdır."},
-{"Teminat mektubu ne işe yarar?","Sözleşmede belirtilen yükümlülükler için belirli koşullarda mali güvence sağlar."},
-{"İş programı nedir?","İnşaat aşamalarının sürelerini ve birbirleriyle ilişkisini gösteren plandır."},
-{"Geçici kabul nedir?","Tamamlanan işin sözleşme koşullarına göre incelenmesi ve varsa eksiklerinin belirlenmesi aşamasıdır."},
-{"Teslimde nelere bakılmalı?","Bağımsız bölüm, tesisatlar, ortak alanlar, sözleşmedeki malzemeler ve teslim belgeleri kontrol edilmelidir."},
-{"Brüt ve net alan farkı nedir?","Net alan kullanılabilir iç alanı ifade eder. Brüt alan hesabının kapsamı kullanılan tanıma göre değişebilir."},
-{"İpotekli daire dönüşüme girebilir mi?","Tapu kayıtları, kredi sözleşmesi ve dönüşüm işlemleri birlikte değerlendirilmelidir."},
-{"Mirasçılar dönüşümde ne yapmalı?","Mirasçılık ve tapu kayıtları netleştirilmeli, temsil ve karar işlemleri için hukuki destek alınmalıdır."},
-{"Bodrumda su neden oluşur?","Yeraltı suyu, drenaj eksikliği, tesisat kaçağı veya yalıtım sorunları araştırılmalıdır."},
-{"Drenaj ne işe yarar?","Yapı çevresindeki suyun kontrollü biçimde uzaklaştırılmasına yardımcı olur."},
-{"Radye temel nedir?","Yapı yüklerini geniş bir temel plağı üzerinden zemine aktaran temel sistemidir."},
-{"Perde beton nedir?","Taşıyıcı sistemde yatay ve düşey yüklerin karşılanmasına katkı sağlayan betonarme duvar elemanıdır."},
-{"Isı köprüsü nedir?","Yapı kabuğunda ısının daha kolay geçtiği bölgedir."},
-{"Çatı yalıtımı neden yapılır?","Isı kaybını ve su girişini azaltmak için uygun çatı katmanları tasarlanır."},
-{"Yangın merdiveni neden gerekir?","Yangın sırasında güvenli tahliyeye yardımcı olur. Gereklilikleri yapı özelliklerine ve mevzuata bağlıdır."},
-{"Otopark sayısı nasıl belirlenir?","Yapının kullanım türü, proje özellikleri ve geçerli otopark mevzuatı birlikte değerlendirilir."},
-{"Malzeme değişikliği yapılabilir mi?","Değişiklikler sözleşme, teknik şartname ve gerekli onaylar çerçevesinde değerlendirilmelidir."},
-{"Şantiye güvenliğinden kim sorumludur?","İşveren ve ilgili görev sahiplerinin sorumlulukları yürürlükteki iş sağlığı ve güvenliği kurallarına göre belirlenir."},
-{"Sözleşme ekleri neden önemlidir?","Teknik şartname, proje ve paylaşım çizelgesi gibi ekler tarafların yükümlülüklerini somutlaştırır."},
-{"Vekalet verirken nelere dikkat edilmeli?","Yetkilerin kapsamı ve süresi incelenmeli, gereksiz geniş yetkilerden kaçınılmalıdır."},
-{"Kat irtifakı nedir?","Yapılacak veya yapılmakta olan binadaki bağımsız bölümlere ilişkin arsa payına bağlı bir haktır."},
-{"Kat mülkiyeti nedir?","Tamamlanmış yapının bağımsız bölümleri üzerinde kurulan mülkiyet hakkıdır."},
-{"Tapu takyidatı nedir?","Taşınmaz üzerindeki ipotek, haciz, şerh ve diğer kayıtları ifade eder."},
-{"Arsa payı nasıl belirlenir?","Bağımsız bölümlerin değerleriyle orantılı olarak belirlenir."},
-{"Teknik şartname nedir?","Malzeme, işçilik ve uygulama özelliklerini tanımlayan belgedir."},
-{"Hakediş nedir?","Gerçekleştirilen işlerin sözleşmeye göre hesaplanan bedelidir."},
-{"Mücbir sebep nedir?","Tarafların kontrolü dışındaki olayların sözleşmeye etkisi, olayın niteliğine ve hukuki koşullara göre değerlendirilir."},
-{"Gecikme cezası nedir?","Sözleşmede belirlenen gecikme halinde uygulanabilecek yaptırımdır."},
-{"Teslim tutanağı neden düzenlenir?","Teslim tarihini, durumu ve varsa eksikleri belgelemek için düzenlenir."},
-{"Ayıplı imalat nedir?","Sözleşmeye veya gerekli teknik özelliklere uygun olmayan imalattır."},
-{"Ortak alanlar nelerdir?","Merdiven, giriş ve ortak tesisat gibi ortak kullanıma ayrılan alanlardır."},
-{"Yönetim planı nedir?","Ana taşınmazın yönetim ve kullanım esaslarını düzenleyen belgedir."},
-{"Aidat nasıl belirlenir?","Ortak giderler yönetim planı ve ilgili mevzuat çerçevesinde paylaştırılır."},
-{"Şerefiye nedir?","Kat, cephe ve konum gibi özelliklerden doğan değer farkıdır."},
-{"Bağımsız bölüm numarası değişebilir mi?","Onaylı proje ve tapu işlemleri kapsamında değişiklik mümkün olabilir."},
-{"Proje tadilatı nedir?","Onaylı projede gerekli izinlerle yapılan değişikliktir."},
-{"Aplikasyon nedir?","Projedeki konumların arazi üzerinde işaretlenmesidir."},
-{"Hafriyat nedir?","Kazı ve çıkan malzemenin taşınması işlemleridir."},
-{"İksa nedir?","Kazı çevresindeki zemini desteklemek için kullanılan sistemdir."},
-{"Grobeton nedir?","Temel altında düzgün ve temiz çalışma yüzeyi oluşturabilen düşük dayanımlı beton tabakasıdır."},
-{"Beton kürü nedir?","Betonun dayanım gelişimi için uygun nem ve sıcaklık koşullarının korunmasıdır."},
-{"Kalıp ne işe yarar?","Taze betona tasarlanan şekli verir ve yeterli dayanım oluşana kadar destekler."},
-{"Mekanik tesisat neleri kapsar?","Su, ısıtma, havalandırma ve benzeri bina sistemlerini kapsar."},
-{"Topraklama neden yapılır?","Elektrik tesisatında güvenliğe katkı sağlamak için yapılır."},
-{"Kaçak akım rölesi ne işe yarar?","Belirli kaçak akımları algılayarak elektrik devresini keser."},
-{"Mantolama nedir?","Bina dış kabuğuna uygulanan ısı yalıtım sistemidir."},
-{"Yoğuşma neden oluşur?","Nemli havanın yeterince soğuk yüzeyle karşılaşması sonucu oluşabilir."},
-{"Asansör kontrolü neden yapılır?","Asansörün güvenli çalışmasının değerlendirilmesi için yapılır."}};
-    private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
-    private void localSpeak(String s){lastAnswer=s;paused=false;answerView.setText(s);if(!emel.speak(s))status.setText("Dinliyorum • Ses kaydı bulunamadı");}
-    private void localResult(String raw){
-        String q=norm(raw).replaceAll(" +"," ");
-        q=q.replaceAll("\\bdirenci\\b","drenaj").replaceAll("\\b(hakeris|hak edis|hakediş)\\b","hakedis").replaceAll("\\bzemin eti\\b","zemin etudu").replaceAll("\\bmantalama\\b","mantolama").replaceAll("\\b(robeton|girobeton|gro beton)\\b","grobeton").replaceAll("\\bfisik koprusu\\b","isi koprusu");
-        status.setText("Algılandı: "+raw);
-        if(q.matches("(yakut )?(dur+|sus+|suz|sus sus|dur dur)( lutfen)?")){emel.pause();paused=true;status.setText("Duraklatıldı");return;}
-        if(q.matches("(yakut )?(devam ?et|devam|devam edin|de vam et)( lutfen)?")){if(paused)emel.resume();paused=false;status.setText("Dinliyorum");return;}
-        if(q.equals("yakut")||q.equals("konus")||q.equals("merhaba")||q.equals("yakut merhaba")){localSpeak("Sizi dinliyorum.");return;}
-        q=q.replaceFirst("^yakut +","");
-        if(q.isEmpty())return;
-        String echo=norm(lastAnswer);
-        if(q.length()>=5 && echo.contains(q))return;
-        java.util.Set<String> echoWords=new java.util.HashSet<>(java.util.Arrays.asList(echo.split(" +")));
-        int echoHits=0, echoTotal=0;
-        for(String w:q.split(" +"))if(w.length()>3){echoTotal++;if(echoWords.contains(w))echoHits++;}
-        if(echoTotal>=2 && echoHits*4>=echoTotal*3)return;
-        if(q.equals("perde duvar nedir"))q="perde beton nedir";
-        String result=matchQuestion(q);
-        if(result!=null){localSpeak(result);return;}
-        // Unknown ambient speech must not start an audible feedback loop or replace paused audio.
-        status.setText(paused ? "Duraklatıldı • Devam et bekleniyor" : "Dinliyorum • Eşleşme bulunamadı: "+raw);
-    }
-    private static final java.util.Set<String> QUESTION_WORDS=new java.util.HashSet<>(java.util.Arrays.asList("nedir","neden","nasil","ne","ise","yarar","yapilir","nelerdir","belirlenir","olmali","edilmeli","gerekir","mi","mu","icin","bilgi","ver","anlat","lutfen","bana","hakkinda","bir","ve"));
-    private String topic(String q){
-        StringBuilder b=new StringBuilder();
-        for(String w:q.split(" +"))if(!QUESTION_WORDS.contains(w)&&!w.isEmpty()){if(b.length()>0)b.append(' ');b.append(w);}
-        return b.toString();
-    }
-    private int editDistance(String a,String b){
-        int[] d=new int[b.length()+1];
-        for(int j=0;j<d.length;j++)d[j]=j;
-        for(int i=1;i<=a.length();i++){int prev=d[0];d[0]=i;for(int j=1;j<d.length;j++){int old=d[j];d[j]=Math.min(Math.min(d[j]+1,d[j-1]+1),prev+(a.charAt(i-1)==b.charAt(j-1)?0:1));prev=old;}}
-        return d[b.length()];
-    }
-    private String matchQuestion(String q){
-        String t=topic(q);
-        if(t.isEmpty())return null;
-        double best=0,second=0;String answer=null;
-        for(String[] item:faq){
-            String k=norm(item[0]),u=topic(k);
-            if(k.equals(q))return item[1];
-            if(u.isEmpty())continue;
-            double score=1.0-(double)editDistance(t,u)/Math.max(t.length(),u.length());
-            if(score>best){second=best;best=score;answer=item[1];}else if(score>second)second=score;
-        }
-        return best>=0.80 && best-second>=0.12 && (t.length()>=5 || best==1.0)?answer:null;
-    }
-    private void localStart(){if(!foreground||speechId!=-1||permissionId!=-1)return;startNative(++nativeSeq,null);}
-
-    private WebView webView;
-    private final ExecutorService speechWorker = Executors.newSingleThreadExecutor();
-    private volatile int speechId = -1;
-    private volatile boolean foreground = true;
-    private Model engine;
-    private int permissionId = -1;
-    private JavaScriptReplyProxy permissionReply;
-
-    private void sendSpeech(JavaScriptReplyProxy reply, int id, String type, String value, boolean fin) {
-        runOnUiThread(() -> {
-            if(reply==null){
-                if(status==null)return;
-                if(type.equals("result")&&fin)localResult(value);
-                else if(type.equals("result"))status.setText("Duyulan: "+value);
-                else if(type.equals("start"))status.setText("Dinliyorum");
-                else if(type.equals("error"))status.setText("Mikrofon hatası: "+value+" • Dinle düğmesiyle tekrar deneyin");
-                else if(type.equals("end")&&speechId==id)speechId=-1;
-                return;
-            }
-            try {
-                JSONObject m = new JSONObject();
-                m.put("id", id); m.put("type", type);
-                m.put("text", value); m.put("final", fin);
-                reply.postMessage(m.toString());
-            } catch (Exception e) { android.util.Log.w("YakutSpeech","Reply failed: "+type,e); }
-        });
-    }
-
-    private void copyModelAssets(String path,java.io.File dest) throws java.io.IOException {
-        String[] children=getAssets().list(path);
-        if(children!=null && children.length>0){
-            if(!dest.isDirectory()&&!dest.mkdirs())throw new java.io.IOException("model directory");
-            for(String child:children)copyModelAssets(path+"/"+child,new java.io.File(dest,child));
-        }else{
-            try(java.io.InputStream in=getAssets().open(path);java.io.OutputStream out=new java.io.FileOutputStream(dest)){
-                byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
-            }
-        }
-    }
-    private void startNative(int id, JavaScriptReplyProxy reply) {
-        if (!foreground) { sendSpeech(reply,id,"end","",false); return; }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            permissionId=id; permissionReply=reply;
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);
-            return;
-        }
-        speechId=id;
-        speechWorker.execute(() -> {
-            AudioRecord mic=null;
-            AcousticEchoCanceler aec=null;
-            android.media.audiofx.NoiseSuppressor ns=null;
-            Recognizer stream=null;
-            try {
-                if (speechId!=id || !foreground) return;
-                if (engine==null) {
-                    java.io.File modelDir=new java.io.File(getFilesDir(),"vosk-tr-03");
-                    if(!new java.io.File(modelDir,".ready").exists()){
-                        copyModelAssets("vosk-tr",modelDir);
-                        new java.io.File(modelDir,".ready").createNewFile();
-                    }
-                    engine=new Model(modelDir.getAbsolutePath());
-                }
-                int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
-                if (AcousticEchoCanceler.isAvailable()) {
-                    aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
-                    if(aec!=null) aec.setEnabled(true);
-                }
-                if(android.media.audiofx.NoiseSuppressor.isAvailable()) {
-                    ns=android.media.audiofx.NoiseSuppressor.create(mic.getAudioSessionId());
-                    if(ns!=null)ns.setEnabled(true);
-                }
-                stream=new Recognizer(engine,16000f);
-                if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("microphone init");
-                mic.startRecording();
-                if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
-                sendSpeech(reply,id,"start","",false);
-                short[] pcm=new short[320];
-                String last="";
-                long lastChange=android.os.SystemClock.elapsedRealtime();
-                while(speechId==id && foreground) {
-                    int n=mic.read(pcm,0,pcm.length);
-                    if(n<=0) throw new IllegalStateException("microphone read");
-                    boolean endpoint=stream.acceptWaveForm(pcm,n);
-                    String value=new JSONObject(endpoint?stream.getResult():stream.getPartialResult()).optString(endpoint?"text":"partial").trim();
-                    long now=android.os.SystemClock.elapsedRealtime();
-                    if(!value.equals(last))lastChange=now;
-                    if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
-                        if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
-                        if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
-                        String normalized=norm(value).replaceAll(" +"," ");
-                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|suz|suss|dur+|devam ?et|devam edin|de vam et)(?:\\s+lutfen)?$").matcher(normalized);
-                        if(control.find()) {
-                            String command=control.group(1).startsWith("dur")?"dur":(control.group(1).startsWith("sus")||control.group(1).equals("suz"))?"sus":"devam et";
-                            sendSpeech(reply,id,"result",command,true);
-                            sendSpeech(reply,id,"speechend","",false);
-                            android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
-                            stream.reset();
-                            last="";
-                            lastChange=now;
-                            continue;
-                        }
-                        sendSpeech(reply,id,"result",value,endpoint);
-                        last=value;
-                    }
-                    if(endpoint) {
-                        if(!last.isEmpty()) sendSpeech(reply,id,"speechend","",false);
-                        stream.reset(); last="";
-                    }
-                }
-            } catch(Throwable e) {
-                android.util.Log.e("YakutSpeech","Native recognition failed",e);
-                sendSpeech(reply,id,"error","audio-capture",false);
-            } finally {
-                if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
-                if(aec!=null)aec.release();
-                if(ns!=null)ns.release();
-                if(stream!=null)stream.close();
-                sendSpeech(reply,id,"end","",false);
-            }
-        });
-    }
-
-    private PermissionRequest pendingRequest;
-    private AudioManager audioManager;
-    private int previousAudioMode;
-    private boolean audioModeChanged = false;
-
-    private static final String HOST =
-        "xn--kentseldnm-lcb7ea99k.com.tr";
-
-    private boolean trusted(Uri uri) {
-        return "https".equalsIgnoreCase(uri.getScheme())
-            && (HOST.equalsIgnoreCase(uri.getHost())
-            || ("www." + HOST).equalsIgnoreCase(uri.getHost()));
-    }
-
-    @Override
-    public void onCreate(Bundle state) {
-        super.onCreate(state);
-        audioManager=(AudioManager)getSystemService(AUDIO_SERVICE);
-        setVolumeControlStream(AudioManager.STREAM_MUSIC);
-
-        getWindow().setFlags(
-            WindowManager.LayoutParams.FLAG_FULLSCREEN,
-            WindowManager.LayoutParams.FLAG_FULLSCREEN
-        );
-
-        getWindow().addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        );
-
-        emel=new EmelPlayer(this);
-        android.widget.LinearLayout root=new android.widget.LinearLayout(this);
-        root.setOrientation(android.widget.LinearLayout.VERTICAL);
-        root.setPadding(32,48,32,32);
-        root.setBackgroundColor(0xfff4f7fb);
-        android.widget.TextView title=new android.widget.TextView(this);
-        title.setText("KUMTAŞ İNŞAAT\nYakut • Dijital Asistan");title.setTextSize(25);title.setTextColor(0xff173b70);root.addView(title);
-        status=new android.widget.TextView(this);status.setTextSize(16);root.addView(status);
-        answerView=new android.widget.TextView(this);answerView.setTextSize(20);root.addView(answerView);
-        android.widget.Button listen=new android.widget.Button(this);listen.setText("Dinle");listen.setOnClickListener(v->localStart());root.addView(listen);
-        android.widget.Button stop=new android.widget.Button(this);stop.setText("Sus");stop.setOnClickListener(v->localResult("sus"));root.addView(stop);
-        android.widget.Button resume=new android.widget.Button(this);resume.setText("Devam et");resume.setOnClickListener(v->localResult("devam et"));root.addView(resume);
-        setContentView(root);
-        localSpeak("Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?");
-        // Listening starts in onResume after permission/lifecycle settles.
-    }
-
-    private void enableNormalAudioMode() {
-        if (audioManager != null && !audioModeChanged) {
-            try {
-                previousAudioMode = audioManager.getMode();
-
-                audioManager.setMode(
-                    AudioManager.MODE_NORMAL
-                );
-
-                audioModeChanged = true;
-            } catch (Exception ignored) {}
-        }
-    }
-
-    private void restoreAudioMode() {
-        if (audioManager != null && audioModeChanged) {
-            try {
-                audioManager.setMode(previousAudioMode);
-            } catch (Exception ignored) {}
-
-            audioModeChanged = false;
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        foreground=true;
-        enableNormalAudioMode();
-        if(status!=null)localStart();
-    }
-
-    @Override
-    protected void onPause() {
-        foreground=false;
-        speechId=-1;
-        restoreAudioMode();
-        super.onPause();
-    }
-
-    @Override
-    public void onRequestPermissionsResult(
-        int requestCode, String[] permissions,
-        int[] grantResults) {
-
-        super.onRequestPermissionsResult(
-            requestCode, permissions, grantResults);
-
-        if(requestCode==101 && permissionId!=-1) {
-            JavaScriptReplyProxy reply=permissionReply;
-            int id=permissionId;
-            permissionReply=null; permissionId=-1;
-            if(grantResults.length>0 && grantResults[0]==PackageManager.PERMISSION_GRANTED)startNative(id,reply);
-            else {sendSpeech(reply,id,"error","not-allowed",false);sendSpeech(reply,id,"end","",false);}
-        }
-        if (requestCode == 100 && pendingRequest != null) {
-
-            if (grantResults.length > 0
-                && grantResults[0]
-                == PackageManager.PERMISSION_GRANTED) {
-
-                pendingRequest.grant(new String[]{
-                    PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                });
-
-            } else {
-                pendingRequest.deny();
-            }
-
-            pendingRequest = null;
-        }
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (webView!=null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
-    }
-
-    @Override
-    protected void onDestroy() {
-        foreground=false; speechId=-1;
-        if(emel!=null)emel.stop();
-        speechWorker.execute(()->{if(engine!=null)engine.close();});
-        speechWorker.shutdown();
-        restoreAudioMode();
-
-        if (webView != null) {
-            webView.removeJavascriptInterface(
-                "KumtasNativeBridge"
-            );
-            webView.stopLoading();
-            webView.destroy();
-        }
-
-        super.onDestroy();
-    }
+ private static final String HOST="xn--kentseldnm-lcb7ea99k.com.tr", BASE="https://"+HOST;
+ private WebView web; private SpeechRecognizer speech; private PermissionRequest pending;
+ private JavaScriptReplyProxy reply; private int active=-1, waiting=-1;
+ private boolean trusted(Uri u){return "https".equals(u.getScheme())&&(HOST.equals(u.getHost())||("www."+HOST).equals(u.getHost()));}
+ private void send(int id,String type,String value){try{if(reply!=null)reply.postMessage(new JSONObject().put("id",id).put("type",type).put("text",value).toString());}catch(Exception ignored){}}
+ private void stop(){active=-1;if(speech!=null){speech.cancel();speech.destroy();speech=null;}}
+ private void start(int id){
+  stop(); if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){waiting=id;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}
+  if(!SpeechRecognizer.isRecognitionAvailable(this)){send(id,"error","service-not-allowed");send(id,"end","");return;}
+  active=id;speech=SpeechRecognizer.createSpeechRecognizer(this);
+  speech.setRecognitionListener(new RecognitionListener(){
+   public void onReadyForSpeech(Bundle b){if(active==id)send(id,"start","");}
+   public void onBeginningOfSpeech(){if(active==id)send(id,"speechstart","");}
+   public void onRmsChanged(float x){} public void onBufferReceived(byte[] b){}
+   public void onEndOfSpeech(){if(active==id)send(id,"speechend","");}
+   public void onError(int e){if(active!=id)return;send(id,"error",e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT?"no-speech":e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS?"not-allowed":"network");send(id,"end","");stop();}
+   private String text(Bundle b){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);return a==null||a.isEmpty()?"":a.get(0);}
+   public void onResults(Bundle b){if(active!=id)return;send(id,"final",text(b));send(id,"end","");stop();}
+   public void onPartialResults(Bundle b){if(active==id)send(id,"partial",text(b));}
+   public void onEvent(int e,Bundle b){}
+  });
+  Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR");i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);speech.startListening(i);
+ }
+ private static final String BRIDGE="(()=>{window.KumtasNativeBridge={};let seq=0,current;class R{start(){this.id=++seq;current=this;NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'start'}))}abort(){NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'stop'}));this.onend?.()}stop(){this.abort()}}NativeSpeech.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='partial'||m.type==='final'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.type==='final';r.onresult?.({resultIndex:0,results:[a]})}else if(m.type==='error')r.onerror?.({error:m.text});else r['on'+m.type]?.()};window.SpeechRecognition=window.webkitSpeechRecognition=R;})();";
+ private void style(){web.evaluateJavascript("(()=>{if(document.getElementById('apk-style'))return;let s=document.createElement('style');s.id='apk-style';s.textContent='.header,.footer,.float-wa{display:none!important}body{background:#f5f8fc!important}#yakut-v9{z-index:9999!important}';document.head.append(s);})()",null);}
+ private void page(String p){stop();web.loadUrl(BASE+"/"+p+"?yakutapk=1");}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+ LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff5f8fc);
+ TextView title=new TextView(this);title.setText("KUMTAŞ İNŞAAT  |  YAKUT");title.setTextColor(0xff16477e);title.setTextSize(21);title.setGravity(Gravity.CENTER);title.setPadding(8,22,8,16);root.addView(title);
+ web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+ if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+ WebViewCompat.addWebMessageListener(web,"NativeSpeech",Collections.singleton(BASE),(v,m,o,main,r)->{if(!main||!trusted(o))return;try{JSONObject j=new JSONObject(m.getData());reply=r;int id=j.getInt("id");if("start".equals(j.getString("action")))start(id);else if(active==id)stop();}catch(Exception ignored){}});
+ WebViewCompat.addDocumentStartJavaScript(web,BRIDGE,Collections.singleton(BASE));}
+ web.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(trusted(r.getUrl()))return false;try{startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl()));}catch(Exception ignored){}return true;}public void onPageFinished(WebView v,String url){if(trusted(Uri.parse(url)))style();}});
+ web.setWebChromeClient(new WebChromeClient(){public void onPermissionRequest(PermissionRequest r){runOnUiThread(()->{if(!trusted(r.getOrigin())){r.deny();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else{pending=r;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},102);}});}});
+ HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout nav=new LinearLayout(this);scroll.addView(nav);String[] labels={"Ana Sayfa","Kurumsal","Hizmetler","Projeler","Bölgeler","İletişim","Başvuru"};String[] paths={"index.html","kurumsal.html","hizmetlerimiz.html","projelerimiz.html","bolgelerimiz.html","iletisim.html","basvuru.html"};for(int k=0;k<labels.length;k++){final String p=paths[k];Button btn=new Button(this);btn.setText(labels[k]);btn.setOnClickListener(v->page(p));nav.addView(btn);}root.addView(scroll);setContentView(root);page("index.html");}
+ @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);boolean ok=g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED;if(c==101&&waiting!=-1){int id=waiting;waiting=-1;if(ok)start(id);else{send(id,"error","not-allowed");send(id,"end","");}}if(c==102&&pending!=null){if(ok)pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else pending.deny();pending=null;}}
+ @Override protected void onPause(){stop();web.onPause();super.onPause();}
+ @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
+ @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
+ @Override protected void onDestroy(){stop();web.destroy();super.onDestroy();}
 }
