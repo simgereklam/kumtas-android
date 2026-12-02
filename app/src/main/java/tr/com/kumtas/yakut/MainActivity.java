@@ -20,23 +20,49 @@ public class MainActivity extends Activity {
  private JavaScriptReplyProxy reply; private int active=-1, waiting=-1; private boolean permissionInFlight=false; private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper()); private int generation=0; private int requested=-1;
  private boolean trusted(Uri u){return "https".equals(u.getScheme())&&(HOST.equals(u.getHost())||("www."+HOST).equals(u.getHost()));}
  private void send(int id,String type,String value){try{if(reply!=null)reply.postMessage(new JSONObject().put("id",id).put("type",type).put("text",value).toString());}catch(Exception ignored){}}
- private void stop(){generation++;active=-1;if(speech!=null){speech.cancel();speech.destroy();speech=null;}}
+ private volatile android.media.AudioRecord recorder;
+ private volatile int captureEpoch=0;
+ private void stop(){generation++;active=-1;captureEpoch++;android.media.AudioRecord rec=recorder;recorder=null;if(rec!=null){try{rec.stop();}catch(Exception ignored){}}}
  private void start(int id){
-  stop(); if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){waiting=id;permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}
-  if(!SpeechRecognizer.isRecognitionAvailable(this)){Toast.makeText(this,"Türkçe konuşma tanıma servisi bulunamadı",Toast.LENGTH_LONG).show();send(id,"error","service-not-allowed");send(id,"end","");return;}
-  active=id;final int token=generation;((android.media.AudioManager)getSystemService(AUDIO_SERVICE)).setMode(android.media.AudioManager.MODE_NORMAL);try{speech=SpeechRecognizer.createSpeechRecognizer(this);}catch(Exception e){send(id,"error","service-not-allowed");stop();send(id,"end","");return;}
-  speech.setRecognitionListener(new RecognitionListener(){
-   public void onReadyForSpeech(Bundle b){if(active==id&&generation==token)send(id,"start","");}
-   public void onBeginningOfSpeech(){if(active==id&&generation==token)send(id,"speechstart","");}
-   public void onRmsChanged(float x){} public void onBufferReceived(byte[] b){}
-   public void onEndOfSpeech(){if(active==id&&generation==token)send(id,"speechend","");}
-   public void onError(int e){if(active!=id||generation!=token)return;android.util.Log.w("YakutMic","Recognition error "+e);stop();if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){send(id,"error","not-allowed");send(id,"end","");}else restart(id, e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY?700:350);}
-   private String text(Bundle b){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);return a==null||a.isEmpty()?"":a.get(0);}
-   public void onResults(Bundle b){if(active!=id||generation!=token)return;String value=text(b);stop();send(id,"final",value);send(id,"speechend","");restart(id,350);}
-   public void onPartialResults(Bundle b){if(active==id&&generation==token)send(id,"partial",text(b));}
-   public void onEvent(int e,Bundle b){}
-  });
-  Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR");i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);try{speech.startListening(i);}catch(Exception e){send(id,"error","audio-capture");send(id,"end","");stop();}
+  if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){waiting=id;permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}
+  stop();active=id;final int epoch=captureEpoch;
+  new Thread(()->{
+   android.media.AudioRecord rec=null;android.media.audiofx.AcousticEchoCanceler aec=null;
+   try{
+    int size=Math.max(4096,android.media.AudioRecord.getMinBufferSize(16000,16,2)*2);
+    rec=new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,size);
+    if(rec.getState()!=android.media.AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("AudioRecord");
+    if(epoch!=captureEpoch)return;
+    recorder=rec;
+    if(android.media.audiofx.AcousticEchoCanceler.isAvailable()){aec=android.media.audiofx.AcousticEchoCanceler.create(rec.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}
+    rec.startRecording();handler.post(()->{if(epoch==captureEpoch)send(id,"start","");});
+    short[] block=new short[320];java.io.ByteArrayOutputStream pcm=new java.io.ByteArrayOutputStream();int quiet=0,voiced=0;
+    java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean(false);
+    while(epoch==captureEpoch){
+     int n=rec.read(block,0,block.length);if(n<=0)break;
+     double energy=0;for(int k=0;k<n;k++)energy+=(double)block[k]*block[k];boolean voice=Math.sqrt(energy/n)>450;
+     if(pcm.size()==0&&!voice)continue;
+     for(int k=0;k<n;k++){pcm.write(block[k]&255);pcm.write((block[k]>>8)&255);}
+     quiet=voice?0:quiet+n;if(voice)voiced+=n;
+     if(quiet<4800&&pcm.size()<108000)continue;
+     byte[] data=pcm.toByteArray();pcm.reset();boolean valid=voiced>=1600;quiet=voiced=0;
+     if(!valid||!busy.compareAndSet(false,true))continue;
+     new Thread(()->{try{
+      java.nio.ByteBuffer wav=java.nio.ByteBuffer.allocate(44+data.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+      wav.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(36+data.length).put("WAVEfmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(16).putShort((short)1).putShort((short)1).putInt(16000).putInt(32000).putShort((short)2).putShort((short)16).put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(data.length).put(data);
+      java.net.HttpURLConnection conn=(java.net.HttpURLConnection)new java.net.URL("https://kumtas-yakut-chat.simgereklam.workers.dev/stop-stt").openConnection();
+      try{conn.setRequestMethod("POST");conn.setConnectTimeout(5000);conn.setReadTimeout(8000);conn.setDoOutput(true);conn.setRequestProperty("Origin",BASE);conn.setRequestProperty("Content-Type","application/json");
+      byte[] body=new JSONObject().put("audio",android.util.Base64.encodeToString(wav.array(),android.util.Base64.NO_WRAP)).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      try(java.io.OutputStream out=conn.getOutputStream()){out.write(body);}
+      int status=conn.getResponseCode();android.util.Log.i("YakutMic","Whisper HTTP "+status);
+      if(status==200){java.io.ByteArrayOutputStream response=new java.io.ByteArrayOutputStream();try(java.io.InputStream in=conn.getInputStream()){byte[] b=new byte[4096];int len;while((len=in.read(b))!=-1)response.write(b,0,len);}
+      String t=new JSONObject(response.toString("UTF-8")).optString("text").trim();if(!t.isEmpty())handler.post(()->{if(epoch==captureEpoch&&requested==id){send(id,"speechstart","");send(id,"final",t);send(id,"speechend","");}});}
+      }finally{conn.disconnect();}
+     }catch(Exception e){android.util.Log.e("YakutMic","STT",e);}finally{busy.set(false);}},"Yakut-STT").start();
+    }
+   }catch(Exception e){android.util.Log.e("YakutMic","Capture",e);handler.post(()->{if(epoch==captureEpoch){send(id,"error","audio-capture");send(id,"end","");}});}
+   finally{if(aec!=null)aec.release();if(rec!=null){try{rec.stop();}catch(Exception ignored){}rec.release();}if(recorder==rec)recorder=null;}
+  },"Yakut-AudioRecord").start();
  }
  private void restart(int id,long delay){int ticket=generation;handler.postDelayed(()->{if(requested==id&&generation==ticket)start(id);},delay);}
  private static final String BRIDGE="(()=>{window.KumtasNativeBridge={};let seq=Math.floor(Math.random()*1000000000),current;class R{start(){this.id=++seq;this.results=[];current=this;NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'start'}))}abort(){NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'stop'}));let r=this;setTimeout(()=>r.onend?.(),0)}stop(){this.abort()}}NativeSpeech.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='partial'||m.type==='final'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.type==='final';let i=r.results.length;if(i&&!r.results[i-1].isFinal)i--;r.results[i]=a;r.onresult?.({resultIndex:i,results:r.results.slice()})}else if(m.type==='error')r.onerror?.({error:m.text});else if(m.type==='start'){if(!r.started){r.started=true;r.onstart?.()}}else r['on'+m.type]?.()};window.SpeechRecognition=window.webkitSpeechRecognition=R;})();";
@@ -45,7 +71,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff5f8fc);
  TextView title=new TextView(this);title.setText("KUMTAŞ İNŞAAT  |  YAKUT");title.setTextColor(0xff16477e);title.setTextSize(21);title.setGravity(Gravity.CENTER);title.setPadding(8,22,8,16);/* Original site header and typography are retained. */
- web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+ web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setMediaPlaybackRequiresUserGesture(false);
  if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
  WebViewCompat.addWebMessageListener(web,"NativeSpeech",new java.util.HashSet<>(java.util.Arrays.asList(BASE,"https://www."+HOST)),(v,m,o,main,r)->{if(!main||!trusted(o))return;try{JSONObject j=new JSONObject(m.getData());reply=r;int id=j.getInt("id");String action=j.getString("action");runOnUiThread(()->{if("start".equals(action)){requested=id;stop();restart(id,250);}else if(requested==id){requested=-1;stop();}});}catch(Exception ignored){}});
  WebViewCompat.addDocumentStartJavaScript(web,BRIDGE,new java.util.HashSet<>(java.util.Arrays.asList(BASE,"https://www."+HOST)));}
