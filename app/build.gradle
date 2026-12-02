@@ -10,8 +10,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 23
         targetSdk 35
-        versionCode 4
-        versionName '1.6-site'
+        versionCode 9
+        versionName '1.9-seda'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -38,4 +38,5 @@ dependencies {
     implementation 'androidx.browser:browser:1.8.0'
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
+    implementation files('libs/sherpa-onnx-2.0.3.aar')
 }
