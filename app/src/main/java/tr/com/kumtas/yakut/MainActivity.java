@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
                 if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("microphone init");
                 mic.startRecording();
                 if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
-                sendSpeech(reply,id,"start","",false);
+                sendSpeech(id,"start","",false);
                 short[] pcm=new short[320];
                 String last="";
                 long lastChange=android.os.SystemClock.elapsedRealtime();
@@ -91,37 +91,37 @@ public class MainActivity extends Activity {
                     if(!value.equals(last))lastChange=now;
                     boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>1100);
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
-                        if(last.isEmpty()) sendSpeech(reply,id,"speechstart","",false);
+                        if(last.isEmpty()) sendSpeech(id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
                         String normalized=norm(value).replaceAll(" +"," ");
                         java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|suz|dur+|devam ?et|devam edin|de vam et)(?:\\s+lutfen)?$").matcher(normalized);
                         if(control.find()) {
                             String command=control.group(1).startsWith("dur")?"dur":(control.group(1).startsWith("sus")||control.group(1).equals("suz"))?"sus":"devam et";
-                            sendSpeech(reply,id,"result",command,true);
-                            sendSpeech(reply,id,"speechend","",false);
+                            sendSpeech(id,"result",command,true);
+                            sendSpeech(id,"speechend","",false);
                             android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
                             engine.reset(stream);
                             last="";
                             lastChange=now;
                             continue;
                         }
-                        sendSpeech(reply,id,"result",value,endpoint);
+                        sendSpeech(id,"result",value,endpoint);
                         last=value;
                     }
                     if(endpoint) {
-                        if(!last.isEmpty()) sendSpeech(reply,id,"speechend","",false);
+                        if(!last.isEmpty()) sendSpeech(id,"speechend","",false);
                         engine.reset(stream); last="";
                     }
                 }
             } catch(Throwable e) {
                 android.util.Log.e("YakutSpeech","Native recognition failed",e);
-                sendSpeech(reply,id,"error","audio-capture",false);
+                sendSpeech(id,"error","audio-capture",false);
             } finally {
                 if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
                 if(aec!=null)aec.release();
                 if(ns!=null)ns.release();
                 if(stream!=null)stream.release();
-                sendSpeech(reply,id,"end","",false);
+                sendSpeech(id,"end","",false);
             }
         });
     }
