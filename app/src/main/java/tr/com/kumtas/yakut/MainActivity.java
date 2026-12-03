@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
  private TextView status, body, pageTitle;
  private int sequence=0;
  private final String[] pages={"Ana Sayfa","Kurumsal","Kentsel Dönüşüm","Hizmetlerimiz","Bölgelerimiz","Projelerimiz","İmar Planları","Malzemeler","İletişim","Ücretsiz Keşif"};
- private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası: "+value);else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);if(n.equals("dur")||n.equals("sus")){voice.pause();status.setText("Duraklatıldı");return;}if(n.equals("devam et")){voice.resume();status.setText("Devam ediyor");return;}for(String p:pages)if(n.replace(" ","").equals(norm(p).replace(" ",""))||n.equals(norm(p)+" sayfasini ac")){showPage(p);say(p.equals("Ana Sayfa")?"Ana sayfadayız.":p+" sayfasındayız.");return;} if(n.contains("nasilsin")||n.contains("naber"))say("İyiyim, teşekkür ederim. Siz nasılsınız?");else if(n.contains("merhaba")||n.equals("selam"))say("Merhaba, size nasıl yardımcı olabilirim?");else if(n.contains("tesekkur"))say("Rica ederim.");else if(n.equals("yakut"))say("Sizi dinliyorum.");else if(n.contains("sayfa hakkinda bilgi"))say(body.getText().toString());else say("Bu soruya henüz cevap veremiyorum.");}}});}
+ private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası: "+value);else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);if(n.equals("dur")||n.equals("sus")){voice.pause();status.setText("Duraklatıldı");return;}if(n.equals("devam et")){voice.resume();status.setText("Devam ediyor");return;}if(voice.isPlaying())return;for(String p:pages)if(n.replace(" ","").equals(norm(p).replace(" ",""))||n.equals(norm(p)+" sayfasini ac")){showPage(p);say(p.equals("Ana Sayfa")?"Ana sayfadayız.":p+" sayfasındayız.");return;} if(n.contains("nasilsin")||n.contains("naber"))say("İyiyim, teşekkür ederim. Siz nasılsınız?");else if(n.contains("merhaba")||n.equals("selam"))say("Merhaba, size nasıl yardımcı olabilirim?");else if(n.contains("tesekkur"))say("Rica ederim.");else if(n.equals("yakut"))say("Sizi dinliyorum.");else if(n.contains("sayfa hakkinda bilgi"))say(body.getText().toString());}}});}
     private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
     private void startNative(int id) {
         if (!foreground) { sendSpeech(id,"end","",false); return; }
@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
                 }
                 int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
                 mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
-                if (false && AcousticEchoCanceler.isAvailable()) {
+                if (AcousticEchoCanceler.isAvailable()) {
                     aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
                     if(aec!=null) aec.setEnabled(true);
                 }
