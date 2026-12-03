@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
                     float[] samples=new float[n];
-                    for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
+                    for(int i=0;i<n;i++) samples[i]=Math.max(-1f,Math.min(1f,(pcm[i]/32768f)*1.5f));
                     long meterNow=android.os.SystemClock.elapsedRealtime(); if(meterNow-meterAt>1000){meterAt=meterNow;float peak=0;for(float sample:samples)peak=Math.max(peak,Math.abs(sample));final int level=(int)(peak*100);handler.post(()->{if(requested==id && !voice.isPlaying())status.setText("Dinliyorum • Mikrofon: %"+level);});} stream.acceptWaveform(samples,16000);
                     while(engine.isReady(stream)) engine.decode(stream);
                     String value=engine.getResult(stream).getText().trim();
