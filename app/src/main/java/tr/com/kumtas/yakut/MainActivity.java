@@ -14,12 +14,46 @@ public class MainActivity extends Activity {
  private volatile boolean foreground=true;
  private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
  private final java.util.concurrent.ExecutorService speechWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+ private android.speech.tts.TextToSpeech tts;
+ private boolean ttsReady;
+ private volatile int utterance;
+ private void initTts(){
+ tts=new android.speech.tts.TextToSpeech(this,result->handler.post(()->{
+ if(result!=android.speech.tts.TextToSpeech.SUCCESS||tts==null)return;
+ int lang=tts.setLanguage(new java.util.Locale("tr","TR"));
+ if(lang<0){status.setText("Türkçe çevrimdışı ses bulunamadı");return;}
+ java.util.Set<android.speech.tts.Voice> voices=tts.getVoices();
+ if(voices!=null)for(android.speech.tts.Voice v:voices)if(v.getLocale().getLanguage().equals("tr")&&!v.isNetworkConnectionRequired()){tts.setVoice(v);ttsReady=true;break;}
+ if(!ttsReady){status.setText("Türkçe çevrimdışı ses bulunamadı");return;}
+ tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+ public void onStart(String id){}
+ public void onError(String id){handler.post(()->status.setText("Ses üretim hatası"));}
+ public void onDone(String id){
+ java.io.File file=new java.io.File(getCacheDir(),"yakut-"+id+".wav");
+ try(java.io.RandomAccessFile r=new java.io.RandomAccessFile(file,"r")){
+ if(r.readInt()!=0x52494646)return;
+ r.seek(12);int rate=0,channels=0,bits=0,format=0;
+ while(r.getFilePointer()+8<=r.length()){
+ byte[] tag=new byte[4];r.readFully(tag);String type=new String(tag,java.nio.charset.StandardCharsets.US_ASCII);
+ int size=Integer.reverseBytes(r.readInt());long next=r.getFilePointer()+size+(size&1);
+ if(size<0||next>r.length()+1)return;
+ if(type.equals("fmt ")){format=Short.reverseBytes(r.readShort())&65535;channels=Short.reverseBytes(r.readShort())&65535;rate=Integer.reverseBytes(r.readInt());r.skipBytes(6);bits=Short.reverseBytes(r.readShort())&65535;}
+ if(type.equals("data")&&format==1&&bits==16&&channels==1&&rate>0){float[] pcm=new float[size/2];for(int i=0;i<pcm.length;i++)pcm[i]=Short.reverseBytes(r.readShort())/32768f;final int hz=rate;handler.post(()->{if(id.equals(Integer.toString(utterance)))voice.speak(pcm,hz);});break;}
+ r.seek(next);
+ }
+ }catch(Exception e){android.util.Log.e("YakutVoice","WAV",e);}finally{file.delete();}
+ }
+ });
+ say("Merhaba, ben Yakut. Sizin için ne yapabilirim?");
+ }));
+ }
+ private void say(String text){if(!ttsReady)return;voice.stop();tts.stop();String id=Integer.toString(++utterance);tts.synthesizeToFile(text,new Bundle(),new java.io.File(getCacheDir(),"yakut-"+id+".wav"),id);}
  private OnlineRecognizer engine;
  private final YakutVoiceEngine voice=new YakutVoiceEngine();
  private TextView status, body, pageTitle;
  private int sequence=0;
  private final String[] pages={"Ana Sayfa","Kurumsal","Kentsel Dönüşüm","Hizmetlerimiz","Bölgelerimiz","Projelerimiz","İmar Planları","Malzemeler","İletişim","Ücretsiz Keşif"};
- private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası");else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);if(n.equals("dur")||n.equals("sus")){voice.pause();status.setText("Duraklatıldı");return;}if(n.equals("devam et")){voice.resume();status.setText("Devam ediyor");return;}for(String p:pages)if(n.equals(norm(p))||n.equals(norm(p)+" sayfasini ac")){showPage(p);break;}}}});}
+ private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası");else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);if(n.equals("dur")||n.equals("sus")){voice.pause();status.setText("Duraklatıldı");return;}if(n.equals("devam et")){voice.resume();status.setText("Devam ediyor");return;}for(String p:pages)if(n.equals(norm(p))||n.equals(norm(p)+" sayfasini ac")){showPage(p);say(p+" sayfasındayız.");break;}}}});}
     private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
     private void startNative(int id) {
         if (!foreground) { sendSpeech(id,"end","",false); return; }
@@ -133,9 +167,9 @@ public class MainActivity extends Activity {
  ScrollView scroll=new ScrollView(this);LinearLayout section=new LinearLayout(this);section.setOrientation(1);pageTitle=label("",24);body=label("",18);section.addView(pageTitle);section.addView(body);scroll.addView(section);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
  TextView yakut=label("YAKUT • Dijital Asistan",20);yakut.setGravity(Gravity.CENTER);root.addView(yakut);status=label("Ses motoru hazırlanıyor",16);status.setGravity(Gravity.CENTER);root.addView(status);
  menu.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> a,View v,int i,long l){showPage(pages[i]);}public void onNothingSelected(AdapterView<?> a){}});
- setContentView(root);showPage(pages[0]);listen();}
+ setContentView(root);showPage(pages[0]);initTts();listen();}
  @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);if(c==101&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)listen();else status.setText("Mikrofon izni gerekli");}
  @Override protected void onPause(){foreground=false;active=-1;requested=-1;super.onPause();}
  @Override protected void onResume(){super.onResume();foreground=true;if(status!=null&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen();}
- @Override protected void onDestroy(){foreground=false;active=-1;requested=-1;speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();voice.close();super.onDestroy();}
+ @Override protected void onDestroy(){foreground=false;active=-1;requested=-1;speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();utterance++;if(tts!=null){tts.stop();tts.shutdown();}voice.close();super.onDestroy();}
 }
