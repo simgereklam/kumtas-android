@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
                     try(java.io.InputStream hot=getAssets().open("seda/hotwords.txt")){
                         if(hot.read()!=-1){
                             cfg.setHotwordsFile("seda/hotwords.txt");
-                            cfg.setHotwordsScore(1.5f);
+                            cfg.setHotwordsScore(2.5f);
                         }
                     }catch(java.io.IOException ignored){}
                     engine=new OnlineRecognizer(getAssets(),cfg);
@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
                     String value=engine.getResult(stream).getText().trim();
                     long now=android.os.SystemClock.elapsedRealtime();
                     if(!value.equals(last))lastChange=now;
-                    boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>750);
+                    boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>350);
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
  private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff16477e);t.setPadding(dp(12),dp(8),dp(12),dp(8));return t;}
  private void showPage(String p){pageTitle.setText(p);body.setText(p.equals("Ana Sayfa")?"Güvenle yükselen yaşam alanları":p.equals("Kurumsal")?"Kumtaş İnşaat • 2004":"Bu bölümün yerel içeriği hazırlanıyor.");}
  private void listen(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}if(active!=-1)return;requested=++sequence;startNative(requested);}
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(AudioManager.STREAM_VOICE_CALL); AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE); am.setMode(AudioManager.MODE_IN_COMMUNICATION); am.setSpeakerphoneOn(true);
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(AudioManager.STREAM_VOICE_CALL); AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE); am.setMode(AudioManager.MODE_IN_COMMUNICATION); am.setSpeakerphoneOn(true); int maxCall=am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL); am.setStreamVolume(AudioManager.STREAM_VOICE_CALL,Math.max(am.getStreamVolume(AudioManager.STREAM_VOICE_CALL),Math.round(maxCall*0.85f)),0);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xffffffff);
  ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.kumtas);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);root.addView(logo,new LinearLayout.LayoutParams(-1,dp(80)));
  TextView banner=label("KUMTAŞ İNŞAAT",24);banner.setGravity(Gravity.CENTER);banner.setTypeface(null,1);root.addView(banner);
