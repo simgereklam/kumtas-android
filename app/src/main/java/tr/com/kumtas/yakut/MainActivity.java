@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
  private TextView status, body, pageTitle;
  private int sequence=0;
  private final String[] pages={"Ana Sayfa","Kurumsal","Kentsel Dönüşüm","Hizmetlerimiz","Bölgelerimiz","Projelerimiz","İmar Planları","Malzemeler","İletişim","Ücretsiz Keşif"};
- private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası");else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);if(n.equals("dur")||n.equals("sus")){voice.pause();status.setText("Duraklatıldı");return;}if(n.equals("devam et")){voice.resume();status.setText("Devam ediyor");return;}for(String p:pages)if(n.equals(norm(p))||n.equals(norm(p)+" sayfasini ac")){showPage(p);say(p+" sayfasındayız.");break;}}}});}
+ private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası: "+value);else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);if(n.equals("dur")||n.equals("sus")){voice.pause();status.setText("Duraklatıldı");return;}if(n.equals("devam et")){voice.resume();status.setText("Devam ediyor");return;}for(String p:pages)if(n.equals(norm(p))||n.equals(norm(p)+" sayfasini ac")){showPage(p);say(p+" sayfasındayız.");break;}}}});}
     private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
     private void startNative(int id) {
         if (!foreground) { sendSpeech(id,"end","",false); return; }
@@ -90,12 +90,12 @@ public class MainActivity extends Activity {
                     engine=new OnlineRecognizer(getAssets(),cfg);
                 }
                 int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
-                if (AcousticEchoCanceler.isAvailable()) {
+                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
+                if (false && AcousticEchoCanceler.isAvailable()) {
                     aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
                     if(aec!=null) aec.setEnabled(true);
                 }
-                if(android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                if(false && android.media.audiofx.NoiseSuppressor.isAvailable()) {
                     ns=android.media.audiofx.NoiseSuppressor.create(mic.getAudioSessionId());
                     if(ns!=null)ns.setEnabled(true);
                 }
@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
                 mic.startRecording();
                 if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
                 sendSpeech(id,"start","",false);
-                short[] pcm=new short[320];
+                short[] pcm=new short[320]; long meterAt=0;
                 String last="";
                 long lastChange=android.os.SystemClock.elapsedRealtime();
                 while(active==id && foreground) {
@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
                     if(n<=0) throw new IllegalStateException("microphone read");
                     float[] samples=new float[n];
                     for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
-                    stream.acceptWaveform(samples,16000);
+                    long meterNow=android.os.SystemClock.elapsedRealtime(); if(meterNow-meterAt>1000){meterAt=meterNow;float peak=0;for(float sample:samples)peak=Math.max(peak,Math.abs(sample));final int level=(int)(peak*100);handler.post(()->{if(requested==id)status.setText("Dinliyorum • Mikrofon: %"+level);});} stream.acceptWaveform(samples,16000);
                     while(engine.isReady(stream)) engine.decode(stream);
                     String value=engine.getResult(stream).getText().trim();
                     long now=android.os.SystemClock.elapsedRealtime();
@@ -143,12 +143,13 @@ public class MainActivity extends Activity {
                 }
             } catch(Throwable e) {
                 android.util.Log.e("YakutSpeech","Native recognition failed",e);
-                sendSpeech(id,"error","audio-capture",false);
+                sendSpeech(id,"error",e.toString(),false);
             } finally {
                 if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
                 if(aec!=null)aec.release();
                 if(ns!=null)ns.release();
                 if(stream!=null)stream.release();
+                if(active==id)active=-1;
                 sendSpeech(id,"end","",false);
             }
         });
