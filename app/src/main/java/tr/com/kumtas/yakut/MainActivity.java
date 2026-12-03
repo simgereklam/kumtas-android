@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
                     if(n<=0) throw new IllegalStateException("microphone read");
                     float[] samples=new float[n];
                     for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
-                    long meterNow=android.os.SystemClock.elapsedRealtime(); if(meterNow-meterAt>1000){meterAt=meterNow;float peak=0;for(float sample:samples)peak=Math.max(peak,Math.abs(sample));final int level=(int)(peak*100);handler.post(()->{if(requested==id)status.setText("Dinliyorum • Mikrofon: %"+level);});} stream.acceptWaveform(samples,16000);
+                    long meterNow=android.os.SystemClock.elapsedRealtime(); if(meterNow-meterAt>1000){meterAt=meterNow;float peak=0;for(float sample:samples)peak=Math.max(peak,Math.abs(sample));final int level=(int)(peak*100);handler.post(()->{if(requested==id && !voice.isPlaying())status.setText("Dinliyorum • Mikrofon: %"+level);});} stream.acceptWaveform(samples,16000);
                     while(engine.isReady(stream)) engine.decode(stream);
                     String value=engine.getResult(stream).getText().trim();
                     long now=android.os.SystemClock.elapsedRealtime();
@@ -122,8 +122,9 @@ public class MainActivity extends Activity {
                         if(last.isEmpty()) sendSpeech(id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
                         String normalized=norm(value).replaceAll(" +"," ");
-                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|suz|dur+|devam ?et|devam edin|de vam et)(?:\\s+lutfen)?$").matcher(normalized);
+                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|suz|susunuz|dur+|durr|durun|devam ?et|devam edin|de vam et)(?:\\s+lutfen)?$").matcher(normalized);
                         if(control.find()) {
+                            android.util.Log.i("YakutSpeech","Control while playback="+voice.isPlaying()+" raw="+value);
                             String command=control.group(1).startsWith("dur")?"dur":(control.group(1).startsWith("sus")||control.group(1).equals("suz"))?"sus":"devam et";
                             sendSpeech(id,"result",command,true);
                             sendSpeech(id,"speechend","",false);
