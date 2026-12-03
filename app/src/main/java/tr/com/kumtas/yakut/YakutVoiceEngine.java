@@ -33,6 +33,7 @@ public final class YakutVoiceEngine implements AutoCloseable {
    finally{if(local!=null){synchronized(lock){if(track==local)track=null;}try{local.stop();}catch(Exception ignored){}local.release();}}
   });
  }
+ public boolean isPlaying(){synchronized(lock){return track!=null&&!paused;}}
  public void pause(){synchronized(lock){paused=true;if(track!=null)track.pause();}}
  public void resume(){synchronized(lock){paused=false;if(track!=null)track.play();lock.notifyAll();}}
  private void stopLocked(){generation++;paused=false;if(track!=null){try{track.pause();track.flush();}catch(Exception ignored){}track=null;}lock.notifyAll();}
