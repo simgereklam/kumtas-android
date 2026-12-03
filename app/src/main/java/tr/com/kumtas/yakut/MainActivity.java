@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
  }
  private void say(String text){if(!ttsReady)return;voice.stop();tts.stop();String id=Integer.toString(++utterance);tts.synthesizeToFile(text,new Bundle(),new java.io.File(getCacheDir(),"yakut-"+id+".wav"),id);}
  private OnlineRecognizer engine;
+ private CommandEngine commands;
  private final YakutVoiceEngine voice=new YakutVoiceEngine();
  private TextView status, body, pageTitle, diagnostic;
  private int sequence=0;
@@ -110,6 +111,9 @@ public class MainActivity extends Activity {
                 while(active==id && foreground) {
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
+                    String local=commands.feed(pcm,n);
+                    if(local!=null){if(local.startsWith("trained:")){handler.post(()->diagnostic.setText("Kaydedildi: "+local.substring(8)));}else{sendSpeech(id,"result",local,true);}engine.reset(stream);last="";continue;}
+                    if(commands.training!=null){engine.reset(stream);last="";continue;}
                     float[] samples=new float[n];
                     for(int i=0;i<n;i++) samples[i]=Math.max(-1f,Math.min(1f,(pcm[i]/32768f)*3.5f));
                     for(float sample:samples)meterPeak=Math.max(meterPeak,Math.abs(sample)); long meterNow=android.os.SystemClock.elapsedRealtime(); if(meterNow-meterAt>1000){meterAt=meterNow;final int level=(int)(meterPeak*100);meterPeak=0;handler.post(()->{if(requested==id && !voice.isPlaying())status.setText("Dinliyorum • Mikrofon: %"+level);});} stream.acceptWaveform(samples,16000);
@@ -163,7 +167,7 @@ public class MainActivity extends Activity {
  private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff16477e);t.setPadding(dp(12),dp(8),dp(12),dp(8));return t;}
  private void showPage(String p){pageTitle.setText(p);body.setText(p.equals("Ana Sayfa")?"Güvenle yükselen yaşam alanları":p.equals("Kurumsal")?"Kumtaş İnşaat • 2004":"Bu bölümün yerel içeriği hazırlanıyor.");}
  private void listen(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;}if(active!=-1)return;requested=++sequence;startNative(requested);}
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(AudioManager.STREAM_VOICE_CALL); AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE); am.setMode(AudioManager.MODE_IN_COMMUNICATION); am.setSpeakerphoneOn(true); int maxCall=am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL); am.setStreamVolume(AudioManager.STREAM_VOICE_CALL,Math.max(am.getStreamVolume(AudioManager.STREAM_VOICE_CALL),Math.round(maxCall*0.85f)),0);
+ @Override public void onCreate(Bundle b){super.onCreate(b);commands=new CommandEngine(getSharedPreferences("commands",0));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(AudioManager.STREAM_VOICE_CALL); AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE); am.setMode(AudioManager.MODE_IN_COMMUNICATION); am.setSpeakerphoneOn(true); int maxCall=am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL); am.setStreamVolume(AudioManager.STREAM_VOICE_CALL,Math.max(am.getStreamVolume(AudioManager.STREAM_VOICE_CALL),Math.round(maxCall*0.85f)),0);
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xffffffff);root.setPadding(dp(16),dp(8),dp(16),dp(12));
  getWindow().setStatusBarColor(0xff16477e);getWindow().setNavigationBarColor(0xff16477e);
  ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.kumtas);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);root.addView(logo,new LinearLayout.LayoutParams(-1,dp(76)));
@@ -174,7 +178,7 @@ public class MainActivity extends Activity {
  ScrollView scroll=new ScrollView(this);LinearLayout section=new LinearLayout(this);section.setOrientation(1);section.setPadding(dp(4),dp(12),dp(4),dp(12));pageTitle=label("",24);pageTitle.setTypeface(null,1);body=label("",18);section.addView(pageTitle);section.addView(body);scroll.addView(section);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
  LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(12),dp(12),dp(12),dp(12));android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(0xffeef4fb);bg.setCornerRadius(dp(18));panel.setBackground(bg);
  TextView yakut=label("YAKUT",26);yakut.setTypeface(null,1);yakut.setGravity(Gravity.CENTER);panel.addView(yakut);TextView sub=label("Dijital asistanınız",14);sub.setGravity(Gravity.CENTER);panel.addView(sub);status=label("Ses motoru hazırlanıyor",16);status.setGravity(Gravity.CENTER);panel.addView(status);diagnostic=label("Algılanan komut burada görünecek",13);panel.addView(diagnostic);
- LinearLayout controls=new LinearLayout(this);for(String cmd:new String[]{"Dur","Sus","Devam et"}){Button btn=new Button(this);btn.setAllCaps(false);btn.setText(cmd);btn.setTextColor(0xff16477e);btn.setOnClickListener(v->{if(cmd.equals("Devam et")){voice.resume();status.setText("Devam ediyor");}else{voice.pause();status.setText("Duraklatıldı");}});controls.addView(btn,new LinearLayout.LayoutParams(0,dp(48),1));}panel.addView(controls);root.addView(panel);
+ LinearLayout controls=new LinearLayout(this);for(String cmd:new String[]{"Dur","Sus","Devam et"}){Button btn=new Button(this);btn.setAllCaps(false);btn.setText(cmd);btn.setTextColor(0xff16477e);btn.setOnClickListener(v->{if(cmd.equals("Devam et")){voice.resume();status.setText("Devam ediyor");}else{voice.pause();status.setText("Duraklatıldı");}});controls.addView(btn,new LinearLayout.LayoutParams(0,dp(48),1));}panel.addView(controls);Button teach=new Button(this);teach.setText("Komut öğret");teach.setOnClickListener(v->{String[] names={"dur","sus","devam et","yakut"};new android.app.AlertDialog.Builder(this).setTitle("Öğretilecek komut").setItems(names,(d,i)->{voice.pause();commands.train(names[i]);diagnostic.setText("Şimdi söyle: "+names[i]);}).show();});panel.addView(teach);root.addView(panel);
  setContentView(root);showPage(pages[0]);initTts();listen();}
  @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);if(c==101&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)listen();else status.setText("Mikrofon izni gerekli");}
  @Override protected void onPause(){foreground=false;active=-1;requested=-1;super.onPause();}
