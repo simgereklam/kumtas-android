@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
                     model.getTransducer().setJoiner("seda/joiner.int8.onnx");
                     model.setTokens("seda/tokens.txt");
                     model.setNumThreads(4);
-                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.30f);
+                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.60f);
                     cfg.setDecodingMethod("modified_beam_search");
                     cfg.setMaxActivePaths(4);
                     try(java.io.InputStream hot=getAssets().open("seda/hotwords.txt")){
@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
                     String value=engine.getResult(stream).getText().trim();
                     long now=android.os.SystemClock.elapsedRealtime();
                     if(!value.equals(last))lastChange=now;
-                    boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>350);
+                    boolean endpoint=engine.isEndpoint(stream);
                     if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
                         if(last.isEmpty()) sendSpeech(id,"speechstart","",false);
                         if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
