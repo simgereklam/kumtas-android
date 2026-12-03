@@ -15,10 +15,11 @@ public class MainActivity extends Activity {
  private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
  private final java.util.concurrent.ExecutorService speechWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
  private OnlineRecognizer engine;
+ private final YakutVoiceEngine voice=new YakutVoiceEngine();
  private TextView status, body, pageTitle;
  private int sequence=0;
  private final String[] pages={"Ana Sayfa","Kurumsal","Kentsel Dönüşüm","Hizmetlerimiz","Bölgelerimiz","Projelerimiz","İmar Planları","Malzemeler","İletişim","Ücretsiz Keşif"};
- private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası");else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);for(String p:pages)if(n.equals(norm(p))||n.equals(norm(p)+" sayfasini ac")){showPage(p);break;}}}});}
+ private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested!=id)return;if(type.equals("start"))status.setText("Dinliyorum");else if(type.equals("error"))status.setText("Mikrofon hatası");else if(type.equals("result")){status.setText(value);if(fin){String n=norm(value);if(n.equals("dur")||n.equals("sus")){voice.pause();status.setText("Duraklatıldı");return;}if(n.equals("devam et")){voice.resume();status.setText("Devam ediyor");return;}for(String p:pages)if(n.equals(norm(p))||n.equals(norm(p)+" sayfasini ac")){showPage(p);break;}}}});}
     private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
     private void startNative(int id) {
         if (!foreground) { sendSpeech(id,"end","",false); return; }
@@ -136,5 +137,5 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);if(c==101&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)listen();else status.setText("Mikrofon izni gerekli");}
  @Override protected void onPause(){foreground=false;active=-1;requested=-1;super.onPause();}
  @Override protected void onResume(){super.onResume();foreground=true;if(status!=null&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen();}
- @Override protected void onDestroy(){foreground=false;active=-1;requested=-1;speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();super.onDestroy();}
+ @Override protected void onDestroy(){foreground=false;active=-1;requested=-1;speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();voice.close();super.onDestroy();}
 }
