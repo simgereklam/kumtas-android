@@ -103,19 +103,24 @@ public class MainActivity extends Activity {
                 stream=engine.createStream("");
                 if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("microphone init");
                 mic.startRecording();
+                handler.post(()->{AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);audio.setSpeakerphoneOn(true);audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL,audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL),0);});
                 if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
                 sendSpeech(id,"start","",false);
-                short[] pcm=new short[320]; long meterAt=0; float meterPeak=0;
+                short[] pcm=new short[320]; long meterAt=0; float meterPeak=0; float gain=3.5f;
                 String last="";
                 long lastChange=android.os.SystemClock.elapsedRealtime();
                 while(active==id && foreground) {
                     int n=mic.read(pcm,0,pcm.length);
                     if(n<=0) throw new IllegalStateException("microphone read");
-                    String local=commands.feed(pcm,n);
+                    double energy=0;for(int i=0;i<n;i++)energy+=(double)pcm[i]*pcm[i];double rms=Math.sqrt(energy/n)/32768.0;
+                    float target=(float)Math.max(1.0,Math.min(8.0,0.12/Math.max(0.008,rms)));
+                    gain+= (target-gain)*(target<gain?0.35f:0.12f);
+                    short[] enhanced=new short[n];for(int i=0;i<n;i++)enhanced[i]=(short)Math.max(-32768,Math.min(32767,pcm[i]*gain));
+                    String local=commands.feed(enhanced,n);
                     if(local!=null){if(local.startsWith("trained:")){handler.post(()->diagnostic.setText("Kaydedildi: "+local.substring(8)));}else{sendSpeech(id,"result",local,true);}engine.reset(stream);last="";continue;}
                     if(commands.training!=null){engine.reset(stream);last="";continue;}
                     float[] samples=new float[n];
-                    for(int i=0;i<n;i++) samples[i]=Math.max(-1f,Math.min(1f,(pcm[i]/32768f)*3.5f));
+                    for(int i=0;i<n;i++) samples[i]=Math.max(-1f,Math.min(1f,enhanced[i]/32768f));
                     for(float sample:samples)meterPeak=Math.max(meterPeak,Math.abs(sample)); long meterNow=android.os.SystemClock.elapsedRealtime(); if(meterNow-meterAt>1000){meterAt=meterNow;final int level=(int)(meterPeak*100);meterPeak=0;handler.post(()->{if(requested==id && !voice.isPlaying())status.setText("Dinliyorum • Mikrofon: %"+level);});} stream.acceptWaveform(samples,16000);
                     while(engine.isReady(stream)) engine.decode(stream);
                     String value=engine.getResult(stream).getText().trim();
