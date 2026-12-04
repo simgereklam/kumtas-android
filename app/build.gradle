@@ -21,24 +21,7 @@ dependencies {
  implementation 'org.tensorflow:tensorflow-lite:2.16.1'
  androidTestImplementation 'androidx.test.ext:junit:1.2.1'
  androidTestImplementation 'androidx.test:runner:1.6.2'
- implementation 'com.alphacephei:vosk-android:0.3.47'
- implementation 'net.java.dev.jna:jna:5.13.0@aar'
 }
-tasks.register('bundleTurkishModel') {
- def dest = file("$buildDir/generated/yakutAssets")
- outputs.dir(dest)
- doLast {
-  def archive = file("$buildDir/vosk-tr.zip")
-  archive.parentFile.mkdirs()
-  if (!archive.exists()) {
-   def tmp = new File(archive.path + '.part')
-   new URL('https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip').withInputStream { input -> tmp.withOutputStream { it << input } }
-   if (!tmp.renameTo(archive)) throw new GradleException('Model archive rename failed')
-  }
-  copy { from zipTree(archive); into dest }
- }
-}
-tasks.named('preBuild').configure { dependsOn 'bundleTurkishModel' }
 
 tasks.register('bundleNativeSpeechModels') {
  def dest = file("$buildDir/generated/yakutAssets/models")
