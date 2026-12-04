@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
  final tr.com.kumtas.yakut.audio.PcmRingBuffer ring=new tr.com.kumtas.yakut.audio.PcmRingBuffer(16000);
  long nextKws=0,lastKws=0;
  vad=new tr.com.kumtas.yakut.vad.SileroVad(getAssets(),"models/silero_vad.onnx");
- if(!vad.isReady()||!engine.isReady())throw new IllegalStateException("Ses modeli yüklenemedi");
+ if(!vad.isReady()||!engine.isReady())throw new IllegalStateException("Silero: "+(vad.isReady()?"OK":vad.getLoadError())+" | KWS: "+(engine.isReady()?"OK":engine.getLoadError()));
  short[] pcm=new short[512];int filled=0,silent=0;boolean speaking=false,commandFired=false;
  java.io.ByteArrayOutputStream utterance=new java.io.ByteArrayOutputStream();
  runOnUiThread(()->status.setText("Dinliyorum"));
