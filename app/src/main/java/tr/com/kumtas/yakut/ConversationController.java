@@ -126,7 +126,10 @@ public final class ConversationController {
         this.speechEngine = new SpeechEngine(context, new SpeechEngine.Listener() {
             @Override
             public void onEngineReady() {
-                setState(State.IDLE_LISTENING, "Türkçe ses motoru hazır");
+                String label = speechEngine.isCustomKwsReady()
+                        ? "Türkçe ses motoru + KWS hazır"
+                        : "Türkçe ses motoru hazır";
+                setState(State.IDLE_LISTENING, label);
             }
 
             @Override

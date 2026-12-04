@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -170,6 +170,7 @@ jobs:
                   'assets/seda/joiner.int8.onnx',
                   'assets/seda/tokens.txt',
                   'assets/seda/hotwords.txt',
+                  'assets/models/kws_tr_commands.tflite',
                   'assets/yakut-sesler/manifest.json',
                   'assets/yakut-sesler/site-voice.json',
               ]:

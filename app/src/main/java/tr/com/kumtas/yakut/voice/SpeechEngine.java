@@ -75,6 +75,7 @@ public final class SpeechEngine {
 
     private Vad vad;
     private KeywordSpotter kws;
+    private CustomKwsRecognizer customKws;
     private OnlineRecognizer offlineFallback;
 
     public SpeechEngine(Context context, Listener listener) {
@@ -91,6 +92,10 @@ public final class SpeechEngine {
 
     public boolean isRunning() {
         return running.get();
+    }
+
+    public boolean isCustomKwsReady() {
+        return customKws != null && customKws.isReady();
     }
 
     public void start() {
@@ -164,6 +169,10 @@ public final class SpeechEngine {
                 try { kws.release(); } catch (Exception ignored) {}
                 kws = null;
             }
+            if (customKws != null) {
+                try { customKws.close(); } catch (Exception ignored) {}
+                customKws = null;
+            }
             synchronized (offlineLock) {
                 if (offlineFallback != null) {
                     try { offlineFallback.release(); } catch (Exception ignored) {}
@@ -179,9 +188,9 @@ public final class SpeechEngine {
         if (vad == null) {
             SileroVadModelConfig silero = new SileroVadModelConfig();
             silero.setModel("seda/silero_vad.onnx");
-            silero.setThreshold(0.42f);
-            silero.setMinSilenceDuration(0.42f);
-            silero.setMinSpeechDuration(0.16f);
+            silero.setThreshold(0.30f);
+            silero.setMinSilenceDuration(0.28f);
+            silero.setMinSpeechDuration(0.06f);
             silero.setWindowSize(WINDOW_SAMPLES);
             silero.setMaxSpeechDuration(6.8f);
 
@@ -191,6 +200,10 @@ public final class SpeechEngine {
             vadCfg.setNumThreads(1);
             vad = new Vad(assets, vadCfg);
             Log.i(TAG, "Silero VAD ready");
+        }
+        if (customKws == null) {
+            customKws = new CustomKwsRecognizer(assets, "models/kws_tr_commands.tflite");
+            Log.i(TAG, "Custom TFLite KWS status: " + (customKws.isReady() ? "OK" : customKws.getLoadError()));
         }
         if (kws == null) {
             try (InputStream kwCheck = assets.open("seda/keywords.txt")) {
@@ -202,16 +215,16 @@ public final class SpeechEngine {
                     model.getTransducer().setJoiner("seda/joiner.int8.onnx");
                     model.setTokens("seda/tokens.txt");
                     model.setNumThreads(2);
-                    kwsCfg.setMaxActivePaths(4);
+                    kwsCfg.setMaxActivePaths(6);
                     kwsCfg.setKeywordsFile("seda/keywords.txt");
-                    kwsCfg.setKeywordsScore(2.2f);
-                    kwsCfg.setKeywordsThreshold(0.20f);
+                    kwsCfg.setKeywordsScore(2.5f);
+                    kwsCfg.setKeywordsThreshold(0.12f);
                     kwsCfg.setNumTrailingBlanks(1);
                     kws = new KeywordSpotter(assets, kwsCfg);
                     Log.i(TAG, "Sherpa KeywordSpotter ready");
                 }
             } catch (Throwable t) {
-                Log.w(TAG, "KeywordSpotter unavailable, continuing with Silero VAD + Whisper", t);
+                Log.w(TAG, "KeywordSpotter unavailable, continuing with Custom KWS + Silero VAD + Whisper", t);
                 kws = null;
             }
         }
@@ -269,6 +282,14 @@ public final class SpeechEngine {
 
                 short[] raw = new short[WINDOW_SAMPLES];
                 float[] frame = new float[WINDOW_SAMPLES];
+                // 1-second (16,000 sample) sliding ring buffer for custom trained kws_tr_commands.tflite
+                float[] kwsRing = new float[SAMPLE_RATE];
+                float[] kwsWindow = new float[SAMPLE_RATE];
+                int kwsRingWrite = 0;
+                int kwsRingFilled = 0;
+                long nextCustomKwsMs = 0L;
+                long lastCustomKwsFireMs = 0L;
+
                 // 256ms pre-roll (8 x 512 samples) + 768ms post-trigger = 1.024s playback barge-in clip
                 float[] playbackPreRoll = new float[WINDOW_SAMPLES * 8];
                 int preRollWrite = 0;
@@ -326,6 +347,10 @@ public final class SpeechEngine {
 
                         playbackPreRoll[preRollWrite] = v;
                         preRollWrite = (preRollWrite + 1) % playbackPreRoll.length;
+
+                        kwsRing[kwsRingWrite] = v;
+                        kwsRingWrite = (kwsRingWrite + 1) % SAMPLE_RATE;
+                        if (kwsRingFilled < SAMPLE_RATE) kwsRingFilled++;
                     }
                     float rms = (float) Math.sqrt(sumSq / WINDOW_SAMPLES);
                     float zcr = (float) zeroCrossings / WINDOW_SAMPLES;
@@ -338,7 +363,34 @@ public final class SpeechEngine {
 
                     boolean pastGrace = !playingNow || (now - playbackStartedAtMs >= BARGE_IN_GRACE_MS);
 
-                    // 1. Instant local KeywordSpotter (~100ms for sus / dur / devam et / konuş)
+                    // 1A. Custom-trained Turkish CNN KWS (kws_tr_commands.tflite via LiteRT 2.1.0, every 160ms)
+                    if (customKws != null && customKws.isReady() && kwsRingFilled == SAMPLE_RATE
+                            && pastGrace && now >= nextCustomKwsMs && now - lastCustomKwsFireMs >= 800L) {
+                        nextCustomKwsMs = now + 160L;
+                        int tail = SAMPLE_RATE - kwsRingWrite;
+                        System.arraycopy(kwsRing, kwsRingWrite, kwsWindow, 0, tail);
+                        System.arraycopy(kwsRing, 0, kwsWindow, tail, kwsRingWrite);
+                        String customCmd = customKws.detectCommand(kwsWindow, playingNow);
+                        if (!customCmd.isEmpty()) {
+                            lastCustomKwsFireMs = now;
+                            boolean consumed = listener.onKeywordSpotted(customCmd);
+                            if (consumed) {
+                                vad.clear();
+                                vad.reset();
+                                if (kws != null && kwsStream != null) kws.reset(kwsStream);
+                                capturingBargeIn = false;
+                                bargeInLen = 0;
+                                suppressVadUntilMs = now + 450L;
+                                if (prevSpeechActive) {
+                                    prevSpeechActive = false;
+                                    listener.onSpeechActivity(false);
+                                }
+                                continue;
+                            }
+                        }
+                    }
+
+                    // 1B. Instant local Sherpa KeywordSpotter (~100ms for sus / dur / devam et / konuş)
                     if (kws != null && kwsStream != null) {
                         kwsStream.acceptWaveform(frame, SAMPLE_RATE);
                         while (kws.isReady(kwsStream)) {
