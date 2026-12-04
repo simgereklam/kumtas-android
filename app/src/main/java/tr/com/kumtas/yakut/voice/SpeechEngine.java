@@ -269,8 +269,19 @@ public final class SpeechEngine {
 
                 short[] raw = new short[WINDOW_SAMPLES];
                 float[] frame = new float[WINDOW_SAMPLES];
+                // 256ms pre-roll (8 x 512 samples) + 768ms post-trigger = 1.024s playback barge-in clip
+                float[] playbackPreRoll = new float[WINDOW_SAMPLES * 8];
+                int preRollWrite = 0;
+                float[] bargeInBuf = new float[WINDOW_SAMPLES * 32];
+                int bargeInLen = 0;
+                boolean capturingBargeIn = false;
+                float playbackEchoFloor = 0.014f;
+                int triggerFrames = 0;
+                long lastBargeInSentMs = 0L;
+
                 int filled = 0;
                 boolean prevSpeechActive = false;
+                boolean prevPlayingNow = false;
                 long lastMeterMs = 0L;
                 long suppressVadUntilMs = 0L;
 
@@ -285,9 +296,22 @@ public final class SpeechEngine {
                     filled = 0;
 
                     boolean playingNow = playbackActive;
+                    if (playingNow != prevPlayingNow) {
+                        prevPlayingNow = playingNow;
+                        // Reset VAD & barge-in state cleanly on playback state transition
+                        vad.clear();
+                        vad.reset();
+                        capturingBargeIn = false;
+                        bargeInLen = 0;
+                        triggerFrames = 0;
+                        playbackEchoFloor = 0.014f;
+                    }
+
                     // Steady, responsive gain (zero volume ducking on AudioTrack; hardware AEC removes echo).
-                    float gain = playingNow ? 2.30f : 2.50f;
+                    float gain = playingNow ? 2.40f : 2.50f;
                     double sumSq = 0;
+                    int zeroCrossings = 0;
+                    float prevSample = 0f;
                     for (int i = 0; i < WINDOW_SAMPLES; i++) {
                         float v = (raw[i] / 32768f) * gain;
                         if (v > 0.85f || v < -0.85f) {
@@ -295,8 +319,16 @@ public final class SpeechEngine {
                         }
                         frame[i] = v;
                         sumSq += v * v;
+                        if (i > 0 && ((v >= 0f && prevSample < 0f) || (v < 0f && prevSample >= 0f))) {
+                            zeroCrossings++;
+                        }
+                        prevSample = v;
+
+                        playbackPreRoll[preRollWrite] = v;
+                        preRollWrite = (preRollWrite + 1) % playbackPreRoll.length;
                     }
                     float rms = (float) Math.sqrt(sumSq / WINDOW_SAMPLES);
+                    float zcr = (float) zeroCrossings / WINDOW_SAMPLES;
                     long now = SystemClock.elapsedRealtime();
 
                     if (now - lastMeterMs >= 60) {
@@ -320,6 +352,8 @@ public final class SpeechEngine {
                                 if (consumed) {
                                     vad.clear();
                                     vad.reset();
+                                    capturingBargeIn = false;
+                                    bargeInLen = 0;
                                     suppressVadUntilMs = now + 400L;
                                     if (prevSpeechActive) {
                                         prevSpeechActive = false;
@@ -331,11 +365,56 @@ public final class SpeechEngine {
                         }
                     }
 
-                    // 2. Silero VAD segmentation for Whisper Large v3 Turbo
                     if (now < suppressVadUntilMs) {
                         continue;
                     }
 
+                    // 2A. During PLAYBACK: Fast 1.0s Barge-In Slicer (never waits 6.8s on continuous echo!)
+                    // Detects either near-field voice burst above echo floor OR high-ZCR /s/ sibilant ("sus").
+                    if (playingNow) {
+                        if (pastGrace) {
+                            boolean sibilantSus = zcr >= 0.24f && rms >= 0.010f;
+                            boolean voiceSpike = rms >= Math.max(0.022f, playbackEchoFloor * 1.75f);
+                            if (!capturingBargeIn) {
+                                if (!voiceSpike && !sibilantSus) {
+                                    playbackEchoFloor = playbackEchoFloor * 0.94f + rms * 0.06f;
+                                    if (playbackEchoFloor < 0.008f) playbackEchoFloor = 0.008f;
+                                    if (playbackEchoFloor > 0.06f) playbackEchoFloor = 0.06f;
+                                }
+                                if ((sibilantSus || voiceSpike) && now - lastBargeInSentMs >= 1350L) {
+                                    triggerFrames++;
+                                    if (triggerFrames >= 2) {
+                                        triggerFrames = 0;
+                                        capturingBargeIn = true;
+                                        // Copy chronological 256ms pre-roll into bargeInBuf
+                                        int first = playbackPreRoll.length - preRollWrite;
+                                        System.arraycopy(playbackPreRoll, preRollWrite, bargeInBuf, 0, first);
+                                        System.arraycopy(playbackPreRoll, 0, bargeInBuf, first, preRollWrite);
+                                        bargeInLen = playbackPreRoll.length;
+                                        listener.onSpeechActivity(true);
+                                    }
+                                } else {
+                                    triggerFrames = 0;
+                                }
+                            } else {
+                                int copy = Math.min(WINDOW_SAMPLES, bargeInBuf.length - bargeInLen);
+                                System.arraycopy(frame, 0, bargeInBuf, bargeInLen, copy);
+                                bargeInLen += copy;
+                                if (bargeInLen >= bargeInBuf.length) {
+                                    float[] clip = Arrays.copyOf(bargeInBuf, bargeInLen);
+                                    capturingBargeIn = false;
+                                    bargeInLen = 0;
+                                    lastBargeInSentMs = now;
+                                    listener.onSpeechActivity(false);
+                                    if (kws != null && kwsStream != null) kws.reset(kwsStream);
+                                    listener.onSpeechSegment(clip, true);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
+                    // 2B. When NOT speaking: Silero VAD clean utterance segmentation for Whisper Large v3 Turbo
                     vad.acceptWaveform(frame);
                     boolean speechNow = vad.isSpeechDetected();
                     if (speechNow != prevSpeechActive) {
@@ -350,14 +429,12 @@ public final class SpeechEngine {
 
                         if (samples == null || samples.length < 1280) continue; // < 80ms
                         float segRms = computeRms(samples);
-                        float minRms = playingNow ? 0.012f : 0.008f;
-                        if (segRms < minRms) continue;
-                        if (playingNow && !pastGrace) continue;
+                        if (segRms < 0.008f) continue;
 
                         if (kws != null && kwsStream != null) {
                             kws.reset(kwsStream);
                         }
-                        listener.onSpeechSegment(Arrays.copyOf(samples, samples.length), playingNow);
+                        listener.onSpeechSegment(Arrays.copyOf(samples, samples.length), false);
                     }
                 }
             } catch (Throwable e) {

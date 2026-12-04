@@ -4,35 +4,25 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
-import android.os.Bundle;
 import android.os.SystemClock;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
 
-import java.io.File;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Full-duplex speech player outputting exclusively on USAGE_VOICE_COMMUNICATION
+ * Single-voice Emel speech player outputting exclusively on USAGE_VOICE_COMMUNICATION
  * AudioTrack so Android's hardware AcousticEchoCanceler cancels assistant speech.
  *
- * Supports sentence-by-sentence pipelined Emel MP3 prefetching, offline Android TTS
- * fallback through the same AudioTrack, millisecond-accurate pause/resume with word-start
- * rewind, and temporary barge-in ducking.
+ * Uses ONLY Emel MP3 audio (bundled assets first, then live Emel with 1 fast retry) —
+ * never switches to a second/robotic Android system TTS voice.
  */
 public final class VoicePlayer {
     private static final String TAG = "YakutVoicePlayer";
@@ -48,7 +38,6 @@ public final class VoicePlayer {
         void onPlaybackFinished(boolean completedNaturally);
     }
 
-    private final Context context;
     private final PlaybackListener listener;
     private final ExecutorService playExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Play"));
     private final ExecutorService fetchExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-TTSFetch"));
@@ -62,50 +51,17 @@ public final class VoicePlayer {
     private volatile String currentSpokenText = "";
     private volatile float currentPlaybackRms = 0f;
 
-    // Small LRU cache for quick phrases like greetings & "Dinliyorum, buyurun."
+    // In-memory LRU cache for fast repeat playback of decoded Emel clips.
     private final Map<String, Mp3Decoder.DecodedAudio> audioCache =
-            Collections.synchronizedMap(new LinkedHashMap<String, Mp3Decoder.DecodedAudio>(24, 0.75f, true) {
+            Collections.synchronizedMap(new LinkedHashMap<String, Mp3Decoder.DecodedAudio>(32, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, Mp3Decoder.DecodedAudio> eldest) {
-                    return size() > 20;
+                    return size() > 28;
                 }
             });
-
-    // Offline Android TTS fallback (synthesizes to WAV -> played on USAGE_VOICE_COMMUNICATION AudioTrack)
-    private TextToSpeech fallbackTts;
-    private volatile boolean ttsReady = false;
-    private final AtomicInteger ttsSeq = new AtomicInteger(0);
-    private final Map<String, CountDownLatch> ttsLatches = Collections.synchronizedMap(new LinkedHashMap<>());
 
     public VoicePlayer(Context context, PlaybackListener listener) {
-        this.context = context.getApplicationContext();
         this.listener = listener;
-        initFallbackTts();
-    }
-
-    private void initFallbackTts() {
-        try {
-            fallbackTts = new TextToSpeech(context, status -> {
-                if (status != TextToSpeech.SUCCESS || fallbackTts == null) return;
-                int res = fallbackTts.setLanguage(new Locale("tr", "TR"));
-                if (res >= TextToSpeech.LANG_AVAILABLE) {
-                    ttsReady = true;
-                    fallbackTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                        @Override public void onStart(String utteranceId) {}
-                        @Override public void onDone(String utteranceId) {
-                            CountDownLatch latch = ttsLatches.remove(utteranceId);
-                            if (latch != null) latch.countDown();
-                        }
-                        @Override public void onError(String utteranceId) {
-                            CountDownLatch latch = ttsLatches.remove(utteranceId);
-                            if (latch != null) latch.countDown();
-                        }
-                    });
-                }
-            });
-        } catch (Exception e) {
-            Log.w(TAG, "Fallback TTS unavailable", e);
-        }
     }
 
     public void prefetchPhrase(String phrase, AudioFetcher fetcher) {
@@ -147,9 +103,6 @@ public final class VoicePlayer {
         return currentPlaybackRms;
     }
 
-    /**
-     * Speaks a list of sentences seamlessly using pipelined prefetching.
-     */
     public void speakSentences(List<String> sentences, AudioFetcher fetcher) {
         if (sentences == null || sentences.isEmpty()) return;
         final List<String> clean = new ArrayList<>();
@@ -169,7 +122,6 @@ public final class VoicePlayer {
             currentSpokenText = clean.get(0);
         }
 
-        // Start fetching all sentences concurrently in order via futures (sentence 0 plays ASAP).
         final List<Future<Mp3Decoder.DecodedAudio>> futures = new ArrayList<>(clean.size());
         for (String sentence : clean) {
             futures.add(fetchExecutor.submit(() -> loadSentenceAudio(sentence, fetcher, token)));
@@ -192,7 +144,6 @@ public final class VoicePlayer {
                     if (!isTokenCurrent(token)) return;
                     if (audio == null || audio.pcm.length == 0) continue;
 
-                    // Wait here if user paused while sentence was still fetching!
                     if (!waitWhilePaused(token)) return;
 
                     if (listener != null) listener.onPlaybackStarted(sentence);
@@ -222,10 +173,6 @@ public final class VoicePlayer {
         });
     }
 
-    /**
-     * Immediately pauses playback (< 10ms latency) while preserving exact position
-     * and all remaining queued sentences.
-     */
     public boolean pause() {
         boolean changed;
         synchronized (stateLock) {
@@ -247,9 +194,6 @@ public final class VoicePlayer {
         return true;
     }
 
-    /**
-     * Resumes paused playback from just before the interrupted word.
-     */
     public boolean resume() {
         boolean resumed;
         synchronized (stateLock) {
@@ -270,9 +214,6 @@ public final class VoicePlayer {
         return true;
     }
 
-    /**
-     * Cancels current and queued speech completely.
-     */
     public void cancel() {
         synchronized (stateLock) {
             generation++;
@@ -290,13 +231,6 @@ public final class VoicePlayer {
         cancel();
         playExecutor.shutdownNow();
         fetchExecutor.shutdownNow();
-        if (fallbackTts != null) {
-            try {
-                fallbackTts.stop();
-                fallbackTts.shutdown();
-            } catch (Exception ignored) {}
-            fallbackTts = null;
-        }
     }
 
     private Mp3Decoder.DecodedAudio loadSentenceAudio(String sentence, AudioFetcher fetcher, long token) {
@@ -304,7 +238,10 @@ public final class VoicePlayer {
         Mp3Decoder.DecodedAudio cached = audioCache.get(sentence);
         if (cached != null) return cached;
 
-        if (fetcher != null) {
+        if (fetcher == null) return null;
+        // Single-voice Emel only: retry once cleanly on transient network hiccup; never mix system TTS.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (!isTokenCurrent(token)) return null;
             try {
                 byte[] mp3 = fetcher.fetchMp3(sentence);
                 if (!isTokenCurrent(token)) return null;
@@ -314,72 +251,14 @@ public final class VoicePlayer {
                     return decoded;
                 }
             } catch (Exception e) {
-                Log.w(TAG, "Emel TTS failed, using offline Android TTS fallback: " + e.getMessage());
-            }
-        }
-        if (!isTokenCurrent(token)) return null;
-        return synthesizeFallbackTts(sentence);
-    }
-
-    private Mp3Decoder.DecodedAudio synthesizeFallbackTts(String sentence) {
-        if (!ttsReady || fallbackTts == null) return null;
-        String id = "yakut_tts_" + ttsSeq.incrementAndGet();
-        File wavFile = new File(context.getCacheDir(), id + ".wav");
-        CountDownLatch latch = new CountDownLatch(1);
-        ttsLatches.put(id, latch);
-        try {
-            int res = fallbackTts.synthesizeToFile(sentence, new Bundle(), wavFile, id);
-            if (res != TextToSpeech.SUCCESS) {
-                ttsLatches.remove(id);
-                return null;
-            }
-            if (!latch.await(10, TimeUnit.SECONDS)) {
-                ttsLatches.remove(id);
-                return null;
-            }
-            return readWavFile(wavFile);
-        } catch (Exception e) {
-            Log.w(TAG, "Fallback TTS synth error", e);
-            return null;
-        } finally {
-            ttsLatches.remove(id);
-            //noinspection ResultOfMethodCallIgnored
-            wavFile.delete();
-        }
-    }
-
-    private Mp3Decoder.DecodedAudio readWavFile(File file) {
-        if (!file.isFile() || file.length() < 44) return null;
-        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
-            byte[] header = new byte[12];
-            raf.readFully(header);
-            if (!new String(header, 0, 4, StandardCharsets.US_ASCII).equals("RIFF")) return null;
-            int channels = 1;
-            int sampleRate = 22050;
-            int bits = 16;
-            while (raf.getFilePointer() + 8 <= raf.length()) {
-                byte[] tagBytes = new byte[4];
-                raf.readFully(tagBytes);
-                String tag = new String(tagBytes, StandardCharsets.US_ASCII);
-                int size = Integer.reverseBytes(raf.readInt());
-                long next = raf.getFilePointer() + size + (size & 1);
-                if (size < 0 || next > raf.length() + 1) break;
-                if ("fmt ".equals(tag) && size >= 16) {
-                    raf.skipBytes(2); // format
-                    channels = Short.reverseBytes(raf.readShort()) & 0xFFFF;
-                    sampleRate = Integer.reverseBytes(raf.readInt());
-                    raf.skipBytes(6);
-                    bits = Short.reverseBytes(raf.readShort()) & 0xFFFF;
-                } else if ("data".equals(tag) && bits == 16 && sampleRate > 0) {
-                    byte[] pcmBytes = new byte[size];
-                    raf.readFully(pcmBytes);
-                    short[] mono = Mp3Decoder.toMonoAndNormalize(pcmBytes, Math.max(1, channels), sampleRate);
-                    return mono.length > 0 ? new Mp3Decoder.DecodedAudio(mono, sampleRate) : null;
+                Log.w(TAG, "Emel audio fetch attempt " + (attempt + 1) + " failed: " + e.getMessage());
+                if (attempt == 0) {
+                    try { Thread.sleep(250); } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return null;
+                    }
                 }
-                raf.seek(next);
             }
-        } catch (Exception e) {
-            Log.w(TAG, "readWavFile failed", e);
         }
         return null;
     }
@@ -388,7 +267,6 @@ public final class VoicePlayer {
         int minBuf = AudioTrack.getMinBufferSize(
                 sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (minBuf <= 0) return false;
-        // Keep buffer compact (~100ms) so pause/stop/ducking are ultra-responsive.
         int bufBytes = Math.max(minBuf, (sampleRate / 10) * 2);
 
         AudioTrack track = null;
@@ -462,7 +340,6 @@ public final class VoicePlayer {
                 pos += offset;
             }
 
-            // Wait briefly for the compact hardware buffer to drain unless paused/cancelled.
             int drainMs = Math.min(180, (bufBytes * 1000) / Math.max(1, sampleRate * 2));
             long deadline = SystemClock.elapsedRealtime() + drainMs;
             while (SystemClock.elapsedRealtime() < deadline) {

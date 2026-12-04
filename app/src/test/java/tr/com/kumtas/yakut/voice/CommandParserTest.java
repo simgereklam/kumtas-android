@@ -108,5 +108,9 @@ public class CommandParserTest {
         assertEquals("konus", CommandParser.normalize("konus"));
         assertEquals(CommandParser.Action.PAUSE_STOP,
                 CommandParser.parse("şşş", false, true, false, "Merhaba size yardımcı olayım.").action);
+        assertEquals(CommandParser.Action.PAUSE_STOP,
+                CommandParser.parse("Sus kentsel dönüşüm projeleri", false, true, false, "Kentsel dönüşüm projeleri hakkında bilgi veriyorum.").action);
+        assertEquals(CommandParser.Action.PAUSE_STOP,
+                CommandParser.parse("kentsel dönüşüm sus projeleri", false, true, false, "Kentsel dönüşüm projeleri hakkında bilgi veriyorum.").action);
     }
 }

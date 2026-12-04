@@ -127,8 +127,8 @@ public final class VoiceAudioSession {
         try {
             int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
             int cur = audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
-            int minComfortable = Math.max(1, Math.round(max * 0.85f));
-            if (cur < Math.round(max * 0.65f)) {
+            int minComfortable = Math.max(1, Math.round(max * 0.75f));
+            if (cur < Math.round(max * 0.55f)) {
                 audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, minComfortable, 0);
             }
         } catch (Exception e) {

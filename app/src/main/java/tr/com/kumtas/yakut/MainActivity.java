@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,12 +20,8 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import androidx.browser.customtabs.CustomTabsIntent;
-
-import tr.com.kumtas.yakut.net.YakutApiClient;
-
 /**
- * Kumtaş İnşaat | Yakut — Full-Duplex Turkish Conversational Voice Assistant.
+ * Kumtaş İnşaat | Yakut — Standalone Full-Duplex Turkish Voice Assistant.
  */
 public class MainActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 101;
@@ -137,13 +132,6 @@ public class MainActivity extends Activity {
         titleWrap.addView(title);
         titleWrap.addView(sub);
         header.addView(titleWrap, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button webBtn = createPillButton("Web Sitesi", 0xFF235B99, Color.WHITE);
-        webBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        webBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        webBtn.setOnClickListener(v -> openWebsite());
-        header.addView(webBtn, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         root.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -338,14 +326,6 @@ public class MainActivity extends Activity {
             chatContainer.removeViewAt(0);
         }
         chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
-    }
-
-    private void openWebsite() {
-        try {
-            new CustomTabsIntent.Builder().build().launchUrl(this, Uri.parse(YakutApiClient.SITE_ORIGIN));
-        } catch (Exception e) {
-            statusSubtitle.setText("Web sitesi açılamadı");
-        }
     }
 
     private void ensureMicPermissionAndStart() {

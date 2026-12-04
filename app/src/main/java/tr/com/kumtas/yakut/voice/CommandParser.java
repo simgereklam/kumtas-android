@@ -184,12 +184,28 @@ public final class CommandParser {
             }
         }
         if (assistantSpeakingOrThinking) {
+            // During playback, "sus" / "dur" / "konusma" can appear at the start, middle, OR end
+            // surrounded by Yakut's own residual echo (e.g. "kentsel donusum sus projeleri").
             String[] words = norm.split(" ");
+            for (String w : words) {
+                if ((w.equals("sus") || w.equals("suss") || w.equals("susun") || w.equals("sussana")
+                        || w.equals("konusma") || w.equals("dur") || w.equals("durr") || w.equals("durun") || w.equals("dursana"))
+                        && !containsWord(own, w)) {
+                    return new ParsedCommand(Action.PAUSE_STOP, w, "");
+                }
+            }
             String lastWord = words[words.length - 1];
             if (PLAYBACK_STOP_TWINS.contains(lastWord) && !containsWord(own, lastWord)) {
                 String prefix = words.length == 1 ? "" : norm.substring(0, norm.lastIndexOf(' ')).trim();
                 if (prefix.isEmpty() || isOnlyFillers(prefix) || isLikelySelfEcho(prefix, own)) {
                     return new ParsedCommand(Action.PAUSE_STOP, lastWord, "");
+                }
+            }
+            // Also catch standalone acoustic twin at the start followed by echo (e.g. "su kentsel donusum")
+            if (words.length >= 2 && PLAYBACK_STOP_TWINS.contains(words[0]) && !containsWord(own, words[0])) {
+                String rest = norm.substring(norm.indexOf(' ') + 1).trim();
+                if (isLikelySelfEcho(rest, own)) {
+                    return new ParsedCommand(Action.PAUSE_STOP, words[0], "");
                 }
             }
         }
