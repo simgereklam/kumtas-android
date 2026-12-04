@@ -86,7 +86,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
      * Evaluates a 1-second (16,000-sample) float waveform in [-1, 1] and returns
      * the detected command label ("sus", "dur", "devam_et") or "" if below threshold.
      */
-    public synchronized String detectCommand(float[] samples16k, boolean assistantSpeaking) {
+    public synchronized String detectCommand(float[] samples16k, boolean assistantSpeaking, boolean assistantPaused) {
         if (interpreter == null || samples16k == null || samples16k.length != 16000) return "";
         float maxDb = -Float.MAX_VALUE;
         for (int t = 0; t < 98; t++) {
@@ -119,16 +119,16 @@ public final class CustomKwsRecognizer implements AutoCloseable {
         for (int i = 1; i < scores.length; i++) {
             if (scores[i] > scores[best]) best = i;
         }
-        if (best == 0 || best == 4) return ""; // ignore NONE and bare YAKUT wake word
+        if (best == 0 || best == 4) return "";
 
-        // Sensitive threshold for SUS (index 2) and DUR (index 1) during playback
         float threshold;
         if (best == 2) { // SUS
-            threshold = assistantSpeaking ? 0.55f : 0.68f;
+            threshold = assistantSpeaking ? 0.50f : 0.65f;
         } else if (best == 1) { // DUR
-            threshold = assistantSpeaking ? 0.70f : 0.80f;
+            threshold = assistantSpeaking ? 0.64f : 0.76f;
         } else { // DEVAM_ET (index 3)
-            threshold = 0.78f;
+            if (!assistantPaused) return "";
+            threshold = 0.62f;
         }
 
         if (scores[best] >= threshold) {

@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
+import tr.com.kumtas.yakut.ui.KumtasPagesView;
 import tr.com.kumtas.yakut.voice.CommandParser;
 import tr.com.kumtas.yakut.voice.KumtasKnowledgeBase;
 import tr.com.kumtas.yakut.voice.SpeechEngine;
@@ -26,11 +27,11 @@ import tr.com.kumtas.yakut.voice.VoicePlayer;
  * Full-duplex conversational voice controller for Yakut.
  *
  * Uses:
+ * - Custom-trained Turkish CNN KWS (kws_tr_commands.tflite via LiteRT 2.1.0, every 100ms).
  * - Instant local Sherpa KeywordSpotter (~100ms) for sus / dur / devam et / konuş.
- * - Silero VAD + OpenAI whisper-large-v3-turbo (/stop-stt) for accurate Turkish speech & commands
- *   (with automatic offline SEDA fallback if network or rate limit hits).
+ * - 640ms Playback Barge-In Slicer + Silero VAD -> OpenAI whisper-large-v3-turbo (/stop-stt).
  * - Bundled studio Emel MP3 recordings (198 official Kumtaş site clips) for 0ms local answers,
- *   plus pipelined live Emel TTS (/live) for open-ended conversation over USAGE_VOICE_COMMUNICATION AudioTrack.
+ *   plus live Emel TTS (/live) for open-ended conversation — single Emel voice only.
  */
 public final class ConversationController {
     private static final String TAG = "YakutController";
@@ -50,6 +51,7 @@ public final class ConversationController {
         void onPartialHeard(String partialText);
         void onCommandTriggered(String commandLabel);
         void onChatMessage(boolean fromUser, String text);
+        void onNavigateTab(String tabId);
         void onError(String message);
     }
 
@@ -436,6 +438,19 @@ public final class ConversationController {
         submitUserQuestion(rawText);
     }
 
+    public void speakTopicByKey(String topicKey) {
+        if (topicKey == null || topicKey.trim().isEmpty()) return;
+        String phrase = knowledgeBase.getPhrase(topicKey, "");
+        if (phrase.isEmpty()) return;
+        turnSeq.incrementAndGet();
+        synchronized (lock) {
+            heldPausedSentences = null;
+        }
+        voicePlayer.cancel();
+        speechEngine.setPlaybackActive(false);
+        speakPhrasesDirectly(Collections.singletonList(phrase), false);
+    }
+
     private void submitUserQuestion(String question) {
         final int ticket = turnSeq.incrementAndGet();
         synchronized (lock) {
@@ -445,6 +460,12 @@ public final class ConversationController {
         speechEngine.setPlaybackActive(false);
 
         ui.onChatMessage(true, question);
+
+        // Switch native Kumtaş tab automatically when user asks about a site page/section
+        String matchedTab = matchNavigationTab(question);
+        if (matchedTab != null) {
+            ui.onNavigateTab(matchedTab);
+        }
 
         // 1. Instant 0ms local match against bundled Emel studio MP3 recordings!
         List<String> localPhrases = knowledgeBase.matchQuestion(question);
@@ -460,7 +481,20 @@ public final class ConversationController {
             return;
         }
 
-        // 2. Dynamic conversational question -> Cloudflare Worker /chat + live Emel TTS
+        // If user explicitly asked to open a page (like "Ana sayfa" or "Sohbet") with no separate FAQ match
+        if (matchedTab != null && isExplicitPageCommand(question)) {
+            if (KumtasPagesView.TAB_HOME.equals(matchedTab)) {
+                speakTopicByKey("index");
+            } else if (KumtasPagesView.TAB_CHAT.equals(matchedTab)) {
+                speakQuickClip(knowledgeBase.getPhrase("dinliyorum", DEFAULT_WAKE));
+            }
+            return;
+        }
+
+        // 2. Dynamic conversational question -> switch to Chat view and call /chat + live Emel TTS
+        if (matchedTab == null) {
+            ui.onNavigateTab(KumtasPagesView.TAB_CHAT);
+        }
         setState(State.THINKING, "Yanıt hazırlanıyor...");
 
         final JSONArray historySnapshot = snapshotHistory();
@@ -508,6 +542,39 @@ public final class ConversationController {
         });
     }
 
+    private static String matchNavigationTab(String rawQuestion) {
+        String n = CommandParser.normalize(rawQuestion);
+        if (n.contains("ana sayfa") || n.contains("anasayfa")) return KumtasPagesView.TAB_HOME;
+        if (n.contains("sohbet") && (n.contains("ac") || n.contains("git") || n.equals("sohbet") || n.equals("canli sohbet"))) return KumtasPagesView.TAB_CHAT;
+        if (n.contains("kurumsal") || n.contains("hakkinizda") || n.contains("hakkimizda")) return KumtasPagesView.TAB_CORPORATE;
+        if (n.contains("bahcelievler") || n.contains("bagcilar") || n.contains("bakirkoy")
+                || n.contains("avcilar") || n.contains("esenler") || n.contains("gungoren")
+                || n.contains("kucukcekmece") || n.contains("yenibosna") || n.contains("zeytinburnu")
+                || n.contains("bolgeler") || n.contains("hangi ilce")) {
+            if (!n.contains("hava")) return KumtasPagesView.TAB_DISTRICTS;
+        }
+        if (n.contains("malzeme") || n.contains("asansor") || n.contains("pimapen") || n.contains("kombi") || n.contains("demir") || n.contains("beton")) {
+            return KumtasPagesView.TAB_MATERIALS;
+        }
+        if (n.contains("iletisim") || n.contains("adres") || n.contains("telefon") || n.contains("whatsapp")) {
+            return KumtasPagesView.TAB_CONTACT;
+        }
+        if (n.contains("hizmetler") || n.contains("karot")) return KumtasPagesView.TAB_SERVICES;
+        if (n.contains("sik sorulan") || n.equals("sss") || n.contains("6306") || n.contains("taks") || n.contains("kaks") || n.contains("emsal")) {
+            return KumtasPagesView.TAB_FAQ;
+        }
+        if (n.contains("kentsel donusum") || n.contains("kentsel donusme") || n.contains("yarisi bizden") || n.contains("kira yardim")) {
+            return KumtasPagesView.TAB_TRANSFORMATION;
+        }
+        return null;
+    }
+
+    private static boolean isExplicitPageCommand(String rawQuestion) {
+        String n = CommandParser.normalize(rawQuestion);
+        return n.contains("sayfa") || n.contains("ac") || n.contains("git")
+                || n.equals("ana sayfa") || n.equals("anasayfa") || n.equals("sohbet") || n.equals("canli sohbet");
+    }
+
     private byte[] fetchBundledOrLiveMp3(String phrase) throws Exception {
         byte[] bundled = knowledgeBase.loadBundledMp3(phrase);
         if (bundled != null && bundled.length > 0) {
@@ -541,6 +608,9 @@ public final class ConversationController {
 
     private void setState(State next, String subtitle) {
         this.state = next;
+        if (speechEngine != null) {
+            speechEngine.setPausedState(next == State.PAUSED_MUTED);
+        }
         ui.onStateChanged(next, subtitle);
     }
 

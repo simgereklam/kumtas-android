@@ -15,13 +15,20 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import tr.com.kumtas.yakut.ui.KumtasPagesView;
+
 /**
- * Kumtaş İnşaat | Yakut — Standalone Full-Duplex Turkish Voice Assistant.
+ * Kumtaş İnşaat | Yakut — Standalone Native Multi-Page App & Full-Duplex Voice Assistant.
  */
 public class MainActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 101;
@@ -36,17 +43,21 @@ public class MainActivity extends Activity {
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private ConversationController controller;
+    private KumtasPagesView pagesBuilder;
 
+    private final Map<String, Button> tabButtons = new LinkedHashMap<>();
+    private final Map<String, View> pageCache = new LinkedHashMap<>();
+    private String activeTabId = KumtasPagesView.TAB_HOME;
+
+    private HorizontalScrollView tabScroll;
     private TextView statusBadge;
     private TextView statusSubtitle;
     private ProgressBar micLevelBar;
     private TextView liveHeardView;
     private TextView commandBanner;
+    private FrameLayout contentContainer;
     private ScrollView chatScroll;
     private LinearLayout chatContainer;
-    private Button btnPause;
-    private Button btnResume;
-    private Button btnSpeak;
     private Button btnMicToggle;
 
     private boolean permissionInFlight = false;
@@ -58,6 +69,18 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+
+        pagesBuilder = new KumtasPagesView(this, new KumtasPagesView.PageActionListener() {
+            @Override
+            public void onSpeakTopicKey(String topicKey) {
+                if (controller != null) controller.speakTopicByKey(topicKey);
+            }
+
+            @Override
+            public void onNavigateTab(String tabId) {
+                selectTab(tabId);
+            }
+        });
 
         buildUi();
 
@@ -97,11 +120,17 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onNavigateTab(String tabId) {
+                uiHandler.post(() -> selectTab(tabId));
+            }
+
+            @Override
             public void onError(String message) {
                 uiHandler.post(() -> statusSubtitle.setText(message));
             }
         });
 
+        selectTab(KumtasPagesView.TAB_HOME);
         ensureMicPermissionAndStart();
     }
 
@@ -111,38 +140,78 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(COLOR_BG);
         root.setFitsSystemWindows(true);
 
-        // ---- Top Header ----
+        // ---- Kumtaş Header ----
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setOrientation(LinearLayout.VERTICAL);
         header.setBackgroundColor(COLOR_NAVY);
-        header.setPadding(dp(16), dp(14), dp(14), dp(14));
+        header.setPadding(dp(16), dp(12), dp(16), dp(10));
 
-        LinearLayout titleWrap = new LinearLayout(this);
-        titleWrap.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText("KUMTAŞ İNŞAAT");
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+
         TextView sub = new TextView(this);
-        sub.setText("YAKUT · Canlı Sesli Asistan");
+        sub.setText("YAKUT · Kentsel Dönüşüm & Canlı Sesli Asistan");
         sub.setTextColor(0xFFCFE4FA);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        titleWrap.addView(title);
-        titleWrap.addView(sub);
-        header.addView(titleWrap, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        header.addView(title);
+        header.addView(sub);
         root.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // ---- Status & Live Mic Card ----
+        // ---- Horizontal Kumtaş Navigation Tabs ----
+        tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setBackgroundColor(0xFF103763);
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        String[][] tabs = {
+                {KumtasPagesView.TAB_HOME, "Ana Sayfa"},
+                {KumtasPagesView.TAB_CHAT, "Sohbet"},
+                {KumtasPagesView.TAB_CORPORATE, "Kurumsal"},
+                {KumtasPagesView.TAB_TRANSFORMATION, "Kentsel Dönüşüm"},
+                {KumtasPagesView.TAB_SERVICES, "Hizmetler"},
+                {KumtasPagesView.TAB_DISTRICTS, "Bölgeler"},
+                {KumtasPagesView.TAB_MATERIALS, "Malzemeler"},
+                {KumtasPagesView.TAB_FAQ, "SSS"},
+                {KumtasPagesView.TAB_CONTACT, "İletişim"}
+        };
+        for (String[] t : tabs) {
+            final String id = t[0];
+            Button tb = new Button(this);
+            tb.setText(t[1]);
+            tb.setAllCaps(false);
+            tb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tb.setTypeface(Typeface.DEFAULT_BOLD);
+            tb.setPadding(dp(12), dp(6), dp(12), dp(6));
+            tb.setMinHeight(0);
+            tb.setMinimumHeight(dp(34));
+            tb.setMinWidth(0);
+            tb.setMinimumWidth(0);
+            tb.setOnClickListener(v -> selectTab(id));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            tabRow.addView(tb, lp);
+            tabButtons.put(id, tb);
+        }
+        tabScroll.addView(tabRow);
+        root.addView(tabScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // ---- Compact Always-Visible Yakut Live Status & Mic Bar ----
         LinearLayout statusCard = new LinearLayout(this);
         statusCard.setOrientation(LinearLayout.VERTICAL);
-        statusCard.setBackground(roundedRect(Color.WHITE, dp(14), dp(1), 0xFFDCE6F2));
-        statusCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        statusCard.setBackground(roundedRect(Color.WHITE, dp(12), dp(1), 0xFFDCE6F2));
+        statusCard.setPadding(dp(12), dp(9), dp(12), dp(9));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cardLp.setMargins(dp(12), dp(10), dp(12), dp(6));
+        cardLp.setMargins(dp(10), dp(8), dp(10), dp(4));
 
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -151,16 +220,16 @@ public class MainActivity extends Activity {
         statusBadge = new TextView(this);
         statusBadge.setText("HAZIRLANIYOR");
         statusBadge.setTextColor(Color.WHITE);
-        statusBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        statusBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         statusBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        statusBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
-        statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(12), 0, 0));
+        statusBadge.setPadding(dp(9), dp(3), dp(9), dp(3));
+        statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(10), 0, 0));
 
         statusSubtitle = new TextView(this);
         statusSubtitle.setText("Ses motoru başlatılıyor...");
         statusSubtitle.setTextColor(0xFF1F2937);
-        statusSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        statusSubtitle.setPadding(dp(10), 0, 0, 0);
+        statusSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusSubtitle.setPadding(dp(8), 0, 0, 0);
 
         statusRow.addView(statusBadge);
         statusRow.addView(statusSubtitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -170,31 +239,33 @@ public class MainActivity extends Activity {
         micLevelBar.setMax(100);
         micLevelBar.setProgress(0);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(8));
-        barLp.setMargins(0, dp(10), 0, dp(6));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(6));
+        barLp.setMargins(0, dp(7), 0, dp(4));
         statusCard.addView(micLevelBar, barLp);
 
         liveHeardView = new TextView(this);
         liveHeardView.setText("Sesli komutlar: sus · dur · devam et · konuş");
         liveHeardView.setTextColor(COLOR_MUTED);
-        liveHeardView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        liveHeardView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusCard.addView(liveHeardView);
 
         commandBanner = new TextView(this);
         commandBanner.setVisibility(View.GONE);
         commandBanner.setTextColor(Color.WHITE);
-        commandBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        commandBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         commandBanner.setTypeface(Typeface.DEFAULT_BOLD);
-        commandBanner.setPadding(dp(10), dp(5), dp(10), dp(5));
+        commandBanner.setPadding(dp(9), dp(4), dp(9), dp(4));
         commandBanner.setBackground(roundedRect(COLOR_GREEN, dp(8), 0, 0));
         LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bannerLp.setMargins(0, dp(6), 0, 0);
+        bannerLp.setMargins(0, dp(5), 0, 0);
         statusCard.addView(commandBanner, bannerLp);
 
         root.addView(statusCard, cardLp);
 
-        // ---- Chat History Area ----
+        // ---- Center Content Container (Native Kumtaş Pages + Live Chat) ----
+        contentContainer = new FrameLayout(this);
+
         chatScroll = new ScrollView(this);
         chatScroll.setFillViewport(true);
         chatContainer = new LinearLayout(this);
@@ -202,32 +273,28 @@ public class MainActivity extends Activity {
         chatContainer.setPadding(dp(12), dp(6), dp(12), dp(12));
         chatScroll.addView(chatContainer, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        root.addView(chatScroll, new LinearLayout.LayoutParams(
+        pageCache.put(KumtasPagesView.TAB_CHAT, chatScroll);
+
+        root.addView(contentContainer, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // ---- Bottom Voice Control Bar ----
+        // ---- Bottom Fixed Voice Control Dock ----
         LinearLayout controlsCard = new LinearLayout(this);
         controlsCard.setOrientation(LinearLayout.VERTICAL);
         controlsCard.setBackgroundColor(Color.WHITE);
-        controlsCard.setPadding(dp(10), dp(10), dp(10), dp(12));
+        controlsCard.setPadding(dp(10), dp(8), dp(10), dp(10));
         controlsCard.setElevation(dp(4));
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        btnPause = createPillButton("Sus / Dur", COLOR_AMBER, Color.WHITE);
-        btnResume = createPillButton("Devam Et", COLOR_GREEN, Color.WHITE);
-        btnSpeak = createPillButton("Konuş", COLOR_BLUE, Color.WHITE);
+        Button btnPause = createPillButton("Sus / Dur", COLOR_AMBER, Color.WHITE);
+        Button btnResume = createPillButton("Devam Et", COLOR_GREEN, Color.WHITE);
+        Button btnSpeak = createPillButton("Konuş", COLOR_BLUE, Color.WHITE);
+        btnMicToggle = createPillButton("Mikrofon: Açık", COLOR_NAVY, Color.WHITE);
 
         btnPause.setOnClickListener(v -> controller.triggerPauseStop());
         btnResume.setOnClickListener(v -> controller.triggerResume());
         btnSpeak.setOnClickListener(v -> controller.triggerSpeak(""));
-
-        row1.addView(btnPause, weightedBtnParams(0, dp(4)));
-        row1.addView(btnResume, weightedBtnParams(dp(4), dp(4)));
-        row1.addView(btnSpeak, weightedBtnParams(dp(4), 0));
-        controlsCard.addView(row1);
-
-        btnMicToggle = createPillButton("Dinlemeyi Durdur", COLOR_NAVY, Color.WHITE);
         btnMicToggle.setOnClickListener(v -> {
             if (controller.isListening()) {
                 userStoppedMic = true;
@@ -237,10 +304,12 @@ public class MainActivity extends Activity {
                 ensureMicPermissionAndStart();
             }
         });
-        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        micLp.setMargins(0, dp(8), 0, 0);
-        controlsCard.addView(btnMicToggle, micLp);
+
+        row1.addView(btnPause, weightedBtnParams(0, dp(3)));
+        row1.addView(btnResume, weightedBtnParams(dp(3), dp(3)));
+        row1.addView(btnSpeak, weightedBtnParams(dp(3), dp(3)));
+        row1.addView(btnMicToggle, weightedBtnParams(dp(3), 0));
+        controlsCard.addView(row1);
 
         root.addView(controlsCard, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -248,41 +317,69 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private void selectTab(String tabId) {
+        if (tabId == null) return;
+        activeTabId = tabId;
+
+        for (Map.Entry<String, Button> e : tabButtons.entrySet()) {
+            boolean selected = e.getKey().equals(tabId);
+            Button b = e.getValue();
+            b.setTextColor(selected ? COLOR_NAVY : 0xFFE2ECF8);
+            b.setBackground(roundedRect(selected ? Color.WHITE : 0xFF1B4F8A, dp(16), 0, 0));
+            if (selected) {
+                tabScroll.post(() -> tabScroll.smoothScrollTo(Math.max(0, b.getLeft() - dp(32)), 0));
+            }
+        }
+
+        View pageView = pageCache.get(tabId);
+        if (pageView == null) {
+            pageView = pagesBuilder.buildPage(tabId);
+            pageCache.put(tabId, pageView);
+        }
+        contentContainer.removeAllViews();
+        contentContainer.addView(pageView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        if (KumtasPagesView.TAB_CHAT.equals(tabId)) {
+            chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
     private void renderState(ConversationController.State state, String subtitle) {
         statusSubtitle.setText(subtitle);
         switch (state) {
             case IDLE_LISTENING:
                 statusBadge.setText("DİNLİYOR");
-                statusBadge.setBackground(roundedRect(COLOR_GREEN, dp(12), 0, 0));
-                btnMicToggle.setText("Dinlemeyi Durdur");
-                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(12), 0, 0));
+                statusBadge.setBackground(roundedRect(COLOR_GREEN, dp(10), 0, 0));
+                btnMicToggle.setText("Mikrofon");
+                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(10), 0, 0));
                 break;
             case SPEAKING:
                 statusBadge.setText("KONUŞUYOR");
-                statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(12), 0, 0));
-                btnMicToggle.setText("Dinlemeyi Durdur");
-                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(12), 0, 0));
+                statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(10), 0, 0));
+                btnMicToggle.setText("Mikrofon");
+                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(10), 0, 0));
                 break;
             case PAUSED_MUTED:
                 statusBadge.setText("SESSİZ / DURDU");
-                statusBadge.setBackground(roundedRect(COLOR_AMBER, dp(12), 0, 0));
-                btnMicToggle.setText("Dinlemeyi Durdur");
-                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(12), 0, 0));
+                statusBadge.setBackground(roundedRect(COLOR_AMBER, dp(10), 0, 0));
+                btnMicToggle.setText("Mikrofon");
+                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(10), 0, 0));
                 break;
             case THINKING:
                 statusBadge.setText("DÜŞÜNÜYOR");
-                statusBadge.setBackground(roundedRect(0xFF475569, dp(12), 0, 0));
+                statusBadge.setBackground(roundedRect(0xFF475569, dp(10), 0, 0));
                 break;
             case STOPPED:
                 statusBadge.setText("KAPALI");
-                statusBadge.setBackground(roundedRect(COLOR_RED, dp(12), 0, 0));
+                statusBadge.setBackground(roundedRect(COLOR_RED, dp(10), 0, 0));
                 micLevelBar.setProgress(0);
-                btnMicToggle.setText("Dinlemeyi Başlat");
-                btnMicToggle.setBackground(roundedRect(COLOR_GREEN, dp(12), 0, 0));
+                btnMicToggle.setText("Başlat");
+                btnMicToggle.setBackground(roundedRect(COLOR_GREEN, dp(10), 0, 0));
                 break;
             default:
                 statusBadge.setText("HAZIRLANIYOR");
-                statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(12), 0, 0));
+                statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(10), 0, 0));
                 break;
         }
     }
@@ -307,25 +404,26 @@ public class MainActivity extends Activity {
 
         TextView bubble = new TextView(this);
         bubble.setText((fromUser ? "Siz: " : "Yakut: ") + text);
-        bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        bubble.setPadding(dp(13), dp(9), dp(13), dp(9));
+        bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        bubble.setPadding(dp(12), dp(8), dp(12), dp(8));
         bubble.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f));
         if (fromUser) {
             bubble.setTextColor(Color.WHITE);
-            bubble.setBackground(roundedRect(COLOR_NAVY, dp(16), 0, 0));
+            bubble.setBackground(roundedRect(COLOR_NAVY, dp(14), 0, 0));
         } else {
             bubble.setTextColor(0xFF102A43);
-            bubble.setBackground(roundedRect(Color.WHITE, dp(16), dp(1), 0xFFD4E1F0));
+            bubble.setBackground(roundedRect(Color.WHITE, dp(14), dp(1), 0xFFD4E1F0));
         }
 
         row.addView(bubble);
         chatContainer.addView(row, rowLp);
 
-        // Keep UI lightweight on long conversations
         while (chatContainer.getChildCount() > 60) {
             chatContainer.removeViewAt(0);
         }
-        chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+        if (KumtasPagesView.TAB_CHAT.equals(activeTabId)) {
+            chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+        }
     }
 
     private void ensureMicPermissionAndStart() {
@@ -382,12 +480,14 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setAllCaps(false);
         b.setTextColor(textColor);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setPadding(dp(10), dp(10), dp(10), dp(10));
+        b.setPadding(dp(6), dp(9), dp(6), dp(9));
         b.setMinHeight(0);
-        b.setMinimumHeight(dp(42));
-        b.setBackground(roundedRect(bgColor, dp(12), 0, 0));
+        b.setMinimumHeight(dp(40));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setBackground(roundedRect(bgColor, dp(10), 0, 0));
         return b;
     }
 

@@ -71,6 +71,7 @@ public final class SpeechEngine {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean released = new AtomicBoolean(false);
     private volatile boolean playbackActive = false;
+    private volatile boolean pausedState = false;
     private volatile long playbackStartedAtMs = 0L;
 
     private Vad vad;
@@ -88,6 +89,10 @@ public final class SpeechEngine {
             this.playbackStartedAtMs = SystemClock.elapsedRealtime();
         }
         this.playbackActive = active;
+    }
+
+    public void setPausedState(boolean paused) {
+        this.pausedState = paused;
     }
 
     public boolean isRunning() {
@@ -189,7 +194,7 @@ public final class SpeechEngine {
             SileroVadModelConfig silero = new SileroVadModelConfig();
             silero.setModel("seda/silero_vad.onnx");
             silero.setThreshold(0.30f);
-            silero.setMinSilenceDuration(0.28f);
+            silero.setMinSilenceDuration(0.22f);
             silero.setMinSpeechDuration(0.06f);
             silero.setWindowSize(WINDOW_SAMPLES);
             silero.setMaxSpeechDuration(6.8f);
@@ -290,14 +295,13 @@ public final class SpeechEngine {
                 long nextCustomKwsMs = 0L;
                 long lastCustomKwsFireMs = 0L;
 
-                // 256ms pre-roll (8 x 512 samples) + 768ms post-trigger = 1.024s playback barge-in clip
-                float[] playbackPreRoll = new float[WINDOW_SAMPLES * 8];
+                // 192ms pre-roll (6 x 512 samples) + 448ms post-trigger = 640ms fast playback barge-in clip
+                float[] playbackPreRoll = new float[WINDOW_SAMPLES * 6];
                 int preRollWrite = 0;
-                float[] bargeInBuf = new float[WINDOW_SAMPLES * 32];
+                float[] bargeInBuf = new float[WINDOW_SAMPLES * 20];
                 int bargeInLen = 0;
                 boolean capturingBargeIn = false;
                 float playbackEchoFloor = 0.014f;
-                int triggerFrames = 0;
                 long lastBargeInSentMs = 0L;
 
                 int filled = 0;
@@ -319,17 +323,15 @@ public final class SpeechEngine {
                     boolean playingNow = playbackActive;
                     if (playingNow != prevPlayingNow) {
                         prevPlayingNow = playingNow;
-                        // Reset VAD & barge-in state cleanly on playback state transition
                         vad.clear();
                         vad.reset();
                         capturingBargeIn = false;
                         bargeInLen = 0;
-                        triggerFrames = 0;
                         playbackEchoFloor = 0.014f;
                     }
 
                     // Steady, responsive gain (zero volume ducking on AudioTrack; hardware AEC removes echo).
-                    float gain = playingNow ? 2.40f : 2.50f;
+                    float gain = playingNow ? 2.45f : 2.50f;
                     double sumSq = 0;
                     int zeroCrossings = 0;
                     float prevSample = 0f;
@@ -363,14 +365,14 @@ public final class SpeechEngine {
 
                     boolean pastGrace = !playingNow || (now - playbackStartedAtMs >= BARGE_IN_GRACE_MS);
 
-                    // 1A. Custom-trained Turkish CNN KWS (kws_tr_commands.tflite via LiteRT 2.1.0, every 160ms)
+                    // 1A. Custom-trained Turkish CNN KWS (kws_tr_commands.tflite via LiteRT 2.1.0, every 100ms)
                     if (customKws != null && customKws.isReady() && kwsRingFilled == SAMPLE_RATE
-                            && pastGrace && now >= nextCustomKwsMs && now - lastCustomKwsFireMs >= 800L) {
-                        nextCustomKwsMs = now + 160L;
+                            && pastGrace && now >= nextCustomKwsMs && now - lastCustomKwsFireMs >= 600L) {
+                        nextCustomKwsMs = now + 100L;
                         int tail = SAMPLE_RATE - kwsRingWrite;
                         System.arraycopy(kwsRing, kwsRingWrite, kwsWindow, 0, tail);
                         System.arraycopy(kwsRing, 0, kwsWindow, tail, kwsRingWrite);
-                        String customCmd = customKws.detectCommand(kwsWindow, playingNow);
+                        String customCmd = customKws.detectCommand(kwsWindow, playingNow, pausedState);
                         if (!customCmd.isEmpty()) {
                             lastCustomKwsFireMs = now;
                             boolean consumed = listener.onKeywordSpotted(customCmd);
@@ -380,7 +382,7 @@ public final class SpeechEngine {
                                 if (kws != null && kwsStream != null) kws.reset(kwsStream);
                                 capturingBargeIn = false;
                                 bargeInLen = 0;
-                                suppressVadUntilMs = now + 450L;
+                                suppressVadUntilMs = now + 350L;
                                 if (prevSpeechActive) {
                                     prevSpeechActive = false;
                                     listener.onSpeechActivity(false);
@@ -406,7 +408,7 @@ public final class SpeechEngine {
                                     vad.reset();
                                     capturingBargeIn = false;
                                     bargeInLen = 0;
-                                    suppressVadUntilMs = now + 400L;
+                                    suppressVadUntilMs = now + 350L;
                                     if (prevSpeechActive) {
                                         prevSpeechActive = false;
                                         listener.onSpeechActivity(false);
@@ -421,32 +423,24 @@ public final class SpeechEngine {
                         continue;
                     }
 
-                    // 2A. During PLAYBACK: Fast 1.0s Barge-In Slicer (never waits 6.8s on continuous echo!)
-                    // Detects either near-field voice burst above echo floor OR high-ZCR /s/ sibilant ("sus").
+                    // 2A. During PLAYBACK: Fast 640ms Barge-In Slicer (never waits 6.8s on continuous echo!)
                     if (playingNow) {
                         if (pastGrace) {
-                            boolean sibilantSus = zcr >= 0.24f && rms >= 0.010f;
-                            boolean voiceSpike = rms >= Math.max(0.022f, playbackEchoFloor * 1.75f);
+                            boolean sibilantSus = zcr >= 0.22f && rms >= 0.009f;
+                            boolean voiceSpike = rms >= Math.max(0.020f, playbackEchoFloor * 1.65f);
                             if (!capturingBargeIn) {
                                 if (!voiceSpike && !sibilantSus) {
                                     playbackEchoFloor = playbackEchoFloor * 0.94f + rms * 0.06f;
                                     if (playbackEchoFloor < 0.008f) playbackEchoFloor = 0.008f;
                                     if (playbackEchoFloor > 0.06f) playbackEchoFloor = 0.06f;
                                 }
-                                if ((sibilantSus || voiceSpike) && now - lastBargeInSentMs >= 1350L) {
-                                    triggerFrames++;
-                                    if (triggerFrames >= 2) {
-                                        triggerFrames = 0;
-                                        capturingBargeIn = true;
-                                        // Copy chronological 256ms pre-roll into bargeInBuf
-                                        int first = playbackPreRoll.length - preRollWrite;
-                                        System.arraycopy(playbackPreRoll, preRollWrite, bargeInBuf, 0, first);
-                                        System.arraycopy(playbackPreRoll, 0, bargeInBuf, first, preRollWrite);
-                                        bargeInLen = playbackPreRoll.length;
-                                        listener.onSpeechActivity(true);
-                                    }
-                                } else {
-                                    triggerFrames = 0;
+                                if ((sibilantSus || voiceSpike) && now - lastBargeInSentMs >= 900L) {
+                                    capturingBargeIn = true;
+                                    int first = playbackPreRoll.length - preRollWrite;
+                                    System.arraycopy(playbackPreRoll, preRollWrite, bargeInBuf, 0, first);
+                                    System.arraycopy(playbackPreRoll, 0, bargeInBuf, first, preRollWrite);
+                                    bargeInLen = playbackPreRoll.length;
+                                    listener.onSpeechActivity(true);
                                 }
                             } else {
                                 int copy = Math.min(WINDOW_SAMPLES, bargeInBuf.length - bargeInLen);
