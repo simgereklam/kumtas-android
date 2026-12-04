@@ -11,10 +11,13 @@ android {
   versionName '2.0-native-test'
   ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
  }
+ externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
+ androidResources { noCompress += ['bin','onnx','tflite'] }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
  sourceSets { main { assets.srcDirs = ["src/nativeAssets", "$buildDir/generated/yakutAssets"] } }
 }
 dependencies {
+ implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
  implementation 'org.tensorflow:tensorflow-lite:2.16.1'
  androidTestImplementation 'androidx.test.ext:junit:1.2.1'
  androidTestImplementation 'androidx.test:runner:1.6.2'
@@ -36,3 +39,24 @@ tasks.register('bundleTurkishModel') {
  }
 }
 tasks.named('preBuild').configure { dependsOn 'bundleTurkishModel' }
+
+tasks.register('bundleNativeSpeechModels') {
+ def dest = file("$buildDir/generated/yakutAssets/models")
+ outputs.files(new File(dest,'ggml-base.bin'),new File(dest,'silero_vad.onnx'))
+ doLast {
+  dest.mkdirs()
+  def models = [
+   'ggml-base.bin':'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
+   'silero_vad.onnx':'https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx'
+  ]
+  models.each { name, url ->
+   def target = new File(dest,name)
+   if (!target.exists()) {
+    def tmp = new File(dest,name+'.part')
+    new URL(url).withInputStream { input -> tmp.withOutputStream { it << input } }
+    if (!tmp.renameTo(target)) throw new GradleException('Model copy failed: '+name)
+   }
+  }
+ }
+}
+tasks.named('preBuild').configure { dependsOn 'bundleNativeSpeechModels' }
