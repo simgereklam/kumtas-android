@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
  private void listen(){
  AudioRecord mic=null; AcousticEchoCanceler aec=null; NoiseSuppressor ns=null;
  Recognizer rec=null, commands=null;
+ tr.com.kumtas.yakut.command.CommandRecognizer kws=null;
  try{
  int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
  mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
@@ -57,6 +58,10 @@ public class MainActivity extends Activity {
  if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(mic.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}
  if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(mic.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}
  mic.startRecording();
+ kws=new tr.com.kumtas.yakut.command.CommandRecognizer(getAssets(),"models/kws_tr_commands.tflite");
+ final tr.com.kumtas.yakut.command.CommandRecognizer engine=kws;
+ final tr.com.kumtas.yakut.audio.PcmRingBuffer ring=new tr.com.kumtas.yakut.audio.PcmRingBuffer(16000);
+ long nextKws=0,lastKws=0;
  java.util.ArrayDeque<short[]> pre=new java.util.ArrayDeque<>();
  short[] warm=new short[320];
  while(model==null&&running&&!destroyed){int n=mic.read(warm,0,warm.length);if(n<0)throw new IllegalStateException("Mikrofon: "+n);if(n>0){pre.add(java.util.Arrays.copyOf(warm,n));if(pre.size()>50)pre.removeFirst();}}
@@ -68,6 +73,17 @@ public class MainActivity extends Activity {
  short[] pcm=new short[320];String last="", candidate="", fired="";long since=0;
  while(running&&!destroyed){
  int n=mic.read(pcm,0,pcm.length);if(n<0)throw new IllegalStateException("Mikrofon: "+n);if(n==0)continue;
+ ring.write(pcm,0,n);
+ long tick=android.os.SystemClock.elapsedRealtime();
+ if(engine.isReady()&&ring.availableSamples()==16000&&tick>=nextKws){
+ nextKws=tick+160;
+ float[] scores=engine.predict(ring.readLatest(16000));
+ int best=0;for(int i=1;i<scores.length;i++)if(scores[i]>scores[best])best=i;
+ if(best>0&&scores[best]>=0.85f&&tick-lastKws>=900){
+ lastKws=tick;String cmd=new String[]{"","dur","sus","devam et","yakut"}[best];
+ runOnUiThread(()->command(cmd));
+ }
+ }
  boolean fin=rec.acceptWaveForm(pcm,n);
  String t=new JSONObject(fin?rec.getResult():rec.getPartialResult()).optString(fin?"text":"partial");
  boolean commandFinal=commands.acceptWaveForm(pcm,n);
@@ -82,7 +98,7 @@ public class MainActivity extends Activity {
  if(fin){last="";candidate="";fired="";since=0;}
  }
  }catch(Exception e){runOnUiThread(()->status.setText("Hata: "+e.getMessage()));}
- finally{if(commands!=null)commands.close();if(rec!=null)rec.close();if(mic!=null){try{mic.stop();}catch(Exception ignored){}if(aec!=null)aec.release();if(ns!=null)ns.release();mic.release();}running=false;micBusy=false;runOnUiThread(()->toggle.setText("Dinlemeyi başlat"));}
+ finally{if(kws!=null)kws.close();if(commands!=null)commands.close();if(rec!=null)rec.close();if(mic!=null){try{mic.stop();}catch(Exception ignored){}if(aec!=null)aec.release();if(ns!=null)ns.release();mic.release();}running=false;micBusy=false;runOnUiThread(()->toggle.setText("Dinlemeyi başlat"));}
  }
  private String control(String text){String t=text.toLowerCase(new Locale("tr","TR")).trim();if(t.startsWith("yakut "))t=t.substring(6).trim();return t.equals("dur")||t.equals("sus")||t.equals("devam et")?t:"";}
  private void command(String text){String t=text.toLowerCase(new Locale("tr","TR")).trim();if(t.startsWith("yakut "))t=t.substring(6).trim();if(t.equals("dur")||t.equals("sus")||t.equals("devam et")){if(!t.equals("devam et"))turn.incrementAndGet();status.setText("Komut algılandı: "+t);return;}for(String p:pages){if(t.equals(p.toLowerCase(new Locale("tr","TR")))){page.setText(p);return;}}if(t.isEmpty()||t.equals("yakut"))return;
