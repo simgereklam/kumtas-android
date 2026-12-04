@@ -1,42 +1,34 @@
-plugins {
-    id 'com.android.application'
-}
-
+plugins { id 'com.android.application' }
 android {
-    namespace 'tr.com.kumtas.yakut'
-    compileSdk 35
-
-    defaultConfig {
-        applicationId 'tr.com.kumtas.yakut'
-        minSdk 23
-        targetSdk 35
-        versionCode 9
-        versionName '1.9-seda'
-
-        ndk {
-            abiFilters 'arm64-v8a', 'armeabi-v7a'
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
-    }
-
-    androidResources {
-        noCompress += [
-            'onnx',
-            'bin',
-            'json',
-            'txt',
-            'wav'
-        ]
-    }
+ namespace 'tr.com.kumtas.yakut'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'tr.com.kumtas.yakut'
+  minSdk 23
+  targetSdk 35
+  versionCode 10
+  versionName '2.0-native-test'
+  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+ sourceSets { main { assets.srcDirs = ["src/nativeAssets", "$buildDir/generated/yakutAssets"] } }
 }
-
 dependencies {
-    implementation 'androidx.browser:browser:1.8.0'
-    implementation 'androidx.webkit:webkit:1.12.1'
-    implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
-    implementation files('libs/sherpa-onnx-2.0.3.aar')
+ implementation 'com.alphacephei:vosk-android:0.3.47'
+ implementation 'net.java.dev.jna:jna:5.13.0@aar'
 }
+tasks.register('bundleTurkishModel') {
+ def dest = file("$buildDir/generated/yakutAssets")
+ outputs.dir(dest)
+ doLast {
+  def archive = file("$buildDir/vosk-tr.zip")
+  archive.parentFile.mkdirs()
+  if (!archive.exists()) {
+   def tmp = new File(archive.path + '.part')
+   new URL('https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip').withInputStream { input -> tmp.withOutputStream { it << input } }
+   if (!tmp.renameTo(archive)) throw new GradleException('Model archive rename failed')
+  }
+  copy { from zipTree(archive); into dest }
+ }
+}
+tasks.named('preBuild').configure { dependsOn 'bundleTurkishModel' }
