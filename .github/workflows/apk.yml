@@ -67,7 +67,8 @@ jobs:
                           dp[j] = dp[i] + [s[i:j]]
               return dp.get(len(s))
 
-          # Dedicated KeywordSpotter file with tuned per-keyword boost & threshold
+          # Dedicated KeywordSpotter file with tuned per-keyword boost & threshold.
+          # IMPORTANT: @label MUST NOT contain spaces (Sherpa-ONNX splits lines on whitespace!).
           kw_specs = [
               ('sus', 3.5, 0.15, 'sus'),
               ('susun', 2.8, 0.20, 'sus'),
@@ -75,19 +76,27 @@ jobs:
               ('konuşma', 2.8, 0.20, 'sus'),
               ('dur', 2.5, 0.22, 'dur'),
               ('durun', 2.2, 0.25, 'dur'),
-              ('devam et', 2.2, 0.22, 'devam et'),
-              ('devam', 2.0, 0.28, 'devam et'),
-              ('konuş', 2.5, 0.22, 'konuş'),
-              ('konuşabilirsin', 2.2, 0.25, 'konuş'),
+              ('devam et', 2.2, 0.22, 'devam_et'),
+              ('devam', 2.0, 0.28, 'devam_et'),
+              ('konuş', 2.5, 0.22, 'konus'),
+              ('konuşabilirsin', 2.2, 0.25, 'konus'),
           ]
           kw_lines = []
           for word, score, thresh, label in kw_specs:
+              assert ' ' not in label, f'KWS label must not contain spaces: {label!r}'
               parts = encode('▁' + word.replace(' ', '▁'))
               if parts:
                   line = f"{' '.join(parts)} :{score:.1f} #{thresh:.2f} @{label}"
                   kw_lines.append(line)
                   print('KWS:', line)
           (p / 'keywords.txt').write_text(''.join(x + '\n' for x in kw_lines))
+
+          # Strict check: every space-delimited item without :/#/@ prefix MUST exist in tokens.txt
+          for line in (p / 'keywords.txt').read_text().splitlines():
+              for tok in line.split():
+                  if tok[0] in (':', '#', '@'):
+                      continue
+                  assert tok in vocab, f'Invalid KWS token {tok!r} in line: {line!r}'
 
           # Hotwords for offline SEDA fallback
           words = [

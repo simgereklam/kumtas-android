@@ -103,5 +103,7 @@ public class CommandParserTest {
         List<String> chunks = ConversationController.splitIntoNaturalSentences(reply);
         assertTrue(chunks.size() >= 2 && chunks.size() <= 4);
         assertTrue(chunks.get(0).startsWith("Merhaba."));
+        assertEquals("devam et", CommandParser.normalize("devam_et"));
+        assertEquals("konus", CommandParser.normalize("konus"));
     }
 }
