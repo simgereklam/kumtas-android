@@ -16,7 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
-import tr.com.kumtas.yakut.ui.KumtasPagesView;
 import tr.com.kumtas.yakut.voice.CommandParser;
 import tr.com.kumtas.yakut.voice.KumtasKnowledgeBase;
 import tr.com.kumtas.yakut.voice.SpeechEngine;
@@ -24,12 +23,13 @@ import tr.com.kumtas.yakut.voice.VoiceAudioSession;
 import tr.com.kumtas.yakut.voice.VoicePlayer;
 
 /**
- * Full-duplex conversational voice controller for Yakut.
+ * Full-duplex conversational voice controller for Yakut paired with the real
+ * Kumtaş İnşaat website WebView (https://xn--kentseldnm-lcb7ea99k.com.tr/).
  *
  * Uses:
- * - Custom-trained Turkish CNN KWS (kws_tr_commands.tflite via LiteRT 2.1.0, every 100ms).
- * - Instant local Sherpa KeywordSpotter (~100ms) for sus / dur / devam et / konuş.
- * - 640ms Playback Barge-In Slicer + Silero VAD -> OpenAI whisper-large-v3-turbo (/stop-stt).
+ * - Incremental Custom-trained Turkish CNN KWS (kws_tr_commands.tflite via LiteRT 2.1.0).
+ * - Echo-floor-gated Sherpa KeywordSpotter for sus / dur / devam et / konuş.
+ * - Echo-safe Playback Barge-In Slicer + Silero VAD -> OpenAI whisper-large-v3-turbo (/stop-stt).
  * - Bundled studio Emel MP3 recordings (198 official Kumtaş site clips) for 0ms local answers,
  *   plus live Emel TTS (/live) for open-ended conversation — single Emel voice only.
  */
@@ -51,7 +51,7 @@ public final class ConversationController {
         void onPartialHeard(String partialText);
         void onCommandTriggered(String commandLabel);
         void onChatMessage(boolean fromUser, String text);
-        void onNavigateTab(String tabId);
+        void onNavigatePage(String pagePath);
         void onError(String message);
     }
 
@@ -284,7 +284,38 @@ public final class ConversationController {
         }
     }
 
-    // ---- Instant Local KeywordSpotter Handler (~120ms) ----
+    /**
+     * Speaks the bundled Emel studio audio corresponding to the currently open Kumtaş webpage.
+     */
+    public void speakPageSummary(String currentUrlOrPath) {
+        String topicKey = topicKeyForPagePath(currentUrlOrPath);
+        String phrase = knowledgeBase.getPhrase(topicKey, "");
+        if (phrase.isEmpty()) {
+            phrase = knowledgeBase.getPhrase("welcome", DEFAULT_GREETING);
+        }
+        turnSeq.incrementAndGet();
+        synchronized (lock) {
+            heldPausedSentences = null;
+        }
+        voicePlayer.cancel();
+        speechEngine.setPlaybackActive(false);
+        speakPhrasesDirectly(Collections.singletonList(phrase), false);
+    }
+
+    public void speakTopicByKey(String topicKey) {
+        if (topicKey == null || topicKey.trim().isEmpty()) return;
+        String phrase = knowledgeBase.getPhrase(topicKey, "");
+        if (phrase.isEmpty()) return;
+        turnSeq.incrementAndGet();
+        synchronized (lock) {
+            heldPausedSentences = null;
+        }
+        voicePlayer.cancel();
+        speechEngine.setPlaybackActive(false);
+        speakPhrasesDirectly(Collections.singletonList(phrase), false);
+    }
+
+    // ---- Instant Local KeywordSpotter Handler ----
 
     private boolean handleInstantKeyword(String rawKeyword) {
         String kw = CommandParser.normalize(rawKeyword);
@@ -292,11 +323,9 @@ public final class ConversationController {
         long now = SystemClock.elapsedRealtime();
 
         if (kw.equals("sus playback")) {
-            // Triggered by "▁su" ONLY while assistant is actively speaking/thinking
-            // (because Xiaomi DSP / SEDA often trims the trailing /s/ of "sus").
             if (cur != State.SPEAKING && cur != State.THINKING) return false;
             String own = CommandParser.normalize(voicePlayer.getCurrentSpokenText());
-            if ((" " + own + " ").contains(" su ")) return false;
+            if (own.contains("su")) return false;
             if (lastCommandAction == CommandParser.Action.PAUSE_STOP && now - lastCommandAtMs < 650) return true;
             lastCommandAction = CommandParser.Action.PAUSE_STOP;
             lastCommandAtMs = now;
@@ -345,7 +374,7 @@ public final class ConversationController {
         ui.onPartialHeard("Anlaşılıyor...");
         final String spokenAtCapture = duringPlayback
                 ? voicePlayer.getCurrentSpokenText()
-                : ((SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1400) ? lastSpokenSentence : "");
+                : ((SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500) ? lastSpokenSentence : "");
 
         sttExecutor.execute(() -> {
             try {
@@ -417,38 +446,33 @@ public final class ConversationController {
             return;
         }
 
-        // Reject residual self-echo from loudspeaker.
+        // Reject residual self-echo from loudspeaker against both current and immediately prior sentence.
         if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
             Log.i(TAG, "Ignored self-echo: " + rawText);
+            return;
+        }
+        String recentSpoken = lastSpokenSentence;
+        if (!recentSpoken.isEmpty() && !recentSpoken.equals(ownText)
+                && CommandParser.isLikelySelfEcho(rawText, recentSpoken)) {
+            Log.i(TAG, "Ignored recent self-echo: " + rawText);
             return;
         }
 
         String normalized = CommandParser.normalize(rawText);
         if (normalized.length() < 2) return;
 
-        // During SPEAKING/THINKING, require a real conversational utterance (>=2 words or greeting) for barge-in.
+        // During SPEAKING/THINKING, require a clear conversational utterance (>= 3 words or explicit page/greeting)
+        // so short 1-2 word echo fragments never interrupt playback.
         if (speakingOrThinking) {
             int wordCount = normalized.split(" ").length;
-            if (wordCount < 2 && !isMeaningfulSingleWord(normalized)) {
+            boolean explicitNav = matchNavigationPage(rawText) != null && isExplicitPageCommand(rawText);
+            if (wordCount < 3 && !isMeaningfulSingleWord(normalized) && !explicitNav) {
                 return;
             }
             Log.i(TAG, "Conversational barge-in: " + rawText);
         }
 
         submitUserQuestion(rawText);
-    }
-
-    public void speakTopicByKey(String topicKey) {
-        if (topicKey == null || topicKey.trim().isEmpty()) return;
-        String phrase = knowledgeBase.getPhrase(topicKey, "");
-        if (phrase.isEmpty()) return;
-        turnSeq.incrementAndGet();
-        synchronized (lock) {
-            heldPausedSentences = null;
-        }
-        voicePlayer.cancel();
-        speechEngine.setPlaybackActive(false);
-        speakPhrasesDirectly(Collections.singletonList(phrase), false);
     }
 
     private void submitUserQuestion(String question) {
@@ -461,10 +485,10 @@ public final class ConversationController {
 
         ui.onChatMessage(true, question);
 
-        // Switch native Kumtaş tab automatically when user asks about a site page/section
-        String matchedTab = matchNavigationTab(question);
-        if (matchedTab != null) {
-            ui.onNavigateTab(matchedTab);
+        // Navigate the real Kumtaş website WebView when the user asks about a site page/section.
+        String matchedPage = matchNavigationPage(question);
+        if (matchedPage != null) {
+            ui.onNavigatePage(matchedPage);
         }
 
         // 1. Instant 0ms local match against bundled Emel studio MP3 recordings!
@@ -481,20 +505,18 @@ public final class ConversationController {
             return;
         }
 
-        // If user explicitly asked to open a page (like "Ana sayfa" or "Sohbet") with no separate FAQ match
-        if (matchedTab != null && isExplicitPageCommand(question)) {
-            if (KumtasPagesView.TAB_HOME.equals(matchedTab)) {
-                speakTopicByKey("index");
-            } else if (KumtasPagesView.TAB_CHAT.equals(matchedTab)) {
-                speakQuickClip(knowledgeBase.getPhrase("dinliyorum", DEFAULT_WAKE));
+        // If user explicitly asked to open a page with no separate FAQ match, speak that page's studio intro.
+        if (matchedPage != null && isExplicitPageCommand(question)) {
+            String pageKey = topicKeyForPagePath(matchedPage);
+            String pagePhrase = knowledgeBase.getPhrase(pageKey, "");
+            if (!pagePhrase.isEmpty()) {
+                appendHistory(question, pagePhrase);
+                speakPhrasesDirectly(Collections.singletonList(pagePhrase), false);
+                return;
             }
-            return;
         }
 
-        // 2. Dynamic conversational question -> switch to Chat view and call /chat + live Emel TTS
-        if (matchedTab == null) {
-            ui.onNavigateTab(KumtasPagesView.TAB_CHAT);
-        }
+        // 2. Dynamic conversational question -> call /chat + live Emel TTS
         setState(State.THINKING, "Yanıt hazırlanıyor...");
 
         final JSONArray historySnapshot = snapshotHistory();
@@ -542,37 +564,73 @@ public final class ConversationController {
         });
     }
 
-    private static String matchNavigationTab(String rawQuestion) {
+    /**
+     * Maps a Turkish spoken query to the exact Kumtaş website HTML page path, or null if not page-specific.
+     */
+    public static String matchNavigationPage(String rawQuestion) {
         String n = CommandParser.normalize(rawQuestion);
-        if (n.contains("ana sayfa") || n.contains("anasayfa")) return KumtasPagesView.TAB_HOME;
-        if (n.contains("sohbet") && (n.contains("ac") || n.contains("git") || n.equals("sohbet") || n.equals("canli sohbet"))) return KumtasPagesView.TAB_CHAT;
-        if (n.contains("kurumsal") || n.contains("hakkinizda") || n.contains("hakkimizda")) return KumtasPagesView.TAB_CORPORATE;
-        if (n.contains("bahcelievler") || n.contains("bagcilar") || n.contains("bakirkoy")
-                || n.contains("avcilar") || n.contains("esenler") || n.contains("gungoren")
-                || n.contains("kucukcekmece") || n.contains("yenibosna") || n.contains("zeytinburnu")
-                || n.contains("bolgeler") || n.contains("hangi ilce")) {
-            if (!n.contains("hava")) return KumtasPagesView.TAB_DISTRICTS;
-        }
+        if (n.contains("hava")) return null;
+
+        if (n.contains("ana sayfa") || n.contains("anasayfa") || n.contains("eve don")) return "index.html";
+        if (n.contains("kurumsal") || n.contains("hakkinizda") || n.contains("hakkimizda")) return "kurumsal.html";
+
+        // District-specific pages first
+        if (n.contains("bahcelievler")) return "bahcelievler-kentsel-donusum.html";
+        if (n.contains("bagcilar")) return "bagcilar-kentsel-donusum.html";
+        if (n.contains("bakirkoy")) return "bakirkoy-kentsel-donusum.html";
+        if (n.contains("avcilar")) return "avcilar-kentsel-donusum.html";
+        if (n.contains("esenler")) return "esenler-kentsel-donusum.html";
+        if (n.contains("gungoren")) return "gungoren-kentsel-donusum.html";
+        if (n.contains("kucukcekmece")) return "kucukcekmece-kentsel-donusum.html";
+        if (n.contains("yenibosna")) return "yenibosna-kentsel-donusum.html";
+        if (n.contains("zeytinburnu")) return "zeytinburnu-kentsel-donusum.html";
+
+        if (n.contains("projeler") || n.contains("referans")) return "projelerimiz.html";
         if (n.contains("malzeme") || n.contains("asansor") || n.contains("pimapen") || n.contains("kombi") || n.contains("demir") || n.contains("beton")) {
-            return KumtasPagesView.TAB_MATERIALS;
+            return "malzeme-listesi.html";
         }
-        if (n.contains("iletisim") || n.contains("adres") || n.contains("telefon") || n.contains("whatsapp")) {
-            return KumtasPagesView.TAB_CONTACT;
+        if (n.contains("imar plan") || n.contains("taks") || n.contains("kaks") || n.contains("emsal") || n.contains("bina capi") || n.contains("e imar")) {
+            return "imar-plani.html";
         }
-        if (n.contains("hizmetler") || n.contains("karot")) return KumtasPagesView.TAB_SERVICES;
-        if (n.contains("sik sorulan") || n.equals("sss") || n.contains("6306") || n.contains("taks") || n.contains("kaks") || n.contains("emsal")) {
-            return KumtasPagesView.TAB_FAQ;
+        if (n.contains("basvuru")) return "basvuru.html";
+        if (n.contains("iletisim") || n.contains("adres") || n.contains("telefon") || n.contains("whatsapp") || n.contains("kesif")) {
+            return "iletisim.html";
+        }
+        if (n.contains("hizmetler") || n.contains("karot")) return "hizmetlerimiz.html";
+        if (n.contains("bolgeler") || n.contains("hangi ilce")) return "bolgeler.html";
+        if (n.contains("sik sorulan") || n.equals("sss") || n.contains("6306") || n.contains("sorular")) {
+            return "sss.html";
         }
         if (n.contains("kentsel donusum") || n.contains("kentsel donusme") || n.contains("yarisi bizden") || n.contains("kira yardim")) {
-            return KumtasPagesView.TAB_TRANSFORMATION;
+            return "kentsel-donusum.html";
         }
         return null;
     }
 
+    /**
+     * Extracts the yakut-site-voice.json topic key from a Kumtaş website URL or path.
+     */
+    public static String topicKeyForPagePath(String urlOrPath) {
+        if (urlOrPath == null || urlOrPath.trim().isEmpty()) return "index";
+        String clean = urlOrPath.trim();
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        int h = clean.indexOf('#');
+        if (h >= 0) clean = clean.substring(0, h);
+        int slash = clean.lastIndexOf('/');
+        if (slash >= 0) clean = clean.substring(slash + 1);
+        if (clean.endsWith(".html")) clean = clean.substring(0, clean.length() - 5);
+        if (clean.isEmpty()) return "index";
+        return clean;
+    }
+
     private static boolean isExplicitPageCommand(String rawQuestion) {
         String n = CommandParser.normalize(rawQuestion);
-        return n.contains("sayfa") || n.contains("ac") || n.contains("git")
-                || n.equals("ana sayfa") || n.equals("anasayfa") || n.equals("sohbet") || n.equals("canli sohbet");
+        return n.contains("sayfa") || n.contains("ac") || n.contains("git") || n.contains("goster")
+                || n.equals("ana sayfa") || n.equals("anasayfa")
+                || n.equals("kurumsal") || n.equals("projelerimiz") || n.equals("hizmetlerimiz")
+                || n.equals("bolgeler") || n.equals("bolgelerimiz") || n.equals("malzemeler")
+                || n.equals("imar plani") || n.equals("sss") || n.equals("iletisim") || n.equals("basvuru");
     }
 
     private byte[] fetchBundledOrLiveMp3(String phrase) throws Exception {

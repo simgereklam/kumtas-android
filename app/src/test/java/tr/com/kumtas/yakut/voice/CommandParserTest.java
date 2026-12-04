@@ -113,4 +113,36 @@ public class CommandParserTest {
         assertEquals(CommandParser.Action.PAUSE_STOP,
                 CommandParser.parse("kentsel dönüşüm sus projeleri", false, true, false, "Kentsel dönüşüm projeleri hakkında bilgi veriyorum.").action);
     }
+
+    @Test
+    public void mapsSpokenQueriesToRealWebsitePages() {
+        assertEquals("index.html", ConversationController.matchNavigationPage("Ana sayfayı aç"));
+        assertEquals("kurumsal.html", ConversationController.matchNavigationPage("Kurumsal sayfasına git"));
+        assertEquals("projelerimiz.html", ConversationController.matchNavigationPage("Projelerimiz neler"));
+        assertEquals("malzeme-listesi.html", ConversationController.matchNavigationPage("Asansör hangi marka"));
+        assertEquals("imar-plani.html", ConversationController.matchNavigationPage("TAKS ve KAKS nedir"));
+        assertEquals("bahcelievler-kentsel-donusum.html", ConversationController.matchNavigationPage("Bahçelievler kentsel dönüşüm"));
+        assertEquals("iletisim.html", ConversationController.matchNavigationPage("Ofis adresiniz nerede"));
+        assertEquals("basvuru.html", ConversationController.matchNavigationPage("Başvuru sayfasını aç"));
+        assertNull(ConversationController.matchNavigationPage("İstanbulda hava durumu nasıl"));
+
+        assertEquals("index", ConversationController.topicKeyForPagePath("https://xn--kentseldnm-lcb7ea99k.com.tr/"));
+        assertEquals("kurumsal", ConversationController.topicKeyForPagePath("https://xn--kentseldnm-lcb7ea99k.com.tr/kurumsal.html?_fresh=123"));
+        assertEquals("malzeme-listesi", ConversationController.topicKeyForPagePath("malzeme-listesi.html"));
+    }
+
+    @Test
+    public void upsamples24kTo48kSmoothly() {
+        short[] src = {0, 1000, 2000, 0};
+        short[] dst = Mp3Decoder.resampleLinear(src, 24000, 48000);
+        assertEquals(8, dst.length);
+        assertEquals(0, dst[0]);
+        assertEquals(500, dst[1]);
+        assertEquals(1000, dst[2]);
+        assertEquals(1500, dst[3]);
+        assertEquals(2000, dst[4]);
+        assertEquals(1000, dst[5]);
+        assertEquals(0, dst[6]);
+        assertEquals(0, dst[7]);
+    }
 }

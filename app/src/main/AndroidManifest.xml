@@ -8,6 +8,7 @@
         android:label="KUMTAŞ YAKUT"
         android:icon="@drawable/kumtas"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:hardwareAccelerated="true"
         android:allowBackup="false">
 
         <activity

@@ -13,10 +13,13 @@ import java.nio.ByteOrder;
 
 /**
  * Decodes in-memory MP3 bytes (from Emel TTS) into mono 16-bit PCM using Android's
- * built-in MediaExtractor + MediaCodec, then trims dead silence and normalizes loudness.
+ * built-in MediaExtractor + MediaCodec, gently trims dead silence, applies click-free
+ * boundary fades, and upsamples to Android's native 48 kHz mixer rate when applicable
+ * so AudioTrack stays glitch-free without real-time AudioFlinger resampling.
  */
 public final class Mp3Decoder {
     private static final String TAG = "YakutMp3Decoder";
+    public static final int TARGET_SAMPLE_RATE = 48000;
 
     public static final class DecodedAudio {
         public final short[] pcm;
@@ -116,6 +119,12 @@ public final class Mp3Decoder {
 
             short[] mono = toMonoAndNormalize(raw, Math.max(1, channelCount), sampleRate);
             if (mono.length == 0) return null;
+
+            if (sampleRate != TARGET_SAMPLE_RATE && sampleRate > 0) {
+                mono = resampleLinear(mono, sampleRate, TARGET_SAMPLE_RATE);
+                sampleRate = TARGET_SAMPLE_RATE;
+            }
+            applyBoundaryFades(mono, sampleRate);
             return new DecodedAudio(mono, sampleRate);
         } catch (Exception e) {
             Log.e(TAG, "MP3 decode failed", e);
@@ -131,7 +140,7 @@ public final class Mp3Decoder {
 
     /**
      * Converts raw little-endian 16-bit PCM (mono or interleaved stereo) into
-     * silence-trimmed, consistently normalized mono PCM.
+     * gently silence-trimmed, consistently normalized mono PCM.
      */
     public static short[] toMonoAndNormalize(byte[] raw, int channels, int sampleRate) {
         int totalFrames = raw.length / (2 * channels);
@@ -151,21 +160,21 @@ public final class Mp3Decoder {
             if (abs > peak) peak = abs;
         }
 
-        // Trim leading and trailing dead silence while keeping 25ms padding.
-        int threshold = Math.max(120, peak / 50);
+        // Gently trim only dead silence while keeping 45ms padding so soft consonants are never clipped.
+        int threshold = Math.max(80, peak / 80);
         int start = 0;
         while (start < totalFrames && Math.abs((int) mono[start]) < threshold) start++;
         int end = totalFrames - 1;
         while (end > start && Math.abs((int) mono[end]) < threshold) end--;
         if (start >= end) return new short[0];
 
-        int pad = Math.max(1, sampleRate / 40); // 25ms
+        int pad = Math.max(1, (sampleRate * 45) / 1000); // 45ms
         start = Math.max(0, start - pad);
         end = Math.min(totalFrames - 1, end + pad);
 
         int outLen = end - start + 1;
         short[] trimmed = new short[outLen];
-        float gain = peak > 0 ? Math.min(1.8f, 22500f / peak) : 1.0f;
+        float gain = peak > 0 ? Math.min(1.65f, 22000f / peak) : 1.0f;
         for (int i = 0; i < outLen; i++) {
             float v = mono[start + i] * gain;
             if (v > 32767f) v = 32767f;
@@ -173,6 +182,58 @@ public final class Mp3Decoder {
             trimmed[i] = (short) v;
         }
         return trimmed;
+    }
+
+    /**
+     * Linearly resamples mono PCM from {@code srcRate} to {@code dstRate} (e.g. 24 kHz -> 48 kHz).
+     */
+    public static short[] resampleLinear(short[] src, int srcRate, int dstRate) {
+        if (src == null || src.length == 0 || srcRate <= 0 || dstRate <= 0 || srcRate == dstRate) {
+            return src;
+        }
+        if (dstRate == srcRate * 2) {
+            // Fast exact 2x upsample (24 kHz -> 48 kHz)
+            int n = src.length;
+            short[] dst = new short[n * 2];
+            for (int i = 0; i < n - 1; i++) {
+                short a = src[i];
+                short b = src[i + 1];
+                dst[i * 2] = a;
+                dst[i * 2 + 1] = (short) ((a + b) >> 1);
+            }
+            dst[(n - 1) * 2] = src[n - 1];
+            dst[(n - 1) * 2 + 1] = src[n - 1];
+            return dst;
+        }
+        int outLen = (int) Math.max(1L, ((long) src.length * dstRate) / srcRate);
+        short[] dst = new short[outLen];
+        double ratio = (double) srcRate / (double) dstRate;
+        int last = src.length - 1;
+        for (int i = 0; i < outLen; i++) {
+            double pos = i * ratio;
+            int idx = (int) pos;
+            if (idx >= last) {
+                dst[i] = src[last];
+            } else {
+                double frac = pos - idx;
+                dst[i] = (short) Math.round(src[idx] * (1.0 - frac) + src[idx + 1] * frac);
+            }
+        }
+        return dst;
+    }
+
+    /**
+     * Applies a subtle 4ms fade-in and fade-out to prevent edge clicks/pops.
+     */
+    private static void applyBoundaryFades(short[] pcm, int sampleRate) {
+        if (pcm == null || pcm.length < 16) return;
+        int fade = Math.min(pcm.length / 4, Math.max(16, (sampleRate * 4) / 1000));
+        for (int i = 0; i < fade; i++) {
+            float w = (float) i / (float) fade;
+            pcm[i] = (short) Math.round(pcm[i] * w);
+            int tailIdx = pcm.length - 1 - i;
+            pcm[tailIdx] = (short) Math.round(pcm[tailIdx] * w);
+        }
     }
 
     private static final class ByteArrayMediaDataSource extends MediaDataSource {

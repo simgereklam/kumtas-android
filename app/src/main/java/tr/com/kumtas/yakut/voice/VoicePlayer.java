@@ -4,6 +4,7 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -21,8 +22,12 @@ import java.util.concurrent.TimeUnit;
  * Single-voice Emel speech player outputting exclusively on USAGE_VOICE_COMMUNICATION
  * AudioTrack so Android's hardware AcousticEchoCanceler cancels assistant speech.
  *
- * Uses ONLY Emel MP3 audio (bundled assets first, then live Emel with 1 fast retry) —
- * never switches to a second/robotic Android system TTS voice.
+ * Designed for zero audio dropouts/stuttering:
+ * - Plays on THREAD_PRIORITY_URGENT_AUDIO so ONNX/TFLite/WebView never starve audio writes.
+ * - Uses a generous 600ms ring buffer at 48 kHz mono with pre-fill before play() and WRITE_BLOCKING.
+ * - Reuses a single AudioTrack across consecutive sentences to avoid HAL teardown/reopen clicks.
+ * - Tracks hardware playback head position so pause/resume is instant (<10ms) and resumes at the exact word,
+ *   and end-of-clip draining never truncates sentence endings.
  */
 public final class VoicePlayer {
     private static final String TAG = "YakutVoicePlayer";
@@ -39,7 +44,12 @@ public final class VoicePlayer {
     }
 
     private final PlaybackListener listener;
-    private final ExecutorService playExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Play"));
+    private final ExecutorService playExecutor = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        } catch (Throwable ignored) {}
+        r.run();
+    }, "Yakut-Play"));
     private final ExecutorService fetchExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-TTSFetch"));
 
     private final Object stateLock = new Object();
@@ -48,6 +58,8 @@ public final class VoicePlayer {
     private boolean playing = false;
     private boolean paused = false;
     private boolean hasActiveJob = false;
+    private long pausedHeadAtFlush = 0L;
+    private boolean trackFlushedOnPause = false;
     private volatile String currentSpokenText = "";
     private volatile float currentPlaybackRms = 0f;
 
@@ -119,6 +131,8 @@ public final class VoicePlayer {
             paused = false;
             playing = false;
             hasActiveJob = true;
+            pausedHeadAtFlush = 0L;
+            trackFlushedOnPause = false;
             currentSpokenText = clean.get(0);
         }
 
@@ -129,6 +143,12 @@ public final class VoicePlayer {
 
         playExecutor.execute(() -> {
             boolean completedNaturally = false;
+            AudioTrack track = null;
+            int trackSampleRate = 0;
+            int trackBufBytes = 0;
+            long streamFramesSinceFlush = 0L;
+            boolean trackPlaying = false;
+
             try {
                 for (int i = 0; i < clean.size(); i++) {
                     if (!isTokenCurrent(token)) return;
@@ -146,17 +166,140 @@ public final class VoicePlayer {
 
                     if (!waitWhilePaused(token)) return;
 
+                    // Create or reuse AudioTrack when sample rate matches (normally always 48 kHz).
+                    if (track == null || trackSampleRate != audio.sampleRate) {
+                        if (track != null) {
+                            drainTrack(track, streamFramesSinceFlush, trackSampleRate, token);
+                            releaseTrack(track);
+                            track = null;
+                            trackPlaying = false;
+                            streamFramesSinceFlush = 0L;
+                        }
+                        int minBuf = AudioTrack.getMinBufferSize(
+                                audio.sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                        if (minBuf <= 0) return;
+                        // Generous 600ms ring buffer eliminates underruns under CPU/UI load.
+                        trackBufBytes = Math.max(minBuf * 4, (audio.sampleRate * 6 / 10) * 2);
+                        track = buildAudioTrack(audio.sampleRate, trackBufBytes);
+                        trackSampleRate = audio.sampleRate;
+                        streamFramesSinceFlush = 0L;
+                        trackPlaying = false;
+                        synchronized (stateLock) {
+                            if (token != generation) {
+                                releaseTrack(track);
+                                track = null;
+                                return;
+                            }
+                            activeTrack = track;
+                        }
+                    } else if (i > 0 && trackPlaying) {
+                        // Insert a smooth 120ms silence gap between consecutive sentences on the same track.
+                        short[] gap = new short[(audio.sampleRate * 12) / 100];
+                        int gapWritten = writeChunkBlocking(track, gap, 0, gap.length, token);
+                        if (gapWritten > 0) {
+                            streamFramesSinceFlush += gapWritten;
+                        }
+                        if (!isTokenCurrent(token)) return;
+                    }
+
                     if (listener != null) listener.onPlaybackStarted(sentence);
-                    boolean ok = playPcmBlocking(audio.pcm, audio.sampleRate, token);
-                    if (!ok) return;
+
+                    short[] pcm = audio.pcm;
+                    int sampleRate = audio.sampleRate;
+                    int frameSize = Math.max(512, (sampleRate * 40) / 1000); // 40ms smooth writes
+                    int prefillFrames = Math.min(pcm.length, (sampleRate * 160) / 1000); // 160ms pre-fill before play()
+                    int rewindSamples = (sampleRate * 120) / 1000; // 120ms word-start rewind after pause
+                    int pos = 0;
+
+                    while (pos < pcm.length) {
+                        boolean justResumed = false;
+                        long headAtPause = 0L;
+                        boolean wasFlushed = false;
+                        synchronized (stateLock) {
+                            while (paused && token == generation) {
+                                playing = false;
+                                currentPlaybackRms = 0f;
+                                justResumed = true;
+                                stateLock.wait();
+                            }
+                            if (token != generation) return;
+                            if (trackFlushedOnPause) {
+                                headAtPause = pausedHeadAtFlush;
+                                wasFlushed = true;
+                                trackFlushedOnPause = false;
+                                justResumed = true;
+                            }
+                            playing = true;
+                        }
+
+                        if (justResumed && wasFlushed) {
+                            long unplayed = Math.max(0L, streamFramesSinceFlush - headAtPause);
+                            int rewind = (int) Math.min(pos, unplayed + rewindSamples);
+                            pos = Math.max(0, pos - rewind);
+                            streamFramesSinceFlush = 0L;
+                            trackPlaying = false;
+                        }
+
+                        // Pre-fill buffer before starting AudioTrack so playback never starts in underrun.
+                        if (!trackPlaying) {
+                            int pre = Math.min(prefillFrames, pcm.length - pos);
+                            if (pre > 0) {
+                                int w = writeChunkBlocking(track, pcm, pos, pre, token);
+                                if (w < 0) return;
+                                pos += w;
+                                streamFramesSinceFlush += w;
+                            }
+                            synchronized (stateLock) {
+                                if (token != generation) return;
+                                if (!paused) {
+                                    track.setVolume(1.0f);
+                                    track.play();
+                                    trackPlaying = true;
+                                    playing = true;
+                                }
+                            }
+                            if (pos >= pcm.length) break;
+                            continue;
+                        }
+
+                        int count = Math.min(frameSize, pcm.length - pos);
+                        currentPlaybackRms = computeRms(pcm, pos, count);
+                        int written = writeChunkBlocking(track, pcm, pos, count, token);
+                        if (written < 0) return;
+                        if (written == 0 && isPaused()) {
+                            continue;
+                        }
+                        pos += written;
+                        streamFramesSinceFlush += written;
+                    }
                 }
+
+                if (track != null && trackPlaying && isTokenCurrent(token)) {
+                    // Append 80ms of silence and wait for hardware playback head to finish cleanly.
+                    short[] tail = new short[(trackSampleRate * 8) / 100];
+                    int tailW = writeChunkBlocking(track, tail, 0, tail.length, token);
+                    if (tailW > 0) streamFramesSinceFlush += tailW;
+                    drainTrack(track, streamFramesSinceFlush, trackSampleRate, token);
+                }
+
                 completedNaturally = isTokenCurrent(token);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                Log.e(TAG, "AudioTrack playback error", e);
             } finally {
                 for (Future<Mp3Decoder.DecodedAudio> f : futures) {
                     if (!f.isDone()) f.cancel(true);
                 }
+                currentPlaybackRms = 0f;
+                if (track != null) {
+                    releaseTrack(track);
+                }
                 boolean notifyEnd = false;
                 synchronized (stateLock) {
+                    if (activeTrack == track) {
+                        activeTrack = null;
+                    }
                     if (token == generation) {
                         stopTrackLocked();
                         playing = false;
@@ -183,6 +326,8 @@ public final class VoicePlayer {
             currentPlaybackRms = 0f;
             if (activeTrack != null) {
                 try {
+                    pausedHeadAtFlush = activeTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+                    trackFlushedOnPause = true;
                     activeTrack.pause();
                     activeTrack.flush();
                 } catch (Exception ignored) {}
@@ -200,12 +345,6 @@ public final class VoicePlayer {
             if (!hasActiveJob || !paused) return false;
             paused = false;
             resumed = true;
-            if (activeTrack != null) {
-                try {
-                    activeTrack.setVolume(1.0f);
-                    activeTrack.play();
-                } catch (Exception ignored) {}
-            }
             stateLock.notifyAll();
         }
         if (resumed && listener != null) {
@@ -231,6 +370,82 @@ public final class VoicePlayer {
         cancel();
         playExecutor.shutdownNow();
         fetchExecutor.shutdownNow();
+    }
+
+    private AudioTrack buildAudioTrack(int sampleRate, int bufBytes) {
+        return new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build())
+                .setBufferSizeInBytes(bufBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build();
+    }
+
+    /**
+     * Writes samples using WRITE_BLOCKING. Returns frames written (>= 0), or -1 if token was cancelled/errored.
+     */
+    private int writeChunkBlocking(AudioTrack track, short[] pcm, int offset, int count, long token) {
+        int writtenTotal = 0;
+        while (writtenTotal < count) {
+            if (!isTokenCurrent(token)) return -1;
+            if (isPaused()) return writtenTotal;
+            int w = track.write(pcm, offset + writtenTotal, count - writtenTotal, AudioTrack.WRITE_BLOCKING);
+            if (w < 0) {
+                if (!isTokenCurrent(token)) return -1;
+                if (isPaused()) return writtenTotal;
+                return -1;
+            }
+            if (w == 0) {
+                if (!isTokenCurrent(token)) return -1;
+                if (isPaused()) return writtenTotal;
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return -1;
+                }
+                continue;
+            }
+            writtenTotal += w;
+        }
+        return writtenTotal;
+    }
+
+    private void drainTrack(AudioTrack track, long targetFrames, int sampleRate, long token) throws InterruptedException {
+        if (sampleRate <= 0 || targetFrames <= 0) return;
+        long head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+        long remainingFrames = Math.max(0L, targetFrames - head);
+        long maxWaitMs = Math.min(1200L, (remainingFrames * 1000L) / sampleRate + 260L);
+        long deadline = SystemClock.elapsedRealtime() + maxWaitMs;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (!isTokenCurrent(token)) return;
+            if (isPaused()) {
+                if (!waitWhilePaused(token)) return;
+                return;
+            }
+            long curHead = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+            if (curHead >= targetFrames) return;
+            Thread.sleep(15);
+        }
+    }
+
+    private void releaseTrack(AudioTrack track) {
+        synchronized (stateLock) {
+            if (activeTrack == track) {
+                activeTrack = null;
+            }
+        }
+        try { track.pause(); } catch (Exception ignored) {}
+        try { track.flush(); } catch (Exception ignored) {}
+        try { track.stop(); } catch (Exception ignored) {}
+        try { track.release(); } catch (Exception ignored) {}
     }
 
     private Mp3Decoder.DecodedAudio loadSentenceAudio(String sentence, AudioFetcher fetcher, long token) {
@@ -261,116 +476,6 @@ public final class VoicePlayer {
             }
         }
         return null;
-    }
-
-    private boolean playPcmBlocking(short[] pcm, int sampleRate, long token) {
-        int minBuf = AudioTrack.getMinBufferSize(
-                sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        if (minBuf <= 0) return false;
-        int bufBytes = Math.max(minBuf, (sampleRate / 10) * 2);
-
-        AudioTrack track = null;
-        try {
-            track = new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build())
-                    .setAudioFormat(new AudioFormat.Builder()
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .build())
-                    .setBufferSizeInBytes(bufBytes)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build();
-
-            synchronized (stateLock) {
-                if (token != generation) {
-                    track.release();
-                    return false;
-                }
-                activeTrack = track;
-                if (!paused) {
-                    track.setVolume(1.0f);
-                    track.play();
-                    playing = true;
-                }
-            }
-
-            int frameSize = Math.max(256, sampleRate / 50); // 20ms chunks
-            int rewindSamples = (sampleRate * 9) / 100;     // 90ms word-start rewind after pause
-            int pos = 0;
-
-            while (pos < pcm.length) {
-                boolean justResumed = false;
-                synchronized (stateLock) {
-                    while (paused && token == generation) {
-                        playing = false;
-                        currentPlaybackRms = 0f;
-                        justResumed = true;
-                        stateLock.wait();
-                    }
-                    if (token != generation) return false;
-                    playing = true;
-                }
-
-                if (justResumed) {
-                    pos = Math.max(0, pos - rewindSamples);
-                }
-
-                int count = Math.min(frameSize, pcm.length - pos);
-                currentPlaybackRms = computeRms(pcm, pos, count);
-                int offset = 0;
-                while (offset < count) {
-                    if (!isTokenCurrent(token)) return false;
-                    if (isPaused()) break;
-                    int written = track.write(pcm, pos + offset, count - offset, AudioTrack.WRITE_NON_BLOCKING);
-                    if (written < 0) {
-                        if (!isTokenCurrent(token)) return false;
-                        if (isPaused()) break;
-                        return false;
-                    }
-                    if (written == 0) {
-                        Thread.sleep(5);
-                        continue;
-                    }
-                    offset += written;
-                }
-                pos += offset;
-            }
-
-            int drainMs = Math.min(180, (bufBytes * 1000) / Math.max(1, sampleRate * 2));
-            long deadline = SystemClock.elapsedRealtime() + drainMs;
-            while (SystemClock.elapsedRealtime() < deadline) {
-                if (!isTokenCurrent(token)) return false;
-                if (isPaused()) {
-                    if (!waitWhilePaused(token)) return false;
-                    break;
-                }
-                Thread.sleep(15);
-            }
-            return isTokenCurrent(token);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        } catch (Exception e) {
-            Log.e(TAG, "AudioTrack playback error", e);
-            return false;
-        } finally {
-            currentPlaybackRms = 0f;
-            synchronized (stateLock) {
-                if (activeTrack == track) {
-                    activeTrack = null;
-                }
-            }
-            if (track != null) {
-                try { track.pause(); } catch (Exception ignored) {}
-                try { track.flush(); } catch (Exception ignored) {}
-                try { track.stop(); } catch (Exception ignored) {}
-                try { track.release(); } catch (Exception ignored) {}
-            }
-        }
     }
 
     private boolean waitWhilePaused(long token) {

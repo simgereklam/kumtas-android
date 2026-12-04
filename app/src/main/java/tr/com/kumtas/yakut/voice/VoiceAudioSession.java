@@ -91,16 +91,21 @@ public final class VoiceAudioSession {
                 }
                 AudioDeviceInfo chosen = external != null ? external : speaker;
                 if (chosen != null) {
-                    audioManager.setCommunicationDevice(chosen);
+                    AudioDeviceInfo current = audioManager.getCommunicationDevice();
+                    if (current == null || current.getId() != chosen.getId()) {
+                        audioManager.setCommunicationDevice(chosen);
+                    }
                 }
                 return;
             } catch (Exception e) {
                 Log.w(TAG, "API 31+ setCommunicationDevice fallback", e);
             }
         }
-        boolean hasExternal = hasExternalHeadsetLegacy();
+        boolean wantSpeaker = !hasExternalHeadsetLegacy();
         try {
-            audioManager.setSpeakerphoneOn(!hasExternal);
+            if (audioManager.isSpeakerphoneOn() != wantSpeaker) {
+                audioManager.setSpeakerphoneOn(wantSpeaker);
+            }
         } catch (Exception e) {
             Log.w(TAG, "setSpeakerphoneOn failed", e);
         }
