@@ -12,8 +12,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-35" "cmake;3.22.1" "ndk;27.0.12077973"
+      - run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "cmake;3.22.1" "ndk;27.0.12077973"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
