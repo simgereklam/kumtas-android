@@ -21,12 +21,14 @@ public class MainActivity extends Activity {
  private volatile boolean permissionPending=false;
  private TextView status, transcript, page;
  private Button toggle;
+ private tr.com.kumtas.yakut.audio.AudioPlaybackManager playback;
  private final ExecutorService answers=Executors.newSingleThreadExecutor();
  private final java.util.concurrent.atomic.AtomicInteger turn=new java.util.concurrent.atomic.AtomicInteger();
  private final org.json.JSONArray history=new org.json.JSONArray();
  private final String[] pages={"Ana Sayfa","Kurumsal","Kentsel Dönüşüm","Hizmetlerimiz","Bölgelerimiz","Projelerimiz","İmar Planı","Malzemeler","Sık Sorulan Sorular","İletişim","Ücretsiz Keşif"};
  @Override public void onCreate(Bundle b){
  super.onCreate(b);
+ playback=new tr.com.kumtas.yakut.audio.AudioPlaybackManager(this);
  LinearLayout root=new LinearLayout(this); root.setOrientation(1); root.setPadding(24,48,24,24); root.setBackgroundColor(0xffffffff);
  TextView title=new TextView(this); title.setText("KUMTAŞ İNŞAAT"); title.setTextSize(28); title.setTextColor(0xff16477e); title.setGravity(Gravity.CENTER); root.addView(title);
  page=new TextView(this); page.setText("Ana Sayfa"); page.setTextSize(22); root.addView(page);
@@ -90,7 +92,8 @@ public class MainActivity extends Activity {
  finally{if(kws!=null)kws.close();if(vad!=null)vad.close();if(mic!=null){try{mic.stop();}catch(Exception ignored){}if(aec!=null)aec.release();if(ns!=null)ns.release();mic.release();}running=false;micBusy=false;runOnUiThread(()->toggle.setText("Dinlemeyi başlat"));}
  }
  private String control(String text){String t=text.toLowerCase(new Locale("tr","TR")).trim();if(t.startsWith("yakut "))t=t.substring(6).trim();return t.equals("dur")||t.equals("sus")||t.equals("devam et")?t:"";}
- private void command(String text){String t=text.toLowerCase(new Locale("tr","TR")).trim();if(t.startsWith("yakut "))t=t.substring(6).trim();if(t.equals("dur")||t.equals("sus")||t.equals("devam et")){if(!t.equals("devam et"))turn.incrementAndGet();status.setText("Komut algılandı: "+t);return;}for(String p:pages){if(t.equals(p.toLowerCase(new Locale("tr","TR")))){page.setText(p);return;}}if(t.isEmpty()||t.equals("yakut"))return;
+ private void command(String text){String t=text.toLowerCase(new Locale("tr","TR")).trim();if(t.startsWith("yakut "))t=t.substring(6).trim();if(t.equals("dur")||t.equals("sus")||t.equals("devam et")){if(t.equals("devam et")){playback.resume();}else{turn.incrementAndGet();playback.pause();}status.setText("Komut algılandı: "+t);return;}for(String p:pages){if(t.equals(p.toLowerCase(new Locale("tr","TR")))){page.setText(p);return;}}if(t.isEmpty()||t.equals("yakut"))return;
+ playback.cancel();
  final int ticket=turn.incrementAndGet();final String question=text;final String context="Kumtaş İnşaat Android uygulaması. Sayfa: "+page.getText();
  status.setText("Yanıt hazırlanıyor");
  answers.execute(()->{try{
@@ -102,5 +105,5 @@ public class MainActivity extends Activity {
  final String result=answer;runOnUiThread(()->{if(!destroyed&&ticket==turn.get())status.setText(result);});
  }catch(Exception e){runOnUiThread(()->{if(!destroyed&&ticket==turn.get())status.setText("Bağlantı hatası: "+e.getMessage());});}});
  }
- @Override protected void onDestroy(){destroyed=true;turn.incrementAndGet();answers.shutdownNow();running=false;worker.execute(()->{if(whisper!=null)whisper.release();});worker.shutdown();super.onDestroy();}
+ @Override protected void onDestroy(){destroyed=true;if(playback!=null)playback.cancel();turn.incrementAndGet();answers.shutdownNow();running=false;worker.execute(()->{if(whisper!=null)whisper.release();});worker.shutdown();super.onDestroy();}
 }
