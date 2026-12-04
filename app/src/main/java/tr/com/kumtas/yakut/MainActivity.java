@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
  nextKws=tick+160;
  float[] scores=engine.predict(ring.readLatest(16000));
  int best=0;for(int i=1;i<scores.length;i++)if(scores[i]>scores[best])best=i;
- if(best>0&&scores[best]>=0.85f&&tick-lastKws>=900){
+ if(best>0&&scores[best]>=(best==2?0.65f:0.85f)&&tick-lastKws>=900){
  lastKws=tick;commandFired=true;String cmd=new String[]{"","dur","sus","devam et","yakut"}[best];
  runOnUiThread(()->command(cmd));
  }
