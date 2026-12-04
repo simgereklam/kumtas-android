@@ -60,7 +60,6 @@ public final class VoicePlayer {
     private boolean paused = false;
     private boolean hasActiveJob = false;
     private volatile String currentSpokenText = "";
-    private volatile long duckUntilMs = 0;
     private volatile float currentPlaybackRms = 0f;
 
     // Small LRU cache for quick phrases like greetings & "Dinliyorum, buyurun."
@@ -146,22 +145,6 @@ public final class VoicePlayer {
 
     public float getPlaybackRms() {
         return currentPlaybackRms;
-    }
-
-    /**
-     * Briefly ducks assistant speech volume when near-field user speech is detected,
-     * making barge-in commands ("sus", "dur") dramatically cleaner for STT.
-     */
-    public void duckTemporarily(long durationMs) {
-        long until = SystemClock.elapsedRealtime() + durationMs;
-        if (until > duckUntilMs) {
-            duckUntilMs = until;
-        }
-        synchronized (stateLock) {
-            if (activeTrack != null && playing && !paused) {
-                try { activeTrack.setVolume(0.22f); } catch (Exception ignored) {}
-            }
-        }
     }
 
     /**
@@ -273,7 +256,6 @@ public final class VoicePlayer {
             if (!hasActiveJob || !paused) return false;
             paused = false;
             resumed = true;
-            duckUntilMs = 0;
             if (activeTrack != null) {
                 try {
                     activeTrack.setVolume(1.0f);
@@ -299,7 +281,6 @@ public final class VoicePlayer {
             hasActiveJob = false;
             currentSpokenText = "";
             currentPlaybackRms = 0f;
-            duckUntilMs = 0;
             stopTrackLocked();
             stateLock.notifyAll();
         }
@@ -442,7 +423,6 @@ public final class VoicePlayer {
             int frameSize = Math.max(256, sampleRate / 50); // 20ms chunks
             int rewindSamples = (sampleRate * 9) / 100;     // 90ms word-start rewind after pause
             int pos = 0;
-            boolean wasDucked = false;
 
             while (pos < pcm.length) {
                 boolean justResumed = false;
@@ -459,13 +439,6 @@ public final class VoicePlayer {
 
                 if (justResumed) {
                     pos = Math.max(0, pos - rewindSamples);
-                }
-
-                long now = SystemClock.elapsedRealtime();
-                boolean shouldDuck = now < duckUntilMs;
-                if (shouldDuck != wasDucked) {
-                    wasDucked = shouldDuck;
-                    try { track.setVolume(shouldDuck ? 0.22f : 1.0f); } catch (Exception ignored) {}
                 }
 
                 int count = Math.min(frameSize, pcm.length - pos);

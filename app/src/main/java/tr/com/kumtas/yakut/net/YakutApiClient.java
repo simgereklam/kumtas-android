@@ -19,12 +19,16 @@ import java.nio.charset.StandardCharsets;
  * HTTP client for the Kumtaş Yakut Cloudflare Worker endpoints:
  * - /chat     : Conversational Turkish LLM (+ optional web research)
  * - /live     : Emel Turkish TTS (audio/mpeg)
- * - /stop-stt : Whisper Turkish speech-to-text fallback for missed utterances
+ * - /stop-stt : OpenAI whisper-large-v3-turbo Turkish STT (Cloudflare AI + Groq)
  */
 public final class YakutApiClient {
     public static final String SITE_ORIGIN = "https://xn--kentseldnm-lcb7ea99k.com.tr";
     private static final String WORKER_BASE = "https://kumtas-yakut-chat.simgereklam.workers.dev";
-    private static final String USER_AGENT = "KumtasYakutAndroid/2.0";
+    private static final String USER_AGENT = "KumtasYakutAndroid/2.1";
+
+    // Worker /stop-stt enforces wav.length <= 125000 bytes (base64 <= 170000 chars).
+    private static final int MAX_16K_SAMPLES = 58_000; // ~3.62s at 16kHz -> ~116KB WAV
+    private static final int MAX_8K_SAMPLES = 58_000;  // ~7.25s at 8kHz  -> ~116KB WAV
 
     private YakutApiClient() {}
 
@@ -63,14 +67,41 @@ public final class YakutApiClient {
         }
     }
 
-    public static String transcribeWhisper(short[] pcm16k) throws Exception {
-        if (pcm16k == null || pcm16k.length < 1600) return "";
-        byte[] wav = encodeWav16kMono(pcm16k);
+    /**
+     * Transcribes 16kHz mono float audio via /stop-stt (whisper-large-v3-turbo).
+     * Automatically downsamples utterances longer than 3.6s to 8kHz so up to 7.25s
+     * of speech always stays safely under the Worker's 125KB WAV payload limit.
+     */
+    public static String transcribeWhisper(float[] samples16k) throws Exception {
+        if (samples16k == null || samples16k.length < 2400) return "";
+        final short[] pcm;
+        final int sampleRate;
+        if (samples16k.length <= MAX_16K_SAMPLES) {
+            sampleRate = 16000;
+            pcm = new short[samples16k.length];
+            for (int i = 0; i < samples16k.length; i++) {
+                pcm[i] = floatToPcm16(samples16k[i]);
+            }
+        } else {
+            sampleRate = 8000;
+            int outLen = Math.min(MAX_8K_SAMPLES, samples16k.length / 2);
+            pcm = new short[outLen];
+            for (int i = 0; i < outLen; i++) {
+                float avg = 0.5f * (samples16k[i * 2] + samples16k[i * 2 + 1]);
+                pcm[i] = floatToPcm16(avg);
+            }
+        }
+        byte[] wav = encodeWavMono(pcm, sampleRate);
         String b64 = Base64.encodeToString(wav, Base64.NO_WRAP);
         JSONObject body = new JSONObject().put("audio", b64);
         byte[] response = postJson(WORKER_BASE + "/stop-stt", body.toString(), 4000, 9000);
         JSONObject json = new JSONObject(new String(response, StandardCharsets.UTF_8));
         return json.optString("text", "").trim();
+    }
+
+    private static short floatToPcm16(float sample) {
+        float clamped = Math.max(-1.0f, Math.min(1.0f, sample));
+        return (short) Math.round(clamped * 32767f);
     }
 
     private static byte[] postJson(String urlStr, String jsonBody, int connectMs, int readMs) throws IOException {
@@ -121,8 +152,9 @@ public final class YakutApiClient {
         return out.toByteArray();
     }
 
-    private static byte[] encodeWav16kMono(short[] pcm) {
+    private static byte[] encodeWavMono(short[] pcm, int sampleRate) {
         int dataBytes = pcm.length * 2;
+        int byteRate = sampleRate * 2;
         ByteBuffer wav = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN);
         wav.put("RIFF".getBytes(StandardCharsets.US_ASCII));
         wav.putInt(36 + dataBytes);
@@ -130,8 +162,8 @@ public final class YakutApiClient {
         wav.putInt(16);
         wav.putShort((short) 1);
         wav.putShort((short) 1);
-        wav.putInt(16000);
-        wav.putInt(32000);
+        wav.putInt(sampleRate);
+        wav.putInt(byteRate);
         wav.putShort((short) 2);
         wav.putShort((short) 16);
         wav.put("data".getBytes(StandardCharsets.US_ASCII));

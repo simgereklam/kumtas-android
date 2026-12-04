@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
@@ -25,9 +24,12 @@ import tr.com.kumtas.yakut.voice.VoicePlayer;
 /**
  * Full-duplex conversational voice controller for Yakut.
  *
- * Manages state transitions (IDLE_LISTENING, THINKING, SPEAKING, PAUSED_MUTED),
- * instant voice commands (sus, dur, devam et, konuş), mid-sentence barge-in,
- * self-echo suppression, multi-turn chat history, and sentence-pipelined Emel speech.
+ * Uses:
+ * - Instant local Sherpa KeywordSpotter (~120ms) for sus / dur / devam et / konuş.
+ * - Silero VAD v5 + OpenAI whisper-large-v3-turbo (/stop-stt) for accurate Turkish speech & commands
+ *   (with automatic offline SEDA fallback if network or rate limit hits).
+ * - Pipelined Emel TTS playback over USAGE_VOICE_COMMUNICATION AudioTrack (steady 100% volume,
+ *   hardware AEC active, millisecond-accurate pause/resume).
  */
 public final class ConversationController {
     private static final String TAG = "YakutController";
@@ -67,11 +69,11 @@ public final class ConversationController {
     private final VoicePlayer voicePlayer;
     private final SpeechEngine speechEngine;
 
+    private final ExecutorService sttExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-WhisperSTT"));
     private final ExecutorService chatExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Chat"));
-    private final ExecutorService rescueExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-WhisperRescue"));
 
     private final AtomicInteger turnSeq = new AtomicInteger(0);
-    private final AtomicBoolean whisperRescueBusy = new AtomicBoolean(false);
+    private final AtomicInteger sttInFlight = new AtomicInteger(0);
     private final Object lock = new Object();
 
     private volatile State state = State.INITIALIZING;
@@ -81,10 +83,7 @@ public final class ConversationController {
     private volatile long lastCommandAtMs = 0;
     private volatile CommandParser.Action lastCommandAction = CommandParser.Action.NONE;
 
-    // If user says "sus" while THINKING, we hold the generated sentences here until "devam et" / "konuş".
     private List<String> heldPausedSentences = null;
-
-    // Rolling 10-turn conversation memory.
     private final List<JSONObject> chatHistory = new ArrayList<>();
 
     public ConversationController(Context context, UiCallbacks ui) {
@@ -145,27 +144,22 @@ public final class ConversationController {
             }
 
             @Override
-            public void onNearFieldSpeechBurst() {
-                if (voicePlayer.isPlaying()) {
-                    voicePlayer.duckTemporarily(650);
+            public void onSpeechActivity(boolean speakingNow) {
+                if (speakingNow) {
+                    ui.onPartialHeard("Sesiniz algılanıyor...");
+                } else if (sttInFlight.get() == 0) {
+                    ui.onPartialHeard("");
                 }
             }
 
             @Override
-            public boolean onPartial(String text) {
-                ui.onPartialHeard(text);
-                return handleTranscript(text, true, false);
+            public boolean onKeywordSpotted(String keyword) {
+                return handleInstantKeyword(keyword);
             }
 
             @Override
-            public void onFinal(String text) {
-                ui.onPartialHeard("");
-                handleTranscript(text, false, false);
-            }
-
-            @Override
-            public void onMissedSpeech(short[] utterancePcm16k) {
-                runWhisperRescue(utterancePcm16k);
+            public void onSpeechSegment(float[] samples16k, boolean duringPlayback) {
+                transcribeSegment(samples16k, duringPlayback);
             }
 
             @Override
@@ -205,8 +199,8 @@ public final class ConversationController {
 
     public void release() {
         stopSession();
+        sttExecutor.shutdownNow();
         chatExecutor.shutdownNow();
-        rescueExecutor.shutdownNow();
         voicePlayer.release();
         speechEngine.release();
     }
@@ -215,12 +209,8 @@ public final class ConversationController {
 
     public void triggerPauseStop() {
         synchronized (lock) {
-            boolean pausedExisting = voicePlayer.pause();
+            voicePlayer.pause();
             speechEngine.setPlaybackActive(false);
-            if (!pausedExisting && state == State.THINKING) {
-                // Keep thinking request running? Better: let it store result in heldPausedSentences
-                // when it finishes if state stays PAUSED_MUTED, without speaking!
-            }
             setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
         }
         ui.onCommandTriggered("Sus / Dur");
@@ -285,102 +275,146 @@ public final class ConversationController {
         }
     }
 
-    public void submitTextFromUi(String text) {
-        if (text == null || text.trim().isEmpty()) return;
-        handleTranscript(text.trim(), false, false);
+    // ---- Instant Local KeywordSpotter Handler (~120ms) ----
+
+    private boolean handleInstantKeyword(String rawKeyword) {
+        String kw = CommandParser.normalize(rawKeyword);
+        State cur = state;
+        long now = SystemClock.elapsedRealtime();
+
+        if (kw.equals("sus") || kw.equals("dur")) {
+            if (cur == State.PAUSED_MUTED) return true;
+            if (lastCommandAction == CommandParser.Action.PAUSE_STOP && now - lastCommandAtMs < 650) return true;
+            lastCommandAction = CommandParser.Action.PAUSE_STOP;
+            lastCommandAtMs = now;
+            Log.i(TAG, "Instant KWS stop: " + rawKeyword);
+            triggerPauseStop();
+            return true;
+        }
+        if (kw.equals("devam et") || kw.equals("devam")) {
+            if (cur != State.PAUSED_MUTED) return false;
+            if (lastCommandAction == CommandParser.Action.RESUME && now - lastCommandAtMs < 650) return true;
+            lastCommandAction = CommandParser.Action.RESUME;
+            lastCommandAtMs = now;
+            Log.i(TAG, "Instant KWS resume: " + rawKeyword);
+            triggerResume();
+            return true;
+        }
+        if (kw.equals("konus")) {
+            // Only instant-fire bare "konuş" when muted so "konuşma" while speaking is never hijacked.
+            if (cur != State.PAUSED_MUTED) return false;
+            if (lastCommandAction == CommandParser.Action.SPEAK && now - lastCommandAtMs < 650) return true;
+            lastCommandAction = CommandParser.Action.SPEAK;
+            lastCommandAtMs = now;
+            Log.i(TAG, "Instant KWS speak: " + rawKeyword);
+            triggerSpeak("");
+            return true;
+        }
+        return false;
     }
 
-    // ---- Core Transcript & State Machine Logic ----
+    // ---- Primary Silero VAD -> Whisper Large v3 Turbo (+ SEDA Offline Fallback) ----
 
-    private boolean handleTranscript(String rawText, boolean isPartial, boolean fromWhisper) {
-        if (rawText == null || rawText.trim().isEmpty()) return false;
-        if (fromWhisper && CommandParser.isWhisperHallucination(rawText)) return false;
+    private void transcribeSegment(float[] samples16k, boolean duringPlayback) {
+        if (state == State.STOPPED || state == State.INITIALIZING) return;
+        // Prevent pile-up if many ambient noises trigger back-to-back.
+        if (sttInFlight.get() >= 2) return;
 
-        State cur = state;
-        boolean speakingOrThinking = (cur == State.SPEAKING || cur == State.THINKING || voicePlayer.isPlaying());
-        boolean paused = (cur == State.PAUSED_MUTED);
-        String ownText = speakingOrThinking
+        sttInFlight.incrementAndGet();
+        ui.onPartialHeard("Anlaşılıyor...");
+        final String spokenAtCapture = duringPlayback
                 ? voicePlayer.getCurrentSpokenText()
                 : ((SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1400) ? lastSpokenSentence : "");
 
+        sttExecutor.execute(() -> {
+            try {
+                String text = "";
+                boolean fromWhisper = false;
+                try {
+                    text = YakutApiClient.transcribeWhisper(samples16k);
+                    fromWhisper = true;
+                } catch (Exception e) {
+                    Log.w(TAG, "Whisper /stop-stt unavailable (" + e.getMessage() + "), falling back to offline SEDA");
+                    text = speechEngine.decodeOffline(samples16k);
+                }
+
+                if (sttInFlight.decrementAndGet() == 0) {
+                    ui.onPartialHeard("");
+                }
+
+                if (text == null || text.trim().isEmpty()) return;
+                Log.i(TAG, (fromWhisper ? "Whisper" : "SEDA-fallback") + " heard: " + text);
+                handleRecognizedText(text.trim(), fromWhisper, duringPlayback, spokenAtCapture);
+            } catch (Throwable t) {
+                sttInFlight.decrementAndGet();
+                Log.w(TAG, "Transcribe segment failed", t);
+            }
+        });
+    }
+
+    private void handleRecognizedText(String rawText, boolean fromWhisper, boolean duringPlayback, String ownText) {
+        if (fromWhisper && CommandParser.isWhisperHallucination(rawText)) return;
+
+        State cur = state;
+        boolean speakingOrThinking = duringPlayback || cur == State.SPEAKING || cur == State.THINKING || voicePlayer.isPlaying();
+        boolean paused = (cur == State.PAUSED_MUTED);
+
         CommandParser.ParsedCommand cmd = CommandParser.parse(
-                rawText, isPartial, speakingOrThinking, paused, ownText
+                rawText, false, speakingOrThinking, paused, ownText
         );
 
         if (cmd.action != CommandParser.Action.NONE) {
             long now = SystemClock.elapsedRealtime();
             if (cmd.action == lastCommandAction && now - lastCommandAtMs < 650) {
-                return true;
+                return;
             }
             lastCommandAction = cmd.action;
             lastCommandAtMs = now;
-            Log.i(TAG, "Voice command [" + cmd.action + "] from: " + rawText + " (partial=" + isPartial + ")");
+            Log.i(TAG, "STT command [" + cmd.action + "] from: " + rawText);
 
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
                 triggerPauseStop();
-                return true;
+                return;
             }
             if (cmd.action == CommandParser.Action.RESUME) {
                 if (paused || !speakingOrThinking) {
                     triggerResume();
                 }
-                return true;
+                return;
             }
             if (cmd.action == CommandParser.Action.SPEAK) {
                 if (paused || !speakingOrThinking || !cmd.remainder.isEmpty()) {
                     triggerSpeak(cmd.remainder);
                 }
-                return true;
+                return;
             }
         }
 
-        // Only control commands execute on partial results; conversational turns wait for final endpoint.
-        if (isPartial) return false;
-
-        // While PAUSED_MUTED, stay quiet and ignore ambient conversation until "devam et" or "konuş".
+        // While PAUSED_MUTED, stay silent until "devam et" or "konuş".
         if (paused) {
             Log.i(TAG, "Muted/paused - ignoring non-command speech: " + rawText);
-            return false;
+            return;
         }
 
-        // Reject self-echo from speaker.
+        // Reject residual self-echo from loudspeaker.
         if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
             Log.i(TAG, "Ignored self-echo: " + rawText);
-            return false;
+            return;
         }
 
         String normalized = CommandParser.normalize(rawText);
-        if (normalized.length() < 2) return false;
+        if (normalized.length() < 2) return;
 
-        // During SPEAKING or THINKING, allow natural conversational barge-in for real utterances!
+        // During SPEAKING/THINKING, require a real conversational utterance (>=2 words or greeting) for barge-in.
         if (speakingOrThinking) {
             int wordCount = normalized.split(" ").length;
             if (wordCount < 2 && !isMeaningfulSingleWord(normalized)) {
-                return false;
+                return;
             }
             Log.i(TAG, "Conversational barge-in: " + rawText);
         }
 
-        submitUserQuestion(rawText.trim());
-        return true;
-    }
-
-    private void runWhisperRescue(short[] pcm16k) {
-        if (state == State.STOPPED || state == State.INITIALIZING) return;
-        if (!whisperRescueBusy.compareAndSet(false, true)) return;
-        rescueExecutor.execute(() -> {
-            try {
-                String text = YakutApiClient.transcribeWhisper(pcm16k);
-                if (!text.isEmpty() && !CommandParser.isWhisperHallucination(text)) {
-                    Log.i(TAG, "Whisper rescue heard: " + text);
-                    handleTranscript(text, false, true);
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "Whisper rescue failed: " + e.getMessage());
-            } finally {
-                whisperRescueBusy.set(false);
-            }
-        });
+        submitUserQuestion(rawText);
     }
 
     private void submitUserQuestion(String question) {
@@ -414,7 +448,6 @@ public final class ConversationController {
                 appendHistory(question, answer);
                 List<String> sentences = splitIntoNaturalSentences(answer);
 
-                // If user said "sus" / "dur" while we were thinking, hold the answer quietly until "devam et"!
                 if (state == State.PAUSED_MUTED) {
                     synchronized (lock) {
                         heldPausedSentences = sentences;
@@ -511,10 +544,6 @@ public final class ConversationController {
                 || n.contains("kira yardimi");
     }
 
-    /**
-     * Splits a reply into natural speakable chunks so sentence 1 plays quickly
-     * while subsequent sentences prefetch smoothly without choppy 2-word fragments.
-     */
     public static List<String> splitIntoNaturalSentences(String text) {
         List<String> out = new ArrayList<>();
         if (text == null) return out;

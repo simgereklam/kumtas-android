@@ -165,7 +165,7 @@ public final class Mp3Decoder {
 
         int outLen = end - start + 1;
         short[] trimmed = new short[outLen];
-        float gain = peak > 0 ? Math.min(2.0f, 27500f / peak) : 1.0f;
+        float gain = peak > 0 ? Math.min(2.2f, 29500f / peak) : 1.0f;
         for (int i = 0; i < outLen; i++) {
             float v = mono[start + i] * gain;
             if (v > 32767f) v = 32767f;
