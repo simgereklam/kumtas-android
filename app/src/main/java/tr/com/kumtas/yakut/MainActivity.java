@@ -1,155 +1,433 @@
 package tr.com.kumtas.yakut;
+
 import android.Manifest;
 import android.app.Activity;
-import android.os.Bundle;
-import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.net.Uri;
-import android.webkit.*;
-import android.speech.*;
-import android.widget.*;
-import android.view.*;
-import androidx.webkit.*;
-import org.json.*; import android.media.*; import android.media.audiofx.AcousticEchoCanceler; import com.k2fsa.sherpa.onnx.*;
-import java.util.Collections;
-import java.util.ArrayList;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
+import androidx.browser.customtabs.CustomTabsIntent;
+
+import tr.com.kumtas.yakut.net.YakutApiClient;
+
+/**
+ * Kumtaş İnşaat | Yakut — Full-Duplex Turkish Conversational Voice Assistant.
+ */
 public class MainActivity extends Activity {
- private static final String HOST="xn--kentseldnm-lcb7ea99k.com.tr", BASE="https://"+HOST;
- private WebView web; private SpeechRecognizer speech; private PermissionRequest pending;
- private JavaScriptReplyProxy reply; private volatile int active=-1; private int waiting=-1; private boolean permissionInFlight=false; private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper()); private int generation=0; private int requested=-1;
- private boolean trusted(Uri u){return "https".equals(u.getScheme())&&(HOST.equals(u.getHost())||("www."+HOST).equals(u.getHost()));}
- private void send(int id,String type,String value){try{if(reply!=null)reply.postMessage(new JSONObject().put("id",id).put("type",type).put("text",value).toString());}catch(Exception ignored){}}
- private volatile boolean foreground=true;
- private final java.util.concurrent.ExecutorService speechWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
- private com.k2fsa.sherpa.onnx.OnlineRecognizer engine;
- private void stop(){generation++;active=-1;}
- private void start(int id){startNative(id);}
- private void sendSpeech(int id,String type,String value,boolean fin){handler.post(()->{if(requested==id)send(id,type.equals("result")?(fin?"final":"partial"):type,value);});}
-    private String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(new java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace('ı','i').replaceAll("[^a-z0-9 ]"," ").trim();}
-    private void startNative(int id) {
-        if (!foreground) { sendSpeech(id,"end","",false); return; }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            waiting=id;
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);
-            return;
-        }
-        active=id;
-        speechWorker.execute(() -> {
-            AudioRecord mic=null;
-            AcousticEchoCanceler aec=null;
-            android.media.audiofx.NoiseSuppressor ns=null;
-            OnlineStream stream=null;
-            try {
-                if (active!=id || !foreground) return;
-                if (engine==null) {
-                    OnlineRecognizerConfig cfg=new OnlineRecognizerConfig();
-                    OnlineModelConfig model=cfg.getModelConfig();
-                    model.getTransducer().setEncoder("seda/encoder.int8.onnx");
-                    model.getTransducer().setDecoder("seda/decoder.onnx");
-                    model.getTransducer().setJoiner("seda/joiner.int8.onnx");
-                    model.setTokens("seda/tokens.txt");
-                    model.setNumThreads(4);
-                    cfg.getEndpointConfig().getRule2().setMinTrailingSilence(0.30f);
-                    cfg.setDecodingMethod("modified_beam_search");
-                    cfg.setMaxActivePaths(4);
-                    try(java.io.InputStream hot=getAssets().open("seda/hotwords.txt")){
-                        if(hot.read()!=-1){
-                            cfg.setHotwordsFile("seda/hotwords.txt");
-                            cfg.setHotwordsScore(1.5f);
-                        }
-                    }catch(java.io.IOException ignored){}
-                    engine=new OnlineRecognizer(getAssets(),cfg);
-                }
-                int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
-                if (AcousticEchoCanceler.isAvailable()) {
-                    aec=AcousticEchoCanceler.create(mic.getAudioSessionId());
-                    if(aec!=null) aec.setEnabled(true);
-                }
-                if(android.media.audiofx.NoiseSuppressor.isAvailable()) {
-                    ns=android.media.audiofx.NoiseSuppressor.create(mic.getAudioSessionId());
-                    if(ns!=null)ns.setEnabled(true);
-                }
-                stream=engine.createStream("");
-                if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("microphone init");
-                mic.startRecording();
-                if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("microphone start");
-                sendSpeech(id,"start","",false);
-                short[] pcm=new short[320];
-                String last="";
-                long lastChange=android.os.SystemClock.elapsedRealtime();
-                while(active==id && foreground) {
-                    int n=mic.read(pcm,0,pcm.length);
-                    if(n<=0) throw new IllegalStateException("microphone read");
-                    float[] samples=new float[n];
-                    for(int i=0;i<n;i++) samples[i]=pcm[i]/32768f;
-                    stream.acceptWaveform(samples,16000);
-                    while(engine.isReady(stream)) engine.decode(stream);
-                    String value=engine.getResult(stream).getText().trim();
-                    long now=android.os.SystemClock.elapsedRealtime();
-                    if(!value.equals(last))lastChange=now;
-                    boolean endpoint=engine.isEndpoint(stream)||(!value.isEmpty() && now-lastChange>750);
-                    if(!value.isEmpty() && (!value.equals(last)||endpoint)) {
-                        if(last.isEmpty()) sendSpeech(id,"speechstart","",false);
-                        if(endpoint) android.util.Log.i("YakutSpeech","Final: "+value);
-                        String normalized=norm(value).replaceAll(" +"," ");
-                        java.util.regex.Matcher control=java.util.regex.Pattern.compile("(?:^|\\s)(sus+|suz|dur+|devam ?et|devam edin|de vam et)(?:\\s+lutfen)?$").matcher(normalized);
-                        if(control.find()) {
-                            String command=control.group(1).startsWith("dur")?"dur":(control.group(1).startsWith("sus")||control.group(1).equals("suz"))?"sus":"devam et";
-                            sendSpeech(id,"result",command,true);
-                            sendSpeech(id,"speechend","",false);
-                            android.util.Log.i("YakutSpeech","Priority control: "+control.group(1));
-                            engine.reset(stream);
-                            last="";
-                            lastChange=now;
-                            continue;
-                        }
-                        sendSpeech(id,"result",value,endpoint);
-                        last=value;
+    private static final int REQ_RECORD_AUDIO = 101;
+
+    private static final int COLOR_BG = 0xFFF4F7FB;
+    private static final int COLOR_NAVY = 0xFF16477E;
+    private static final int COLOR_BLUE = 0xFF1E6BB8;
+    private static final int COLOR_GREEN = 0xFF15803D;
+    private static final int COLOR_AMBER = 0xFFB45309;
+    private static final int COLOR_RED = 0xFFB91C1C;
+    private static final int COLOR_MUTED = 0xFF5B6B7C;
+
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private ConversationController controller;
+
+    private TextView statusBadge;
+    private TextView statusSubtitle;
+    private ProgressBar micLevelBar;
+    private TextView liveHeardView;
+    private TextView commandBanner;
+    private ScrollView chatScroll;
+    private LinearLayout chatContainer;
+    private Button btnPause;
+    private Button btnResume;
+    private Button btnSpeak;
+    private Button btnMicToggle;
+
+    private boolean permissionInFlight = false;
+    private boolean userStoppedMic = false;
+    private Runnable clearBannerRunnable;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+
+        buildUi();
+
+        controller = new ConversationController(this, new ConversationController.UiCallbacks() {
+            @Override
+            public void onStateChanged(ConversationController.State state, String subtitle) {
+                uiHandler.post(() -> renderState(state, subtitle));
+            }
+
+            @Override
+            public void onMicLevel(float level01) {
+                int progress = Math.max(0, Math.min(100, Math.round(level01 * 100f)));
+                uiHandler.post(() -> micLevelBar.setProgress(progress));
+            }
+
+            @Override
+            public void onPartialHeard(String partialText) {
+                uiHandler.post(() -> {
+                    if (partialText == null || partialText.trim().isEmpty()) {
+                        liveHeardView.setText("Sesli komutlar: sus · dur · devam et · konuş");
+                        liveHeardView.setTextColor(COLOR_MUTED);
+                    } else {
+                        liveHeardView.setText("Duyulan: " + partialText);
+                        liveHeardView.setTextColor(COLOR_NAVY);
                     }
-                    if(endpoint) {
-                        if(!last.isEmpty()) sendSpeech(id,"speechend","",false);
-                        engine.reset(stream); last="";
-                    }
-                }
-            } catch(Throwable e) {
-                android.util.Log.e("YakutSpeech","Native recognition failed",e);
-                sendSpeech(id,"error","audio-capture",false);
-            } finally {
-                if(mic!=null){try{mic.stop();}catch(Exception ignored){} mic.release();}
-                if(aec!=null)aec.release();
-                if(ns!=null)ns.release();
-                if(stream!=null)stream.release();
-                sendSpeech(id,"end","",false);
+                });
+            }
+
+            @Override
+            public void onCommandTriggered(String commandLabel) {
+                uiHandler.post(() -> showCommandBanner("Komut algılandı: " + commandLabel));
+            }
+
+            @Override
+            public void onChatMessage(boolean fromUser, String text) {
+                uiHandler.post(() -> appendChatBubble(fromUser, text));
+            }
+
+            @Override
+            public void onError(String message) {
+                uiHandler.post(() -> statusSubtitle.setText(message));
             }
         });
+
+        ensureMicPermissionAndStart();
     }
 
- private void restart(int id,long delay){int ticket=generation;handler.postDelayed(()->{if(requested==id&&generation==ticket)start(id);},delay);}
- private static final String BRIDGE="(()=>{window.KumtasNativeBridge={};let seq=Math.floor(Math.random()*1000000000),current;class R{start(){this.id=++seq;this.results=[];current=this;NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'start'}))}abort(){NativeSpeech.postMessage(JSON.stringify({id:this.id,action:'stop'}));let r=this;setTimeout(()=>r.onend?.(),0)}stop(){this.abort()}}NativeSpeech.onmessage=e=>{let m=JSON.parse(e.data),r=current;if(!r||r.id!==m.id)return;if(m.type==='partial'||m.type==='final'){let a=[{transcript:m.text,confidence:0.9}];a.isFinal=m.type==='final';let i=r.results.length;if(i&&!r.results[i-1].isFinal)i--;r.results[i]=a;r.onresult?.({resultIndex:i,results:r.results.slice()})}else if(m.type==='error')r.onerror?.({error:m.text});else if(m.type==='start'){if(!r.started){r.started=true;r.onstart?.()}}else r['on'+m.type]?.()};window.SpeechRecognition=window.webkitSpeechRecognition=R;})();";
- private void style(){web.evaluateJavascript("(()=>{if(document.getElementById('apk-style'))return;let s=document.createElement('style');s.id='apk-style';s.textContent='.footer,.float-wa{display:none!important}.header .menu{position:relative!important;z-index:10000!important;pointer-events:auto!important}.header .menu a{pointer-events:auto!important}.header-preview-videos{pointer-events:none!important}';document.head.append(s);})()",null);}
- private void page(String p){requested=-1;stop();web.loadUrl(BASE+"/"+p+"?yakutapk=1");}
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
- LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff5f8fc);
- TextView title=new TextView(this);title.setText("KUMTAŞ İNŞAAT  |  YAKUT");title.setTextColor(0xff16477e);title.setTextSize(21);title.setGravity(Gravity.CENTER);title.setPadding(8,22,8,16);/* Original site header and typography are retained. */
- web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setMediaPlaybackRequiresUserGesture(false);
- if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
- WebViewCompat.addWebMessageListener(web,"NativeSpeech",new java.util.HashSet<>(java.util.Arrays.asList(BASE,"https://www."+HOST)),(v,m,o,main,r)->{if(!main||!trusted(o))return;try{JSONObject j=new JSONObject(m.getData());reply=r;int id=j.getInt("id");String action=j.getString("action");runOnUiThread(()->{if("start".equals(action)){requested=id;stop();restart(id,250);}else if(requested==id){requested=-1;stop();}});}catch(Exception ignored){}});
- WebViewCompat.addDocumentStartJavaScript(web,BRIDGE,new java.util.HashSet<>(java.util.Arrays.asList(BASE,"https://www."+HOST)));}
- web.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(trusted(r.getUrl())){if(r.isForMainFrame()){requested=-1;stop();}return false;}try{startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl()));}catch(Exception ignored){}return true;}public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
- Uri u=req.getUrl();if(!trusted(u)||!"/yakut-v9.js".equals(u.getPath()))return null;
- try{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(u.toString()).openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setUseCaches(true);
- String js;try(java.io.InputStream in=c.getInputStream()){java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);js=out.toString("UTF-8");}finally{c.disconnect();}
- js=js.replace("if(persistentMobileTest){if(ready&&listenEnabled&&!hidden&&!document.hidden)startPersistentMobile();return;}","").replace("if(persistentMobileTest){startPersistentMobile();return;}","return;").replace("if(Date.now()-lastRecognitionActivity<(/Android/i.test(navigator.userAgent)?30000:10000))return;","if(window.KumtasNativeBridge)return; if(Date.now()-lastRecognitionActivity<30000)return;");
- return new WebResourceResponse("application/javascript","UTF-8",new java.io.ByteArrayInputStream(js.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
- }catch(Exception e){android.util.Log.e("YakutMic","APK script adaptation",e);return null;}
- }public void onPageFinished(WebView v,String url){if(trusted(Uri.parse(url)))style();}});
- web.setWebChromeClient(new WebChromeClient(){public void onPermissionRequest(PermissionRequest r){runOnUiThread(()->{if(!trusted(r.getOrigin())){r.deny();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else{pending=r;permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},102);}});}});
- setContentView(root);if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){permissionInFlight=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},103);}else page("index.html");}
- @Override public void onRequestPermissionsResult(int c,String[] p,int[] g){super.onRequestPermissionsResult(c,p,g);boolean ok=g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED;if(c==103){permissionInFlight=false;page("index.html");return;}if(c==101&&waiting!=-1){permissionInFlight=false;int id=waiting;waiting=-1;if(ok){web.reload();}else{send(id,"error","not-allowed");send(id,"end","");}}if(c==102&&pending!=null){permissionInFlight=false;if(ok)pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else pending.deny();pending=null;}}
- @Override protected void onPause(){if(!permissionInFlight){foreground=false;requested=-1;stop();web.onPause();}super.onPause();}
- @Override protected void onResume(){super.onResume();foreground=true;if(web!=null)web.onResume();}
- @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
- @Override protected void onDestroy(){requested=-1;stop();speechWorker.execute(()->{if(engine!=null)engine.release();});speechWorker.shutdown();web.destroy();super.onDestroy();}
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(COLOR_BG);
+        root.setFitsSystemWindows(true);
+
+        // ---- Top Header ----
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(COLOR_NAVY);
+        header.setPadding(dp(16), dp(14), dp(14), dp(14));
+
+        LinearLayout titleWrap = new LinearLayout(this);
+        titleWrap.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("KUMTAŞ İNŞAAT");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView sub = new TextView(this);
+        sub.setText("YAKUT · Canlı Sesli Asistan");
+        sub.setTextColor(0xFFCFE4FA);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        titleWrap.addView(title);
+        titleWrap.addView(sub);
+        header.addView(titleWrap, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button webBtn = createPillButton("Web Sitesi", 0xFF235B99, Color.WHITE);
+        webBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        webBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        webBtn.setOnClickListener(v -> openWebsite());
+        header.addView(webBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // ---- Status & Live Mic Card ----
+        LinearLayout statusCard = new LinearLayout(this);
+        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setBackground(roundedRect(Color.WHITE, dp(14), dp(1), 0xFFDCE6F2));
+        statusCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardLp.setMargins(dp(12), dp(10), dp(12), dp(6));
+
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        statusBadge = new TextView(this);
+        statusBadge.setText("HAZIRLANIYOR");
+        statusBadge.setTextColor(Color.WHITE);
+        statusBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        statusBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        statusBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(12), 0, 0));
+
+        statusSubtitle = new TextView(this);
+        statusSubtitle.setText("Ses motoru başlatılıyor...");
+        statusSubtitle.setTextColor(0xFF1F2937);
+        statusSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        statusSubtitle.setPadding(dp(10), 0, 0, 0);
+
+        statusRow.addView(statusBadge);
+        statusRow.addView(statusSubtitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        statusCard.addView(statusRow);
+
+        micLevelBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        micLevelBar.setMax(100);
+        micLevelBar.setProgress(0);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8));
+        barLp.setMargins(0, dp(10), 0, dp(6));
+        statusCard.addView(micLevelBar, barLp);
+
+        liveHeardView = new TextView(this);
+        liveHeardView.setText("Sesli komutlar: sus · dur · devam et · konuş");
+        liveHeardView.setTextColor(COLOR_MUTED);
+        liveHeardView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        statusCard.addView(liveHeardView);
+
+        commandBanner = new TextView(this);
+        commandBanner.setVisibility(View.GONE);
+        commandBanner.setTextColor(Color.WHITE);
+        commandBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        commandBanner.setTypeface(Typeface.DEFAULT_BOLD);
+        commandBanner.setPadding(dp(10), dp(5), dp(10), dp(5));
+        commandBanner.setBackground(roundedRect(COLOR_GREEN, dp(8), 0, 0));
+        LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bannerLp.setMargins(0, dp(6), 0, 0);
+        statusCard.addView(commandBanner, bannerLp);
+
+        root.addView(statusCard, cardLp);
+
+        // ---- Chat History Area ----
+        chatScroll = new ScrollView(this);
+        chatScroll.setFillViewport(true);
+        chatContainer = new LinearLayout(this);
+        chatContainer.setOrientation(LinearLayout.VERTICAL);
+        chatContainer.setPadding(dp(12), dp(6), dp(12), dp(12));
+        chatScroll.addView(chatContainer, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        root.addView(chatScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // ---- Bottom Voice Control Bar ----
+        LinearLayout controlsCard = new LinearLayout(this);
+        controlsCard.setOrientation(LinearLayout.VERTICAL);
+        controlsCard.setBackgroundColor(Color.WHITE);
+        controlsCard.setPadding(dp(10), dp(10), dp(10), dp(12));
+        controlsCard.setElevation(dp(4));
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        btnPause = createPillButton("Sus / Dur", COLOR_AMBER, Color.WHITE);
+        btnResume = createPillButton("Devam Et", COLOR_GREEN, Color.WHITE);
+        btnSpeak = createPillButton("Konuş", COLOR_BLUE, Color.WHITE);
+
+        btnPause.setOnClickListener(v -> controller.triggerPauseStop());
+        btnResume.setOnClickListener(v -> controller.triggerResume());
+        btnSpeak.setOnClickListener(v -> controller.triggerSpeak(""));
+
+        row1.addView(btnPause, weightedBtnParams(0, dp(4)));
+        row1.addView(btnResume, weightedBtnParams(dp(4), dp(4)));
+        row1.addView(btnSpeak, weightedBtnParams(dp(4), 0));
+        controlsCard.addView(row1);
+
+        btnMicToggle = createPillButton("Dinlemeyi Durdur", COLOR_NAVY, Color.WHITE);
+        btnMicToggle.setOnClickListener(v -> {
+            if (controller.isListening()) {
+                userStoppedMic = true;
+                controller.stopSession();
+            } else {
+                userStoppedMic = false;
+                ensureMicPermissionAndStart();
+            }
+        });
+        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        micLp.setMargins(0, dp(8), 0, 0);
+        controlsCard.addView(btnMicToggle, micLp);
+
+        root.addView(controlsCard, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        setContentView(root);
+    }
+
+    private void renderState(ConversationController.State state, String subtitle) {
+        statusSubtitle.setText(subtitle);
+        switch (state) {
+            case IDLE_LISTENING:
+                statusBadge.setText("DİNLİYOR");
+                statusBadge.setBackground(roundedRect(COLOR_GREEN, dp(12), 0, 0));
+                btnMicToggle.setText("Dinlemeyi Durdur");
+                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(12), 0, 0));
+                break;
+            case SPEAKING:
+                statusBadge.setText("KONUŞUYOR");
+                statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(12), 0, 0));
+                btnMicToggle.setText("Dinlemeyi Durdur");
+                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(12), 0, 0));
+                break;
+            case PAUSED_MUTED:
+                statusBadge.setText("SESSİZ / DURDU");
+                statusBadge.setBackground(roundedRect(COLOR_AMBER, dp(12), 0, 0));
+                btnMicToggle.setText("Dinlemeyi Durdur");
+                btnMicToggle.setBackground(roundedRect(COLOR_NAVY, dp(12), 0, 0));
+                break;
+            case THINKING:
+                statusBadge.setText("DÜŞÜNÜYOR");
+                statusBadge.setBackground(roundedRect(0xFF475569, dp(12), 0, 0));
+                break;
+            case STOPPED:
+                statusBadge.setText("KAPALI");
+                statusBadge.setBackground(roundedRect(COLOR_RED, dp(12), 0, 0));
+                micLevelBar.setProgress(0);
+                btnMicToggle.setText("Dinlemeyi Başlat");
+                btnMicToggle.setBackground(roundedRect(COLOR_GREEN, dp(12), 0, 0));
+                break;
+            default:
+                statusBadge.setText("HAZIRLANIYOR");
+                statusBadge.setBackground(roundedRect(COLOR_BLUE, dp(12), 0, 0));
+                break;
+        }
+    }
+
+    private void showCommandBanner(String message) {
+        if (clearBannerRunnable != null) {
+            uiHandler.removeCallbacks(clearBannerRunnable);
+        }
+        commandBanner.setText(message);
+        commandBanner.setVisibility(View.VISIBLE);
+        clearBannerRunnable = () -> commandBanner.setVisibility(View.GONE);
+        uiHandler.postDelayed(clearBannerRunnable, 2200);
+    }
+
+    private void appendChatBubble(boolean fromUser, String text) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(fromUser ? Gravity.END : Gravity.START);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.setMargins(0, dp(4), 0, dp(4));
+
+        TextView bubble = new TextView(this);
+        bubble.setText((fromUser ? "Siz: " : "Yakut: ") + text);
+        bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        bubble.setPadding(dp(13), dp(9), dp(13), dp(9));
+        bubble.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f));
+        if (fromUser) {
+            bubble.setTextColor(Color.WHITE);
+            bubble.setBackground(roundedRect(COLOR_NAVY, dp(16), 0, 0));
+        } else {
+            bubble.setTextColor(0xFF102A43);
+            bubble.setBackground(roundedRect(Color.WHITE, dp(16), dp(1), 0xFFD4E1F0));
+        }
+
+        row.addView(bubble);
+        chatContainer.addView(row, rowLp);
+
+        // Keep UI lightweight on long conversations
+        while (chatContainer.getChildCount() > 60) {
+            chatContainer.removeViewAt(0);
+        }
+        chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void openWebsite() {
+        try {
+            new CustomTabsIntent.Builder().build().launchUrl(this, Uri.parse(YakutApiClient.SITE_ORIGIN));
+        } catch (Exception e) {
+            statusSubtitle.setText("Web sitesi açılamadı");
+        }
+    }
+
+    private void ensureMicPermissionAndStart() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            controller.startSession();
+        } else if (!permissionInFlight) {
+            permissionInFlight = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO) {
+            permissionInFlight = false;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                userStoppedMic = false;
+                controller.startSession();
+            } else {
+                renderState(ConversationController.State.STOPPED, "Sesli sohbet için mikrofon izni gerekli");
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!permissionInFlight && !userStoppedMic
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                && controller != null && !controller.isListening()) {
+            controller.startSession();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (!permissionInFlight && controller != null) {
+            controller.stopSession();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (controller != null) {
+            controller.release();
+        }
+        super.onDestroy();
+    }
+
+    private Button createPillButton(String text, int bgColor, int textColor) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(textColor);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
+        b.setMinHeight(0);
+        b.setMinimumHeight(dp(42));
+        b.setBackground(roundedRect(bgColor, dp(12), 0, 0));
+        return b;
+    }
+
+    private LinearLayout.LayoutParams weightedBtnParams(int leftMargin, int rightMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(leftMargin, 0, rightMargin, 0);
+        return lp;
+    }
+
+    private GradientDrawable roundedRect(int fillColor, int radiusPx, int strokeWidthPx, int strokeColor) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fillColor);
+        d.setCornerRadius(radiusPx);
+        if (strokeWidthPx > 0) {
+            d.setStroke(strokeWidthPx, strokeColor);
+        }
+        return d;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
 }

@@ -1,4 +1,3 @@
-
 name: Android APK
 
 on:
@@ -53,31 +52,57 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p=Path('app/src/main/assets/seda')
-          vocab={line.rsplit(maxsplit=1)[0] for line in (p/'tokens.txt').read_text().splitlines() if len(line.rsplit(maxsplit=1))==2}
-          words=['dur','sus','devam et','yakut','ana sayfa','kurumsal','projelerimiz','hizmetlerimiz','bölgelerimiz','iletişim','ücretsiz keşif','kentsel dönüşüm','sayfa hakkında bilgi ver','sayfayı anlat']
+          p = Path('app/src/main/assets/seda')
+          vocab = {line.rsplit(maxsplit=1)[0] for line in (p / 'tokens.txt').read_text().splitlines() if len(line.rsplit(maxsplit=1)) == 2}
+          words = [
+              'sus', 'susun', 'sussana',
+              'dur', 'durun', 'dursana',
+              'devam et', 'devam', 'devam edin',
+              'konuş', 'konuşabilirsin', 'konuşma',
+              'bekle', 'anlat', 'yakut', 'merhaba',
+              'kumtaş', 'kentsel dönüşüm', 'iletişim', 'adres', 'telefon'
+          ]
           def encode(s):
-              dp={0:[]}
+              dp = {0: []}
               for i in range(len(s)):
-                  if i not in dp: continue
-                  for j in range(i+1,len(s)+1):
-                      if s[i:j] in vocab and (j not in dp or len(dp[i])+1<len(dp[j])):
-                          dp[j]=dp[i]+[s[i:j]]
+                  if i not in dp:
+                      continue
+                  for j in range(i + 1, len(s) + 1):
+                      if s[i:j] in vocab and (j not in dp or len(dp[i]) + 1 < len(dp[j])):
+                          dp[j] = dp[i] + [s[i:j]]
               return dp.get(len(s))
-          lines=[]
+          lines = []
           for word in words:
-              # SentencePiece vocabulary: explicit word boundaries.
-              if not any(t.startswith('▁') for t in vocab): break
-              parts=encode('▁'+word.replace(' ','▁'))
+              if not any(t.startswith('▁') for t in vocab):
+                  break
+              parts = encode('▁' + word.replace(' ', '▁'))
               if parts:
                   lines.append(' '.join(parts))
-                  print(word,parts)
-          (p/'hotwords.txt').write_text(''.join(x+'\n' for x in lines))
-          print('Validated hotwords:',len(lines))
+                  print(word, parts)
+          (p / 'hotwords.txt').write_text(''.join(x + '\n' for x in lines))
+          print('Validated hotwords:', len(lines))
           PY
 
-      - name: Build APK
-        run: gradle assembleDebug
+      - name: Run Unit Tests & Build APK
+        run: gradle testDebugUnitTest assembleDebug
+
+      - name: Verify APK Contents
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as z:
+              names = z.namelist()
+              for required in [
+                  'assets/seda/encoder.int8.onnx',
+                  'assets/seda/decoder.onnx',
+                  'assets/seda/joiner.int8.onnx',
+                  'assets/seda/tokens.txt',
+                  'assets/seda/hotwords.txt',
+              ]:
+                  assert required in names, f'Missing asset: {required}'
+              assert any(n.endswith('/libsherpa-onnx-jni.so') for n in names), 'Missing sherpa-onnx native lib'
+          print('APK verification passed!')
+          PY
 
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk Kumtas.apk
