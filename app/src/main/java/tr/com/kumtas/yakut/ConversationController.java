@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
 import tr.com.kumtas.yakut.voice.CommandParser;
+import tr.com.kumtas.yakut.voice.KumtasKnowledgeBase;
 import tr.com.kumtas.yakut.voice.SpeechEngine;
 import tr.com.kumtas.yakut.voice.VoiceAudioSession;
 import tr.com.kumtas.yakut.voice.VoicePlayer;
@@ -25,11 +26,11 @@ import tr.com.kumtas.yakut.voice.VoicePlayer;
  * Full-duplex conversational voice controller for Yakut.
  *
  * Uses:
- * - Instant local Sherpa KeywordSpotter (~120ms) for sus / dur / devam et / konuş.
- * - Silero VAD v5 + OpenAI whisper-large-v3-turbo (/stop-stt) for accurate Turkish speech & commands
+ * - Instant local Sherpa KeywordSpotter (~100ms) for sus / dur / devam et / konuş.
+ * - Silero VAD + OpenAI whisper-large-v3-turbo (/stop-stt) for accurate Turkish speech & commands
  *   (with automatic offline SEDA fallback if network or rate limit hits).
- * - Pipelined Emel TTS playback over USAGE_VOICE_COMMUNICATION AudioTrack (steady 100% volume,
- *   hardware AEC active, millisecond-accurate pause/resume).
+ * - Bundled studio Emel MP3 recordings (198 official Kumtaş site clips) for 0ms local answers,
+ *   plus pipelined live Emel TTS (/live) for open-ended conversation over USAGE_VOICE_COMMUNICATION AudioTrack.
  */
 public final class ConversationController {
     private static final String TAG = "YakutController";
@@ -53,18 +54,19 @@ public final class ConversationController {
     }
 
     private static final String SYSTEM_REFERENCE =
-            "Sen Kumtaş İnşaat'ın sesli yapay zeka asistanı Yakut'sun. "
-                    + "Kullanıcı ile telefonda konuşur gibi sıcak, samimi, akıcı ve doğal Türkçe sohbet et. "
-                    + "Cevapların konuşma dilinde, net ve akıcı olsun; madde işareti veya yıldız kullanma. "
-                    + "Kentsel dönüşüm, inşaat, projeler veya genel sohbet konularında yardımcı ol.";
+            "Sen Kumtaş İnşaat'ın sesli asistanı Yakut'sun (2004 kuruluş, merkez Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A Bahçelievler İstanbul, tel 0212 955 55 99, WhatsApp 0543 181 34 85). "
+                    + "Telefonda konuşur gibi çok doğal, akıcı ve kısa yanıt ver (en fazla 1-2 kısa cümle). "
+                    + "Doğrudan kullanıcının en son sorusuna odaklan, önceki konuyu gereksiz tekrar etme. "
+                    + "Madde işareti veya yıldız kullanma; doğrudan konuşma dilinde cevap ver.";
 
-    private static final String GREETING_TEXT =
-            "Merhaba, ben Yakut. Telefonda gibi rahatça sohbet edebiliriz, sizi dinliyorum.";
+    private static final String DEFAULT_GREETING =
+            "Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?";
 
-    private static final String RESUME_WAKE_TEXT = "Dinliyorum, buyurun.";
+    private static final String DEFAULT_WAKE = "Efendim, dinliyorum.";
     private static final String SPEAK_PROMPT_TEXT = "Sizi dinliyorum, ne hakkında konuşalım?";
 
     private final UiCallbacks ui;
+    private final KumtasKnowledgeBase knowledgeBase;
     private final VoiceAudioSession audioSession;
     private final VoicePlayer voicePlayer;
     private final SpeechEngine speechEngine;
@@ -88,6 +90,7 @@ public final class ConversationController {
 
     public ConversationController(Context context, UiCallbacks ui) {
         this.ui = ui;
+        this.knowledgeBase = new KumtasKnowledgeBase(context);
         this.audioSession = new VoiceAudioSession(context);
         this.voicePlayer = new VoicePlayer(context, new VoicePlayer.PlaybackListener() {
             @Override
@@ -132,7 +135,8 @@ public final class ConversationController {
                 if (!greeted) {
                     greeted = true;
                     prefetchCommonClips();
-                    speakAssistantMessage(GREETING_TEXT, false);
+                    String welcome = knowledgeBase.getPhrase("welcome", DEFAULT_GREETING);
+                    speakPhrasesDirectly(Collections.singletonList(welcome), false);
                 } else if (state == State.INITIALIZING || state == State.STOPPED) {
                     setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
                 }
@@ -232,10 +236,10 @@ public final class ConversationController {
             setState(State.SPEAKING, "Devam ediyor — \"sus\" veya \"dur\" diyebilirsiniz");
         } else if (held != null) {
             setState(State.SPEAKING, "Devam ediyor — \"sus\" veya \"dur\" diyebilirsiniz");
-            voicePlayer.speakSentences(held, YakutApiClient::synthesizeEmel);
+            voicePlayer.speakSentences(held, this::fetchBundledOrLiveMp3);
         } else {
             setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
-            speakQuickClip(RESUME_WAKE_TEXT);
+            speakQuickClip(knowledgeBase.getPhrase("dinliyorum", DEFAULT_WAKE));
         }
     }
 
@@ -266,12 +270,12 @@ public final class ConversationController {
             setState(State.SPEAKING, "Konuşuyor — \"sus\" veya \"dur\" diyebilirsiniz");
         } else if (held != null) {
             setState(State.SPEAKING, "Konuşuyor — \"sus\" veya \"dur\" diyebilirsiniz");
-            voicePlayer.speakSentences(held, YakutApiClient::synthesizeEmel);
+            voicePlayer.speakSentences(held, this::fetchBundledOrLiveMp3);
         } else if (previous == State.PAUSED_MUTED) {
             setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
-            speakQuickClip(RESUME_WAKE_TEXT);
+            speakQuickClip(knowledgeBase.getPhrase("dinliyorum", DEFAULT_WAKE));
         } else if (previous == State.IDLE_LISTENING) {
-            speakQuickClip(SPEAK_PROMPT_TEXT);
+            speakQuickClip(knowledgeBase.getPhrase("dinliyorum", SPEAK_PROMPT_TEXT));
         }
     }
 
@@ -438,6 +442,22 @@ public final class ConversationController {
         speechEngine.setPlaybackActive(false);
 
         ui.onChatMessage(true, question);
+
+        // 1. Instant 0ms local match against bundled Emel studio MP3 recordings!
+        List<String> localPhrases = knowledgeBase.matchQuestion(question);
+        if (localPhrases != null && !localPhrases.isEmpty()) {
+            StringBuilder joined = new StringBuilder();
+            for (int i = 0; i < localPhrases.size(); i++) {
+                if (i > 0) joined.append(' ');
+                joined.append(localPhrases.get(i));
+            }
+            appendHistory(question, joined.toString());
+            Log.i(TAG, "Instant bundled Emel MP3 answer (" + localPhrases.size() + " clips)");
+            speakPhrasesDirectly(localPhrases, false);
+            return;
+        }
+
+        // 2. Dynamic conversational question -> Cloudflare Worker /chat + live Emel TTS
         setState(State.THINKING, "Yanıt hazırlanıyor...");
 
         final JSONArray historySnapshot = snapshotHistory();
@@ -471,12 +491,13 @@ public final class ConversationController {
                 if (ticket != turnSeq.get()) return;
                 ui.onChatMessage(false, answer);
                 setState(State.SPEAKING, "Konuşuyor — \"sus\" veya \"dur\" diyebilirsiniz");
-                voicePlayer.speakSentences(sentences, YakutApiClient::synthesizeEmel);
+                voicePlayer.speakSentences(sentences, this::fetchBundledOrLiveMp3);
             } catch (Exception e) {
                 Log.e(TAG, "Chat request failed", e);
                 if (ticket != turnSeq.get()) return;
                 if (state != State.PAUSED_MUTED) {
-                    String errMsg = "Bağlantıda kısa bir sorun oldu, tekrar söyleyebilir misiniz?";
+                    String errMsg = knowledgeBase.getPhrase("dis-yanit-hatasi",
+                            "Bağlantıda kısa bir sorun oldu, tekrar söyleyebilir misiniz?");
                     ui.onChatMessage(false, errMsg);
                     speakQuickClip(errMsg);
                 }
@@ -484,23 +505,35 @@ public final class ConversationController {
         });
     }
 
-    private void speakAssistantMessage(String text, boolean skipUi) {
-        if (!skipUi) {
-            ui.onChatMessage(false, text);
+    private byte[] fetchBundledOrLiveMp3(String phrase) throws Exception {
+        byte[] bundled = knowledgeBase.loadBundledMp3(phrase);
+        if (bundled != null && bundled.length > 0) {
+            return bundled;
         }
-        List<String> sentences = splitIntoNaturalSentences(text);
+        return YakutApiClient.synthesizeEmel(phrase);
+    }
+
+    private void speakPhrasesDirectly(List<String> phrases, boolean skipUi) {
+        if (!skipUi) {
+            StringBuilder joined = new StringBuilder();
+            for (int i = 0; i < phrases.size(); i++) {
+                if (i > 0) joined.append(' ');
+                joined.append(phrases.get(i));
+            }
+            ui.onChatMessage(false, joined.toString());
+        }
         setState(State.SPEAKING, "Konuşuyor — \"sus\" veya \"dur\" diyebilirsiniz");
-        voicePlayer.speakSentences(sentences, YakutApiClient::synthesizeEmel);
+        voicePlayer.speakSentences(phrases, this::fetchBundledOrLiveMp3);
     }
 
     private void speakQuickClip(String text) {
         setState(State.SPEAKING, "Konuşuyor — \"sus\" veya \"dur\" diyebilirsiniz");
-        voicePlayer.speakSentences(Collections.singletonList(text), YakutApiClient::synthesizeEmel);
+        voicePlayer.speakSentences(Collections.singletonList(text), this::fetchBundledOrLiveMp3);
     }
 
     private void prefetchCommonClips() {
-        voicePlayer.prefetchPhrase(RESUME_WAKE_TEXT, YakutApiClient::synthesizeEmel);
-        voicePlayer.prefetchPhrase(SPEAK_PROMPT_TEXT, YakutApiClient::synthesizeEmel);
+        voicePlayer.prefetchPhrase(knowledgeBase.getPhrase("dinliyorum", DEFAULT_WAKE), this::fetchBundledOrLiveMp3);
+        voicePlayer.prefetchPhrase(SPEAK_PROMPT_TEXT, this::fetchBundledOrLiveMp3);
     }
 
     private void setState(State next, String subtitle) {

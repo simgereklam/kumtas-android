@@ -5,3 +5,4 @@ local.properties
 *.apk
 app/libs/*.aar
 app/src/main/assets/seda/
+app/src/main/assets/yakut-sesler/

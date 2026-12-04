@@ -117,6 +117,42 @@ jobs:
           print('Validated keywords:', len(kw_lines), 'hotwords:', len(hw_lines))
           PY
 
+      - name: Bundle Official Emel MP3 Recordings & Site Knowledge
+        run: |
+          rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git /tmp/kentseldonusum-voice
+          git -C /tmp/kentseldonusum-voice sparse-checkout set yakut-sesler
+          python3 - <<'PY'
+          import json, re, shutil
+          from pathlib import Path
+
+          SRC = Path('/tmp/kentseldonusum-voice')
+          DEST = Path('app/src/main/assets/yakut-sesler')
+          DEST.mkdir(parents=True, exist_ok=True)
+
+          manifest_path = SRC / 'yakut-sesler' / 'manifest.json'
+          manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+          shutil.copy2(manifest_path, DEST / 'manifest.json')
+
+          js = (SRC / 'yakut-site-voice.js').read_text(encoding='utf-8')
+          m = re.search(r'Object\.freeze\((\{.*\})\)', js, re.S)
+          assert m, 'Could not parse yakut-site-voice.js'
+          site_voice = json.loads(m.group(1))
+          (DEST / 'site-voice.json').write_text(json.dumps(site_voice, ensure_ascii=False, indent=2), encoding='utf-8')
+
+          copied = 0
+          total = 0
+          for name in sorted(set(manifest.values())):
+              src_mp3 = SRC / 'yakut-sesler' / name
+              if src_mp3.is_file() and src_mp3.stat().st_size > 500:
+                  shutil.copy2(src_mp3, DEST / name)
+                  copied += 1
+                  total += src_mp3.stat().st_size
+          print(f'Bundled {copied} Emel MP3 recordings ({total/1048576:.2f} MB) + {len(site_voice)} site topics')
+          assert copied >= 150, f'Too few MP3s bundled: {copied}'
+          PY
+          rm -rf /tmp/kentseldonusum-voice
+
       - name: Run Unit Tests & Build APK
         run: gradle testDebugUnitTest assembleDebug
 
@@ -134,10 +170,14 @@ jobs:
                   'assets/seda/joiner.int8.onnx',
                   'assets/seda/tokens.txt',
                   'assets/seda/hotwords.txt',
+                  'assets/yakut-sesler/manifest.json',
+                  'assets/yakut-sesler/site-voice.json',
               ]:
                   assert required in names, f'Missing asset: {required}'
+              mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
+              assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
               assert any(n.endswith('/libsherpa-onnx-jni.so') for n in names), 'Missing sherpa-onnx native lib'
-          print('APK verification passed!')
+          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3 recordings.')
           PY
 
       - name: Rename APK
