@@ -18,7 +18,9 @@ import java.util.concurrent.ExecutorService;
 public class MainActivity extends Activity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private volatile boolean running=false, destroyed=false;
- private Model model;
+ private volatile Model model;
+ private volatile boolean micBusy=false;
+ private volatile boolean permissionPending=false;
  private TextView status, transcript, page;
  private Button toggle;
  private final String[] pages={"Ana Sayfa","Kurumsal","Kentsel Dönüşüm","Hizmetlerimiz","Bölgelerimiz","Projelerimiz","İmar Planı","Malzemeler","Sık Sorulan Sorular","İletişim","Ücretsiz Keşif"};
@@ -33,34 +35,48 @@ public class MainActivity extends Activity {
  transcript=new TextView(this); transcript.setTextSize(22); root.addView(transcript);
  toggle=new Button(this); toggle.setText("Dinlemeyi durdur"); toggle.setOnClickListener(v->{if(running){running=false;}else startMic();}); root.addView(toggle);
  setContentView(root);
- StorageService.unpack(this,"vosk-model-small-tr-0.3","yakut-tr-model",m->{if(destroyed){m.close();return;}model=m;startMic();},e->status.setText("Model hatası: "+e.getMessage()));
+ startMic();
+ StorageService.unpack(this,"vosk-model-small-tr-0.3","yakut-tr-model",m->{if(destroyed){m.close();return;}model=m;startMic();},e->{running=false;status.setText("Model hatası: "+e.getMessage());});
  }
  private void startMic(){
- if(destroyed||running||model==null)return;
- if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);return;}
- running=true;toggle.setText("Dinlemeyi durdur");worker.execute(this::listen);
+ if(destroyed||running||micBusy)return;
+ if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){if(!permissionPending){permissionPending=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);}return;}
+ running=true;micBusy=true;toggle.setText("Dinlemeyi durdur");worker.execute(this::listen);
  }
- @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==1&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startMic();}
+ @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);permissionPending=false;if(r==1&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startMic();}
  private void listen(){
  AudioRecord mic=null; AcousticEchoCanceler aec=null; NoiseSuppressor ns=null;
- try(Recognizer rec=new Recognizer(model,16000f)){
+ Recognizer rec=null;
+ try{
  int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
  mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,6400));
  if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException("Mikrofon açılamadı");
  if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(mic.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}
  if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(mic.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}
- mic.startRecording();runOnUiThread(()->status.setText("Dinliyorum — çevrimdışı Türkçe"));
- short[] pcm=new short[320];String last="";
+ mic.startRecording();
+ java.util.ArrayDeque<short[]> pre=new java.util.ArrayDeque<>();
+ short[] warm=new short[320];
+ while(model==null&&running&&!destroyed){int n=mic.read(warm,0,warm.length);if(n<0)throw new IllegalStateException("Mikrofon: "+n);if(n>0){pre.add(java.util.Arrays.copyOf(warm,n));if(pre.size()>50)pre.removeFirst();}}
+ if(!running||destroyed)return;
+ rec=new Recognizer(model,16000f);
+ for(short[] frame:pre)rec.acceptWaveForm(frame,frame.length);
+ runOnUiThread(()->status.setText("Dinliyorum — çevrimdışı Türkçe"));
+ short[] pcm=new short[320];String last="", candidate="", fired="";long since=0;
  while(running&&!destroyed){
  int n=mic.read(pcm,0,pcm.length);if(n<0)throw new IllegalStateException("Mikrofon: "+n);if(n==0)continue;
  boolean fin=rec.acceptWaveForm(pcm,n);
  String t=new JSONObject(fin?rec.getResult():rec.getPartialResult()).optString(fin?"text":"partial");
- if(!t.isEmpty()&&(fin||!t.equals(last))){last=t;runOnUiThread(()->{transcript.setText(t);if(fin)command(t);});}
- if(fin)last="";
+ String key=control(t);
+ long now=android.os.SystemClock.elapsedRealtime();
+ if(!key.equals(candidate)){candidate=key;since=now;}
+ if(!key.isEmpty()&&!key.equals(fired)&&(fin||now-since>=160)){fired=key;runOnUiThread(()->command(key));}
+ if(!t.isEmpty()&&(fin||!t.equals(last))){last=t;final boolean dispatch=fin&&key.isEmpty()&&fired.isEmpty();runOnUiThread(()->{transcript.setText(t);if(dispatch)command(t);});}
+ if(fin){last="";candidate="";fired="";since=0;}
  }
  }catch(Exception e){runOnUiThread(()->status.setText("Hata: "+e.getMessage()));}
- finally{if(mic!=null){try{mic.stop();}catch(Exception ignored){}if(aec!=null)aec.release();if(ns!=null)ns.release();mic.release();}running=false;runOnUiThread(()->toggle.setText("Dinlemeyi başlat"));}
+ finally{if(rec!=null)rec.close();if(mic!=null){try{mic.stop();}catch(Exception ignored){}if(aec!=null)aec.release();if(ns!=null)ns.release();mic.release();}running=false;micBusy=false;runOnUiThread(()->toggle.setText("Dinlemeyi başlat"));}
  }
+ private String control(String text){String t=text.toLowerCase(new Locale("tr","TR")).trim();if(t.startsWith("yakut "))t=t.substring(6).trim();return t.equals("dur")||t.equals("sus")||t.equals("devam et")?t:"";}
  private void command(String text){String t=text.toLowerCase(new Locale("tr","TR")).trim();if(t.startsWith("yakut "))t=t.substring(6).trim();if(t.equals("dur")||t.equals("sus")||t.equals("devam et")){status.setText("Komut algılandı: "+t);return;}for(String p:pages){if(t.equals(p.toLowerCase(new Locale("tr","TR")))){page.setText(p);return;}}}
  @Override protected void onDestroy(){destroyed=true;running=false;worker.execute(()->{if(model!=null)model.close();});worker.shutdown();super.onDestroy();}
 }
