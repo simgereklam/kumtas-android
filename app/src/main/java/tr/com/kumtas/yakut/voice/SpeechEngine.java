@@ -285,8 +285,8 @@ public final class SpeechEngine {
                     filled = 0;
 
                     boolean playingNow = playbackActive;
-                    // Clean, steady gain (no pumping!): gentle boost when quiet, conservative during playback.
-                    float gain = playingNow ? 1.35f : 2.10f;
+                    // Steady, responsive gain (zero volume ducking on AudioTrack; hardware AEC removes echo).
+                    float gain = playingNow ? 2.30f : 2.50f;
                     double sumSq = 0;
                     for (int i = 0; i < WINDOW_SAMPLES; i++) {
                         float v = (raw[i] / 32768f) * gain;
@@ -306,7 +306,7 @@ public final class SpeechEngine {
 
                     boolean pastGrace = !playingNow || (now - playbackStartedAtMs >= BARGE_IN_GRACE_MS);
 
-                    // 1. Instant local KeywordSpotter (~120ms for sus / dur / devam et / konuş)
+                    // 1. Instant local KeywordSpotter (~100ms for sus / dur / devam et / konuş)
                     if (kws != null && kwsStream != null) {
                         kwsStream.acceptWaveform(frame, SAMPLE_RATE);
                         while (kws.isReady(kwsStream)) {
@@ -320,7 +320,7 @@ public final class SpeechEngine {
                                 if (consumed) {
                                     vad.clear();
                                     vad.reset();
-                                    suppressVadUntilMs = now + 450L;
+                                    suppressVadUntilMs = now + 400L;
                                     if (prevSpeechActive) {
                                         prevSpeechActive = false;
                                         listener.onSpeechActivity(false);
@@ -348,9 +348,9 @@ public final class SpeechEngine {
                         float[] samples = seg.getSamples();
                         vad.pop();
 
-                        if (samples == null || samples.length < 2560) continue; // < 160ms
+                        if (samples == null || samples.length < 1280) continue; // < 80ms
                         float segRms = computeRms(samples);
-                        float minRms = playingNow ? 0.020f : 0.010f;
+                        float minRms = playingNow ? 0.012f : 0.008f;
                         if (segRms < minRms) continue;
                         if (playingNow && !pastGrace) continue;
 

@@ -282,6 +282,19 @@ public final class ConversationController {
         State cur = state;
         long now = SystemClock.elapsedRealtime();
 
+        if (kw.equals("sus playback")) {
+            // Triggered by "▁su" ONLY while assistant is actively speaking/thinking
+            // (because Xiaomi DSP / SEDA often trims the trailing /s/ of "sus").
+            if (cur != State.SPEAKING && cur != State.THINKING) return false;
+            String own = CommandParser.normalize(voicePlayer.getCurrentSpokenText());
+            if ((" " + own + " ").contains(" su ")) return false;
+            if (lastCommandAction == CommandParser.Action.PAUSE_STOP && now - lastCommandAtMs < 650) return true;
+            lastCommandAction = CommandParser.Action.PAUSE_STOP;
+            lastCommandAtMs = now;
+            Log.i(TAG, "Instant KWS playback sus-stem: " + rawKeyword);
+            triggerPauseStop();
+            return true;
+        }
         if (kw.equals("sus") || kw.equals("dur")) {
             if (cur == State.PAUSED_MUTED) return true;
             if (lastCommandAction == CommandParser.Action.PAUSE_STOP && now - lastCommandAtMs < 650) return true;
@@ -317,7 +330,6 @@ public final class ConversationController {
 
     private void transcribeSegment(float[] samples16k, boolean duringPlayback) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
-        // Prevent pile-up if many ambient noises trigger back-to-back.
         if (sttInFlight.get() >= 2) return;
 
         sttInFlight.incrementAndGet();
@@ -339,7 +351,7 @@ public final class ConversationController {
                 }
 
                 if (sttInFlight.decrementAndGet() == 0) {
-                    ui.onPartialHeard("");
+                    ui.onPartialHeard(text == null ? "" : text.trim());
                 }
 
                 if (text == null || text.trim().isEmpty()) return;
@@ -557,7 +569,8 @@ public final class ConversationController {
             if (p.isEmpty()) continue;
             if (buffer.length() > 0) buffer.append(' ');
             buffer.append(p);
-            if (buffer.length() >= 38) {
+            int minChunkLen = out.isEmpty() ? 18 : 38;
+            if (buffer.length() >= minChunkLen) {
                 out.add(buffer.toString());
                 buffer.setLength(0);
             }

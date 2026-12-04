@@ -27,8 +27,9 @@ public final class YakutApiClient {
     private static final String USER_AGENT = "KumtasYakutAndroid/2.1";
 
     // Worker /stop-stt enforces wav.length <= 125000 bytes (base64 <= 170000 chars).
-    private static final int MAX_16K_SAMPLES = 58_000; // ~3.62s at 16kHz -> ~116KB WAV
-    private static final int MAX_8K_SAMPLES = 58_000;  // ~7.25s at 8kHz  -> ~116KB WAV
+    // Clips <= 2.0s go at full 16kHz; longer clips downsample to 8kHz for 2x faster upload.
+    private static final int MAX_16K_SAMPLES = 32_000; // 2.0s at 16kHz -> ~64KB WAV
+    private static final int MAX_8K_SAMPLES = 58_000;  // 7.25s at 8kHz -> ~116KB WAV
 
     private YakutApiClient() {}
 
@@ -69,11 +70,10 @@ public final class YakutApiClient {
 
     /**
      * Transcribes 16kHz mono float audio via /stop-stt (whisper-large-v3-turbo).
-     * Automatically downsamples utterances longer than 3.6s to 8kHz so up to 7.25s
-     * of speech always stays safely under the Worker's 125KB WAV payload limit.
+     * Accepts short 80ms+ commands like "sus" and downsamples >2.0s clips to 8kHz for fast upload.
      */
     public static String transcribeWhisper(float[] samples16k) throws Exception {
-        if (samples16k == null || samples16k.length < 2400) return "";
+        if (samples16k == null || samples16k.length < 1280) return "";
         final short[] pcm;
         final int sampleRate;
         if (samples16k.length <= MAX_16K_SAMPLES) {

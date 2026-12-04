@@ -104,6 +104,9 @@ public class CommandParserTest {
         assertTrue(chunks.size() >= 2 && chunks.size() <= 4);
         assertTrue(chunks.get(0).startsWith("Merhaba."));
         assertEquals("devam et", CommandParser.normalize("devam_et"));
+        assertEquals("sus playback", CommandParser.normalize("sus_playback"));
         assertEquals("konus", CommandParser.normalize("konus"));
+        assertEquals(CommandParser.Action.PAUSE_STOP,
+                CommandParser.parse("şşş", false, true, false, "Merhaba size yardımcı olayım.").action);
     }
 }

@@ -53,9 +53,9 @@ public final class CommandParser {
             "(?:^|\\s)(sus+|susun|sussana|susar misin|susabilir misin|sessiz ol|konusma|konusmayi kes|konusmayi durdur|dur+|durun|dursana|durur musun|bekle|bi saniye|bir saniye|bi dakika|bir dakika)(?:\\s+(?:lutfen|yakut|artik|ya|bi))?$"
     );
 
-    // Acoustic twins produced by SEDA when user says short "sus" or "dur" over speakerphone.
+    // Acoustic twins produced by SEDA/Whisper when user says short "sus" or "dur" over speakerphone.
     private static final Set<String> PLAYBACK_STOP_TWINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "su", "suz", "susu", "sos", "suss", "duru", "durr", "tur", "nur"
+            "su", "suz", "susu", "sos", "suss", "ses", "ss", "sss", "duru", "durr", "tur", "nur"
     )));
 
     private static final Pattern EXPLICIT_RESUME_EXACT = Pattern.compile(
