@@ -19,15 +19,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Single-voice Emel speech player outputting exclusively on USAGE_VOICE_COMMUNICATION
- * AudioTrack so Android's hardware AcousticEchoCanceler cancels assistant speech.
- *
- * Designed for zero audio dropouts/stuttering:
- * - Plays on THREAD_PRIORITY_URGENT_AUDIO so ONNX/TFLite/WebView never starve audio writes.
- * - Uses a generous 600ms ring buffer at 48 kHz mono with pre-fill before play() and WRITE_BLOCKING.
- * - Reuses a single AudioTrack across consecutive sentences to avoid HAL teardown/reopen clicks.
- * - Tracks hardware playback head position so pause/resume is instant (<10ms) and resumes at the exact word,
- *   and end-of-clip draining never truncates sentence endings.
+ * Single-voice Emel speech player outputting on crystal-clear, full-volume USAGE_MEDIA
+ * 48 kHz AudioTrack with instant pause/resume (<10ms pause, exact word-start rewind on resume)
+ * and a hardware-head-synchronized speaker RMS probe for accurate playback barge-in detection.
  */
 public final class VoicePlayer {
     private static final String TAG = "YakutVoicePlayer";
@@ -61,9 +55,12 @@ public final class VoicePlayer {
     private long pausedHeadAtFlush = 0L;
     private boolean trackFlushedOnPause = false;
     private volatile String currentSpokenText = "";
-    private volatile float currentPlaybackRms = 0f;
 
-    // In-memory LRU cache for fast repeat playback of decoded Emel clips.
+    // Synchronized speaker-head tracking so barge-in knows the EXACT loudspeaker RMS right now.
+    private volatile short[] activePcmRef = null;
+    private volatile int activeSampleRateRef = 48000;
+    private volatile long activePcmHeadOrigin = 0L;
+
     private final Map<String, Mp3Decoder.DecodedAudio> audioCache =
             Collections.synchronizedMap(new LinkedHashMap<String, Mp3Decoder.DecodedAudio>(32, 0.75f, true) {
                 @Override
@@ -101,18 +98,39 @@ public final class VoicePlayer {
         }
     }
 
-    public boolean hasActiveJob() {
-        synchronized (stateLock) {
-            return hasActiveJob;
-        }
-    }
-
     public String getCurrentSpokenText() {
         return currentSpokenText;
     }
 
-    public float getPlaybackRms() {
-        return currentPlaybackRms;
+    /**
+     * Returns the normalized [0..1] RMS of the 40ms window currently exiting the loudspeaker,
+     * synchronized to {@link AudioTrack#getPlaybackHeadPosition()} (not the ahead-of-time write pointer).
+     */
+    public float getActiveSpeakerRms() {
+        AudioTrack track;
+        synchronized (stateLock) {
+            if (!playing || paused || activeTrack == null) return 0f;
+            track = activeTrack;
+        }
+        short[] pcm = activePcmRef;
+        if (pcm == null || pcm.length == 0) return 0f;
+        try {
+            long head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+            long idxLong = head - activePcmHeadOrigin;
+            if (idxLong < 0 || idxLong >= pcm.length) return 0f;
+            int win = Math.max(256, (activeSampleRateRef * 40) / 1000);
+            int start = (int) Math.max(0, idxLong - win / 2);
+            int end = Math.min(pcm.length, start + win);
+            if (end <= start) return 0f;
+            double sumSq = 0;
+            for (int i = start; i < end; i++) {
+                double n = pcm[i] / 32768.0;
+                sumSq += n * n;
+            }
+            return (float) Math.sqrt(sumSq / (end - start));
+        } catch (Throwable ignored) {
+            return 0f;
+        }
     }
 
     public void speakSentences(List<String> sentences, AudioFetcher fetcher) {
@@ -134,6 +152,7 @@ public final class VoicePlayer {
             pausedHeadAtFlush = 0L;
             trackFlushedOnPause = false;
             currentSpokenText = clean.get(0);
+            activePcmRef = null;
         }
 
         final List<Future<Mp3Decoder.DecodedAudio>> futures = new ArrayList<>(clean.size());
@@ -145,7 +164,6 @@ public final class VoicePlayer {
             boolean completedNaturally = false;
             AudioTrack track = null;
             int trackSampleRate = 0;
-            int trackBufBytes = 0;
             long streamFramesSinceFlush = 0L;
             boolean trackPlaying = false;
 
@@ -166,7 +184,6 @@ public final class VoicePlayer {
 
                     if (!waitWhilePaused(token)) return;
 
-                    // Create or reuse AudioTrack when sample rate matches (normally always 48 kHz).
                     if (track == null || trackSampleRate != audio.sampleRate) {
                         if (track != null) {
                             drainTrack(track, streamFramesSinceFlush, trackSampleRate, token);
@@ -178,8 +195,7 @@ public final class VoicePlayer {
                         int minBuf = AudioTrack.getMinBufferSize(
                                 audio.sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
                         if (minBuf <= 0) return;
-                        // Generous 600ms ring buffer eliminates underruns under CPU/UI load.
-                        trackBufBytes = Math.max(minBuf * 4, (audio.sampleRate * 6 / 10) * 2);
+                        int trackBufBytes = Math.max(minBuf * 4, (audio.sampleRate * 5 / 10) * 2); // 500ms smooth buffer
                         track = buildAudioTrack(audio.sampleRate, trackBufBytes);
                         trackSampleRate = audio.sampleRate;
                         streamFramesSinceFlush = 0L;
@@ -193,22 +209,23 @@ public final class VoicePlayer {
                             activeTrack = track;
                         }
                     } else if (i > 0 && trackPlaying) {
-                        // Insert a smooth 120ms silence gap between consecutive sentences on the same track.
-                        short[] gap = new short[(audio.sampleRate * 12) / 100];
+                        short[] gap = new short[(audio.sampleRate * 10) / 100]; // 100ms natural breath
                         int gapWritten = writeChunkBlocking(track, gap, 0, gap.length, token);
-                        if (gapWritten > 0) {
-                            streamFramesSinceFlush += gapWritten;
-                        }
+                        if (gapWritten > 0) streamFramesSinceFlush += gapWritten;
                         if (!isTokenCurrent(token)) return;
                     }
 
-                    if (listener != null) listener.onPlaybackStarted(sentence);
-
                     short[] pcm = audio.pcm;
                     int sampleRate = audio.sampleRate;
-                    int frameSize = Math.max(512, (sampleRate * 40) / 1000); // 40ms smooth writes
-                    int prefillFrames = Math.min(pcm.length, (sampleRate * 160) / 1000); // 160ms pre-fill before play()
-                    int rewindSamples = (sampleRate * 120) / 1000; // 120ms word-start rewind after pause
+                    activePcmRef = pcm;
+                    activeSampleRateRef = sampleRate;
+                    activePcmHeadOrigin = streamFramesSinceFlush;
+
+                    if (listener != null) listener.onPlaybackStarted(sentence);
+
+                    int frameSize = Math.max(512, (sampleRate * 40) / 1000);
+                    int prefillFrames = Math.min(pcm.length, (sampleRate * 140) / 1000);
+                    int rewindSamples = (sampleRate * 120) / 1000;
                     int pos = 0;
 
                     while (pos < pcm.length) {
@@ -218,7 +235,6 @@ public final class VoicePlayer {
                         synchronized (stateLock) {
                             while (paused && token == generation) {
                                 playing = false;
-                                currentPlaybackRms = 0f;
                                 justResumed = true;
                                 stateLock.wait();
                             }
@@ -237,10 +253,10 @@ public final class VoicePlayer {
                             int rewind = (int) Math.min(pos, unplayed + rewindSamples);
                             pos = Math.max(0, pos - rewind);
                             streamFramesSinceFlush = 0L;
+                            activePcmHeadOrigin = -pos;
                             trackPlaying = false;
                         }
 
-                        // Pre-fill buffer before starting AudioTrack so playback never starts in underrun.
                         if (!trackPlaying) {
                             int pre = Math.min(prefillFrames, pcm.length - pos);
                             if (pre > 0) {
@@ -263,19 +279,15 @@ public final class VoicePlayer {
                         }
 
                         int count = Math.min(frameSize, pcm.length - pos);
-                        currentPlaybackRms = computeRms(pcm, pos, count);
                         int written = writeChunkBlocking(track, pcm, pos, count, token);
                         if (written < 0) return;
-                        if (written == 0 && isPaused()) {
-                            continue;
-                        }
+                        if (written == 0 && isPaused()) continue;
                         pos += written;
                         streamFramesSinceFlush += written;
                     }
                 }
 
                 if (track != null && trackPlaying && isTokenCurrent(token)) {
-                    // Append 80ms of silence and wait for hardware playback head to finish cleanly.
                     short[] tail = new short[(trackSampleRate * 8) / 100];
                     int tailW = writeChunkBlocking(track, tail, 0, tail.length, token);
                     if (tailW > 0) streamFramesSinceFlush += tailW;
@@ -291,21 +303,18 @@ public final class VoicePlayer {
                 for (Future<Mp3Decoder.DecodedAudio> f : futures) {
                     if (!f.isDone()) f.cancel(true);
                 }
-                currentPlaybackRms = 0f;
+                activePcmRef = null;
                 if (track != null) {
                     releaseTrack(track);
                 }
                 boolean notifyEnd = false;
                 synchronized (stateLock) {
-                    if (activeTrack == track) {
-                        activeTrack = null;
-                    }
+                    if (activeTrack == track) activeTrack = null;
                     if (token == generation) {
                         stopTrackLocked();
                         playing = false;
                         paused = false;
                         hasActiveJob = false;
-                        currentPlaybackRms = 0f;
                         notifyEnd = true;
                     }
                 }
@@ -323,7 +332,6 @@ public final class VoicePlayer {
             changed = !paused;
             paused = true;
             playing = false;
-            currentPlaybackRms = 0f;
             if (activeTrack != null) {
                 try {
                     pausedHeadAtFlush = activeTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL;
@@ -360,7 +368,7 @@ public final class VoicePlayer {
             playing = false;
             hasActiveJob = false;
             currentSpokenText = "";
-            currentPlaybackRms = 0f;
+            activePcmRef = null;
             stopTrackLocked();
             stateLock.notifyAll();
         }
@@ -375,7 +383,7 @@ public final class VoicePlayer {
     private AudioTrack buildAudioTrack(int sampleRate, int bufBytes) {
         return new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build())
                 .setAudioFormat(new AudioFormat.Builder()
@@ -388,9 +396,6 @@ public final class VoicePlayer {
                 .build();
     }
 
-    /**
-     * Writes samples using WRITE_BLOCKING. Returns frames written (>= 0), or -1 if token was cancelled/errored.
-     */
     private int writeChunkBlocking(AudioTrack track, short[] pcm, int offset, int count, long token) {
         int writtenTotal = 0;
         while (writtenTotal < count) {
@@ -422,7 +427,7 @@ public final class VoicePlayer {
         if (sampleRate <= 0 || targetFrames <= 0) return;
         long head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
         long remainingFrames = Math.max(0L, targetFrames - head);
-        long maxWaitMs = Math.min(1200L, (remainingFrames * 1000L) / sampleRate + 260L);
+        long maxWaitMs = Math.min(1200L, (remainingFrames * 1000L) / sampleRate + 240L);
         long deadline = SystemClock.elapsedRealtime() + maxWaitMs;
         while (SystemClock.elapsedRealtime() < deadline) {
             if (!isTokenCurrent(token)) return;
@@ -438,9 +443,7 @@ public final class VoicePlayer {
 
     private void releaseTrack(AudioTrack track) {
         synchronized (stateLock) {
-            if (activeTrack == track) {
-                activeTrack = null;
-            }
+            if (activeTrack == track) activeTrack = null;
         }
         try { track.pause(); } catch (Exception ignored) {}
         try { track.flush(); } catch (Exception ignored) {}
@@ -454,7 +457,6 @@ public final class VoicePlayer {
         if (cached != null) return cached;
 
         if (fetcher == null) return null;
-        // Single-voice Emel only: retry once cleanly on transient network hiccup; never mix system TTS.
         for (int attempt = 0; attempt < 2; attempt++) {
             if (!isTokenCurrent(token)) return null;
             try {
@@ -482,7 +484,6 @@ public final class VoicePlayer {
         synchronized (stateLock) {
             while (paused && token == generation) {
                 playing = false;
-                currentPlaybackRms = 0f;
                 try {
                     stateLock.wait();
                 } catch (InterruptedException e) {
@@ -501,21 +502,10 @@ public final class VoicePlayer {
     }
 
     private void stopTrackLocked() {
-        AudioTrack t = activeTrack;
-        activeTrack = null;
-        if (t != null) {
-            try { t.pause(); } catch (Exception ignored) {}
-            try { t.flush(); } catch (Exception ignored) {}
+        if (activeTrack != null) {
+            try { activeTrack.pause(); } catch (Exception ignored) {}
+            try { activeTrack.flush(); } catch (Exception ignored) {}
+            try { activeTrack.stop(); } catch (Exception ignored) {}
         }
-    }
-
-    private static float computeRms(short[] pcm, int offset, int count) {
-        if (count <= 0) return 0f;
-        double sum = 0;
-        for (int i = 0; i < count; i++) {
-            double v = pcm[offset + i] / 32768.0;
-            sum += v * v;
-        }
-        return (float) Math.sqrt(sum / count);
     }
 }

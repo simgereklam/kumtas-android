@@ -67,10 +67,11 @@ public class MainActivity extends Activity {
     private TextView statusSubtitle;
     private ProgressBar micLevelBar;
     private TextView liveHeardView;
+    private TextView diagView;
     private TextView commandBanner;
     private Button btnMicToggle;
 
-    private String activeTab = KumtasPagesView.TAB_HOME;
+    private String activeTab = KumtasPagesView.TAB_CHAT;
     private boolean permissionInFlight = false;
     private boolean userStoppedMic = false;
     private Runnable clearBannerRunnable;
@@ -82,7 +83,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         styleSystemBars();
 
         pagesView = new KumtasPagesView(this, new KumtasPagesView.PageActionListener() {
@@ -109,7 +110,7 @@ public class MainActivity extends Activity {
             public void onMicLevel(float level01) {
                 int progress = Math.max(0, Math.min(100, Math.round(level01 * 100f)));
                 long now = SystemClock.elapsedRealtime();
-                if (Math.abs(progress - lastMeterProgress) < 3 && (now - lastMeterUiMs) < 160L) {
+                if (Math.abs(progress - lastMeterProgress) < 3 && (now - lastMeterUiMs) < 120L) {
                     return;
                 }
                 lastMeterProgress = progress;
@@ -121,13 +122,19 @@ public class MainActivity extends Activity {
             public void onPartialHeard(String partialText) {
                 uiHandler.post(() -> {
                     if (partialText == null || partialText.trim().isEmpty()) {
-                        liveHeardView.setText("Komutlar: sus · dur · devam et · konuş");
+                        liveHeardView.setText("Komutlar: dur · sus · devam et · konuş");
                         liveHeardView.setTextColor(COLOR_MUTED_LIGHT);
                     } else {
                         liveHeardView.setText("Duyulan: " + partialText);
                         liveHeardView.setTextColor(Color.WHITE);
                     }
                 });
+            }
+
+            @Override
+            public void onDiagnostics(String diagLine) {
+                if (diagLine == null) return;
+                uiHandler.post(() -> diagView.setText(diagLine));
             }
 
             @Override
@@ -151,7 +158,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        selectTab(KumtasPagesView.TAB_HOME);
+        selectTab(KumtasPagesView.TAB_CHAT);
         ensureMicPermissionAndStart();
     }
 
@@ -321,8 +328,20 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams heardLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        heardLp.setMargins(0, 0, 0, dp(6));
+        heardLp.setMargins(0, 0, 0, dp(3));
         dock.addView(heardRow, heardLp);
+
+        diagView = new TextView(this);
+        diagView.setText("Tanı: Ses motoru başlatılıyor...");
+        diagView.setTextColor(0xFF7DD3FC);
+        diagView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+        diagView.setTypeface(Typeface.MONOSPACE);
+        diagView.setSingleLine(true);
+        diagView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams diagLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        diagLp.setMargins(0, 0, 0, dp(6));
+        dock.addView(diagView, diagLp);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);

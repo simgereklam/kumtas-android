@@ -1,124 +1,26 @@
 name: Android APK
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: 8.9
 
       - name: Install Android SDK
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Download Sherpa ONNX
-        run: |
-          mkdir -p app/libs
-          curl --fail --location --retry 3 \
-            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar \
-            -o app/libs/sherpa-onnx-2.0.3.aar
-          echo "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50  app/libs/sherpa-onnx-2.0.3.aar" | sha256sum -c -
-
-      - name: Download Silero VAD & Turkish SEDA Model
-        run: |
-          mkdir -p app/src/main/assets/seda
-          curl --fail --location --retry 3 \
-            https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx \
-            -o app/src/main/assets/seda/silero_vad.onnx
-          BASE="https://huggingface.co/atasoglu/seda-v0.1/resolve/b5cf32ae4936968b284df3f1c4c79714af71e1fe"
-          for FILE in encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt; do
-            curl --fail --location --retry 3 \
-              "$BASE/$FILE" \
-              -o "app/src/main/assets/seda/$FILE"
-          done
-
-      - name: Include SEDA model attribution
-        run: |
-          curl --fail --location --retry 3 https://huggingface.co/atasoglu/seda-v0.1/resolve/b5cf32ae4936968b284df3f1c4c79714af71e1fe/README.md -o app/src/main/assets/seda/README.md
-
-      - name: Prepare validated Turkish keywords and hotwords
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('app/src/main/assets/seda')
-          vocab = {line.rsplit(maxsplit=1)[0] for line in (p / 'tokens.txt').read_text().splitlines() if len(line.rsplit(maxsplit=1)) == 2}
-          def encode(s):
-              dp = {0: []}
-              for i in range(len(s)):
-                  if i not in dp:
-                      continue
-                  for j in range(i + 1, len(s) + 1):
-                      if s[i:j] in vocab and (j not in dp or len(dp[i]) + 1 < len(dp[j])):
-                          dp[j] = dp[i] + [s[i:j]]
-              return dp.get(len(s))
-
-          # Dedicated KeywordSpotter file with echo-safe per-keyword boost & threshold.
-          # IMPORTANT: @label MUST NOT contain spaces (Sherpa-ONNX splits lines on whitespace!).
-          kw_specs = [
-              ('sus', 2.8, 0.22, 'sus'),
-              ('susun', 2.5, 0.24, 'sus'),
-              ('sussana', 2.5, 0.24, 'sus'),
-              ('konuşma', 2.7, 0.22, 'sus'),
-              ('dur', 2.8, 0.23, 'dur'),
-              ('durun', 2.5, 0.24, 'dur'),
-              ('dursana', 2.5, 0.24, 'dur'),
-              ('bekle', 2.4, 0.25, 'dur'),
-              ('devam et', 2.8, 0.18, 'devam_et'),
-              ('devam', 2.4, 0.24, 'devam_et'),
-              ('devam edin', 2.6, 0.20, 'devam_et'),
-              ('devam edelim', 2.6, 0.20, 'devam_et'),
-              ('konuş', 2.6, 0.20, 'konus'),
-              ('konuşabilirsin', 2.5, 0.20, 'konus'),
-          ]
-          kw_lines = []
-          for word, score, thresh, label in kw_specs:
-              assert ' ' not in label, f'KWS label must not contain spaces: {label!r}'
-              parts = encode('▁' + word.replace(' ', '▁'))
-              if parts:
-                  line = f"{' '.join(parts)} :{score:.1f} #{thresh:.2f} @{label}"
-                  kw_lines.append(line)
-                  print('KWS:', line)
-          (p / 'keywords.txt').write_text(''.join(x + '\n' for x in kw_lines))
-
-          # Strict check: every space-delimited item without :/#/@ prefix MUST exist in tokens.txt
-          for line in (p / 'keywords.txt').read_text().splitlines():
-              for tok in line.split():
-                  if tok[0] in (':', '#', '@'):
-                      continue
-                  assert tok in vocab, f'Invalid KWS token {tok!r} in line: {line!r}'
-
-          # Hotwords for offline SEDA fallback
-          words = [
-              'sus', 'susun', 'sussana',
-              'dur', 'durun', 'dursana',
-              'devam et', 'devam', 'devam edin',
-              'konuş', 'konuşabilirsin', 'konuşma',
-              'bekle', 'anlat', 'yakut', 'merhaba',
-              'kumtaş', 'kentsel dönüşüm', 'iletişim', 'adres', 'telefon'
-          ]
-          hw_lines = []
-          for word in words:
-              parts = encode('▁' + word.replace(' ', '▁'))
-              if parts:
-                  hw_lines.append(' '.join(parts))
-          (p / 'hotwords.txt').write_text(''.join(x + '\n' for x in hw_lines))
-          print('Validated keywords:', len(kw_lines), 'hotwords:', len(hw_lines))
-          PY
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
 
       - name: Bundle Official Emel MP3 Recordings, Site Knowledge & Kumtas WebP Photos
         run: |
@@ -213,13 +115,6 @@ jobs:
           with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as z:
               names = z.namelist()
               for required in [
-                  'assets/seda/silero_vad.onnx',
-                  'assets/seda/keywords.txt',
-                  'assets/seda/encoder.int8.onnx',
-                  'assets/seda/decoder.onnx',
-                  'assets/seda/joiner.int8.onnx',
-                  'assets/seda/tokens.txt',
-                  'assets/seda/hotwords.txt',
                   'assets/models/kws_tr_commands.tflite',
                   'assets/yakut-sesler/manifest.json',
                   'assets/yakut-sesler/site-voice.json',
@@ -229,7 +124,7 @@ jobs:
               assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
               imgs = [n for n in names if n.startswith('assets/kumtas-images/') and n.endswith('.webp')]
               assert len(imgs) >= 20, f'Expected >=20 bundled Kumtas WebP photos, found {len(imgs)}'
-              assert any(n.endswith('/libsherpa-onnx-jni.so') for n in names), 'Missing sherpa-onnx native lib'
+              assert any(n.endswith('/libLiteRt.so') or 'litert' in n.lower() for n in names), 'Missing LiteRT native lib'
           print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} Kumtas WebP photos.')
           PY
 

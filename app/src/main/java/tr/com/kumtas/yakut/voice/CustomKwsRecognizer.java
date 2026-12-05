@@ -57,6 +57,11 @@ public final class CustomKwsRecognizer implements AutoCloseable {
 
     private int streakClass = 0;
     private int streakCount = 0;
+    private volatile String lastScoreSummary = "KWS: hazır";
+
+    public String getLastScoreSummary() {
+        return lastScoreSummary;
+    }
 
     private static double hz(double m) {
         return 700.0 * Math.expm1(m * Math.log(10.0) / 2595.0);
@@ -272,6 +277,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
     private String runAndDecide(boolean assistantSpeaking, boolean assistantPaused) {
         interpreter.run(input, output);
         float[] scores = output[0];
+        lastScoreSummary = String.format(java.util.Locale.US, "dur:%.2f sus:%.2f", scores[1], scores[2]);
 
         int best = 0;
         for (int i = 1; i < scores.length; i++) {
