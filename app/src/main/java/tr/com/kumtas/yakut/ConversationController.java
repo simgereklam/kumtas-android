@@ -59,10 +59,10 @@ public final class ConversationController {
     }
 
     private static final String SYSTEM_REFERENCE =
-            "Sen Kumtaş İnşaat'ın sesli asistanı Yakut'sun (2004 kuruluş, merkez Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A Bahçelievler İstanbul, tel 0212 955 55 99, WhatsApp 0543 181 34 85). "
-                    + "Telefonda konuşur gibi çok doğal, akıcı ve kısa yanıt ver (en fazla 1-2 kısa cümle). "
-                    + "Doğrudan kullanıcının en son sorusuna odaklan, önceki konuyu gereksiz tekrar etme. "
-                    + "Madde işareti veya yıldız kullanma; doğrudan konuşma dilinde cevap ver.";
+            "Sen yalnızca Kumtaş İnşaat'ın resmi sesli asistanı Yakut'sun (2004 kuruluş, merkez Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A Bahçelievler İstanbul, tel 0212 955 55 99, WhatsApp 0543 181 34 85). "
+                    + "SADECE Kumtaş İnşaat, kentsel dönüşüm, 6306 sayılı kanun, Yarısı Bizden, kira/taşınma yardımı, kat karşılığı inşaat, imar/TAKS/KAKS, malzeme listesi, projeler, hizmet bölgeleri, keşif/iletişim ve kısa selamlaşma konularında cevap ver. "
+                    + "Site ve Kumtaş İnşaat dışı (spor, hava durumu, borsa, siyaset, magazin, alakasız genel konular) sorulursa dışarıdan bilgi verme; tek kısa cümleyle sadece Kumtaş İnşaat ve kentsel dönüşüm konularında yardımcı olabildiğini söyle. "
+                    + "Çok doğal, akıcı ve kısa yanıt ver (en fazla 1-2 kısa cümle). Madde işareti veya yıldız kullanma.";
 
     private static final String DEFAULT_GREETING =
             "Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?";
@@ -427,17 +427,15 @@ public final class ConversationController {
                 ui.onDiagnostics("Konuşurken duyulan: \"" + clean + "\"");
 
                 if (state != State.SPEAKING) return;
-                CommandParser.ParsedCommand cmd = CommandParser.parse(clean, false, true, false, ownAtCapture);
-                if (cmd.action == CommandParser.Action.PAUSE_STOP) {
+                // During playback, ONLY accept explicit stop commands (never fire off-topic questions from room/echo audio).
+                String norm = CommandParser.normalize(clean);
+                boolean explicitStop = norm.equals("dur") || norm.equals("durun") || norm.equals("dursana")
+                        || norm.equals("sus") || norm.equals("susun") || norm.equals("sussana")
+                        || norm.equals("konusma") || norm.equals("bekle") || norm.equals("yeter")
+                        || norm.endsWith(" dur") || norm.endsWith(" sus") || norm.endsWith(" konusma");
+                if (explicitStop && !CommandParser.isLikelySelfEcho(clean, ownAtCapture)) {
                     if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
                         triggerPauseStop();
-                    }
-                    return;
-                }
-                if (!CommandParser.isLikelySelfEcho(clean, ownAtCapture)) {
-                    String norm = CommandParser.normalize(clean);
-                    if (norm.split(" ").length >= 3) {
-                        submitUserQuestion(clean);
                     }
                 }
             } catch (Exception e) {
@@ -499,23 +497,18 @@ public final class ConversationController {
             }
         }
 
-        // 2. Dynamic conversational question -> /chat + live Emel TTS
+        // 2. Site-scoped conversational answer -> /chat (no external web search) + live Emel TTS
         setState(State.THINKING, "Yanıt hazırlanıyor...");
         final JSONArray historySnapshot = snapshotHistory();
-        final boolean explicitResearch = needsWebResearch(question);
 
         chatExecutor.execute(() -> {
             try {
                 if (ticket != turnSeq.get()) return;
-                String answer = YakutApiClient.chat(question, SYSTEM_REFERENCE, explicitResearch, historySnapshot);
-                if (ticket != turnSeq.get()) return;
-                if (!explicitResearch && "WEB_ARAMASI_GEREKLI".equalsIgnoreCase(answer.trim())) {
-                    answer = YakutApiClient.chat(question, SYSTEM_REFERENCE, true, historySnapshot);
-                }
+                String answer = YakutApiClient.chat(question, SYSTEM_REFERENCE, false, historySnapshot);
                 if (ticket != turnSeq.get()) return;
 
                 if (answer.isEmpty() || "WEB_ARAMASI_GEREKLI".equalsIgnoreCase(answer.trim())) {
-                    answer = "Bu konuda şu an net bir yanıt alamadım, soruyu biraz daha açabilir misiniz?";
+                    answer = "Ben yalnızca Kumtaş İnşaat ve kentsel dönüşüm konularında yardımcı olabiliyorum. Binanız, projelerimiz veya destekler hakkında sorabilirsiniz.";
                 }
 
                 appendHistory(question, answer);

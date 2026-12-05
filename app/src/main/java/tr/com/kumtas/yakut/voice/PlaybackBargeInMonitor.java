@@ -32,7 +32,7 @@ public final class PlaybackBargeInMonitor {
     private static final int SAMPLE_RATE = 16000;
     private static final int WINDOW_SAMPLES = 512; // 32ms
     private static final long STARTUP_HANDOFF_MS = 140L;
-    private static final long CALIBRATION_GRACE_MS = 450L;
+    private static final long CALIBRATION_GRACE_MS = 600L;
 
     public interface SpeakerRmsProvider {
         float getActiveSpeakerRms();
@@ -154,15 +154,20 @@ public final class PlaybackBargeInMonitor {
             int clipLen = 0;
             boolean capturingClip = false;
 
+            // 8-frame (256ms) peak-hold history of speaker RMS to cover HAL + room acoustic reverb lag
+            // so Emel's word endings NEVER false-trigger as a quiet gap.
+            float[] spkHistory = new float[8];
+            int spkHistWrite = 0;
+
             long startedAt = SystemClock.elapsedRealtime();
             long nextKwsMs = startedAt + 120L;
             long lastClipSentMs = 0L;
             long lastDiagMs = 0L;
             long lastMeterMs = 0L;
 
-            // Echo coupling ratio: micRms / speakerRms learned live from the phone's loudspeaker.
-            float echoCoupling = 0.25f;
-            float ambientFloor = 0.008f;
+            // Peak echo coupling ratio (micRms / heldSpkRms) calibrated during the first 600ms of playback.
+            float echoCoupling = 0.45f;
+            float ambientFloor = 0.012f;
             float recentExcessPeak = 0f;
             int excessFrames = 0;
             int filled = 0;
@@ -187,6 +192,12 @@ public final class PlaybackBargeInMonitor {
                 }
                 float micRms = (float) Math.sqrt(sumSq / WINDOW_SAMPLES);
                 float spkRms = speakerRmsProvider.getActiveSpeakerRms();
+                spkHistory[spkHistWrite] = spkRms;
+                spkHistWrite = (spkHistWrite + 1) % spkHistory.length;
+                float heldSpkRms = 0f;
+                for (float h : spkHistory) {
+                    if (h > heldSpkRms) heldSpkRms = h;
+                }
                 long now = SystemClock.elapsedRealtime();
 
                 if (customKws != null && customKws.isReady()) {
@@ -200,55 +211,63 @@ public final class PlaybackBargeInMonitor {
 
                 boolean pastGrace = (now - startedAt) >= CALIBRATION_GRACE_MS;
 
-                // Expected speaker echo at the mic synchronized to the exact loudspeaker envelope.
-                float expectedEcho = Math.max(ambientFloor, spkRms * echoCoupling);
+                // Expected loudspeaker echo at the mic including 256ms room/HAL reverb tail.
+                float expectedEcho = Math.max(ambientFloor, heldSpkRms * echoCoupling);
 
                 if (!pastGrace) {
-                    // Calibrate echo coupling while Emel speaks her first 450ms.
-                    if (spkRms >= 0.04f) {
-                        float ratio = Math.min(1.2f, Math.max(0.05f, micRms / spkRms));
-                        echoCoupling = echoCoupling * 0.78f + ratio * 0.22f;
+                    // Learn true upper-envelope coupling ratio during first 600ms of Emel's voice.
+                    if (heldSpkRms >= 0.04f) {
+                        float ratio = Math.min(2.0f, Math.max(0.10f, micRms / heldSpkRms));
+                        if (ratio > echoCoupling) {
+                            echoCoupling = echoCoupling * 0.55f + ratio * 0.45f;
+                        } else {
+                            echoCoupling = echoCoupling * 0.94f + ratio * 0.06f;
+                        }
                     } else if (micRms < 0.04f) {
                         ambientFloor = ambientFloor * 0.85f + micRms * 0.15f;
                     }
                     continue;
                 }
 
-                // Determine if user is speaking clearly over speaker echo (or during an inter-word gap).
-                boolean quietSpeakerGap = spkRms < 0.025f;
-                float voiceThresh = quietSpeakerGap
-                        ? Math.max(0.020f, ambientFloor * 2.2f)
-                        : Math.max(0.032f, expectedEcho * 1.42f);
+                // True near-field human voice must clearly exceed loudspeaker + room reverb tail.
+                boolean trueSilentGap = heldSpkRms < 0.015f;
+                float voiceThresh = trueSilentGap
+                        ? Math.max(0.032f, ambientFloor * 2.5f)
+                        : Math.max(0.055f, expectedEcho * 1.85f);
                 boolean voiceExcess = micRms >= voiceThresh;
 
                 if (!voiceExcess && !capturingClip) {
                     excessFrames = 0;
-                    if (spkRms >= 0.05f) {
-                        float ratio = Math.min(1.2f, Math.max(0.05f, micRms / spkRms));
-                        echoCoupling = echoCoupling * 0.96f + ratio * 0.04f;
+                    if (heldSpkRms >= 0.05f) {
+                        float ratio = Math.min(2.0f, Math.max(0.10f, micRms / heldSpkRms));
+                        if (ratio > echoCoupling) {
+                            echoCoupling = echoCoupling * 0.80f + ratio * 0.20f;
+                        } else {
+                            echoCoupling = echoCoupling * 0.99f + ratio * 0.01f;
+                        }
                     } else if (micRms < 0.03f) {
                         ambientFloor = ambientFloor * 0.96f + micRms * 0.04f;
-                        if (ambientFloor < 0.005f) ambientFloor = 0.005f;
-                        if (ambientFloor > 0.025f) ambientFloor = 0.025f;
+                        if (ambientFloor < 0.008f) ambientFloor = 0.008f;
+                        if (ambientFloor > 0.030f) ambientFloor = 0.030f;
                     }
                 } else {
-                    recentExcessPeak = Math.max(micRms, recentExcessPeak * 0.88f);
+                    recentExcessPeak = Math.max(micRms, recentExcessPeak * 0.84f);
                 }
 
                 if (now - lastDiagMs >= 250L) {
                     lastDiagMs = now;
                     String kwsInfo = customKws != null ? customKws.getLastScoreSummary() : "off";
                     listener.onDiagnostics(String.format(Locale.US,
-                            "Konuşma İzleme | Mic:%.3f Echo:%.3f Spk:%.2f | %s",
-                            micRms, expectedEcho, spkRms, kwsInfo));
+                            "Konuşma | Mic:%.3f Echo:%.3f Spk:%.2f | %s",
+                            micRms, expectedEcho, heldSpkRms, kwsInfo));
                 }
 
-                // 1. Instant local LiteRT Turkish command CNN (dur / sus) when voice excess occurs
+                // 1. Instant local LiteRT Turkish command CNN (dur / sus) ONLY on clear voice excess
                 if (customKws != null && customKws.isReady() && customKws.hasFullWindow()
-                        && (voiceExcess || recentExcessPeak >= voiceThresh)
+                        && voiceExcess
                         && now >= nextKwsMs) {
                     nextKwsMs = now + 64L;
-                    String cmd = customKws.detectCurrentWindow(true, false, Math.max(micRms, recentExcessPeak), 0.014f);
+                    String cmd = customKws.detectCurrentWindow(true, false, micRms, voiceThresh);
                     if ("dur".equals(cmd) || "sus".equals(cmd)) {
                         if (listener.onInstantStopDetected(cmd)) {
                             active.set(false);
@@ -257,11 +276,11 @@ public final class PlaybackBargeInMonitor {
                     }
                 }
 
-                // 2. Fast 640ms Whisper barge-in verification clip for sustained voice excess (>= 96ms)
+                // 2. Fast 640ms Whisper stop-command verification clip for sustained near-field voice (>= 96ms)
                 if (!capturingClip) {
                     if (voiceExcess) {
                         excessFrames++;
-                        if (excessFrames >= 3 && (now - lastClipSentMs) >= 1600L) {
+                        if (excessFrames >= 3 && (now - lastClipSentMs) >= 1800L) {
                             excessFrames = 0;
                             capturingClip = true;
                             int first = preRoll.length - preWrite;
