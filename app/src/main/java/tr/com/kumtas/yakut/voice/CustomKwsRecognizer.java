@@ -201,7 +201,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 if (db > maxDb) maxDb = db;
             }
         }
-        if (maxDb < -52f) {
+        if (maxDb < -58f) {
             streakClass = 0;
             streakCount = 0;
             return "";
@@ -230,7 +230,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
         double sumSq = 0;
         for (float s : samples16k) sumSq += s * s;
         float rms = (float) Math.sqrt(sumSq / samples16k.length);
-        float minRms = assistantSpeaking ? 0.026f : 0.015f;
+        float minRms = assistantSpeaking ? 0.014f : 0.008f;
         if (rms < minRms) {
             streakClass = 0;
             streakCount = 0;
@@ -244,7 +244,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 if (melRing[t][m] > maxDb) maxDb = melRing[t][m];
             }
         }
-        if (maxDb < -52f) {
+        if (maxDb < -58f) {
             streakClass = 0;
             streakCount = 0;
             return "";
@@ -280,12 +280,12 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 streakCount = 0;
                 return "";
             }
-            if (scores[best] >= 0.80f) {
+            if (scores[best] >= 0.74f) {
                 resetState();
                 Log.i(TAG, "Detected strong [devam_et] score=" + String.format("%.2f", scores[best]));
                 return LABELS[best];
             }
-            if (scores[best] >= 0.68f) {
+            if (scores[best] >= 0.62f) {
                 if (streakClass == best) {
                     streakCount++;
                 } else {
@@ -311,8 +311,8 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        float strongThresh = (best == 2) ? 0.84f : 0.86f;
-        float streakThresh = (best == 2) ? 0.72f : 0.75f;
+        float strongThresh = (best == 2) ? 0.78f : 0.80f;
+        float streakThresh = (best == 2) ? 0.66f : 0.68f;
         if (scores[best] >= strongThresh) {
             resetState();
             Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));

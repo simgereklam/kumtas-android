@@ -79,7 +79,7 @@ public final class YakutApiClient {
             float a = Math.abs(s);
             if (a > peak) peak = a;
         }
-        float normGain = (peak > 0.01f && peak < 0.85f) ? Math.min(6.0f, 0.85f / peak) : 1.0f;
+        float normGain = (peak > 0.008f && peak < 0.85f) ? Math.min(8.0f, 0.85f / peak) : 1.0f;
 
         final short[] pcm;
         final int sampleRate;

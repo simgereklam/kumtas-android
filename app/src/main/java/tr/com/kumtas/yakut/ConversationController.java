@@ -378,7 +378,11 @@ public final class ConversationController {
                 }
 
                 if (sttInFlight.decrementAndGet() == 0) {
-                    ui.onPartialHeard(text == null ? "" : text.trim());
+                    if (text != null && !text.trim().isEmpty()) {
+                        ui.onPartialHeard(text.trim());
+                    } else {
+                        ui.onPartialHeard("");
+                    }
                 }
 
                 if (text == null || text.trim().isEmpty()) return;
@@ -439,16 +443,21 @@ public final class ConversationController {
             return;
         }
 
-        // Reject residual self-echo from loudspeaker against both current and immediately prior sentence.
-        if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
-            Log.i(TAG, "Ignored self-echo: " + rawText);
-            return;
-        }
-        String recentSpoken = lastSpokenSentence;
-        if (!recentSpoken.isEmpty() && !recentSpoken.equals(ownText)
-                && CommandParser.isLikelySelfEcho(rawText, recentSpoken)) {
-            Log.i(TAG, "Ignored recent self-echo: " + rawText);
-            return;
+        // Reject residual self-echo ONLY during active playback or within 1.5s of playback ending.
+        // Never reject user speech after Yakut has been silent!
+        boolean nearPlayback = duringPlayback || cur == State.SPEAKING || voicePlayer.isPlaying()
+                || (SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500L);
+        if (nearPlayback) {
+            if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
+                Log.i(TAG, "Ignored self-echo: " + rawText);
+                return;
+            }
+            String recentSpoken = lastSpokenSentence;
+            if (!recentSpoken.isEmpty() && !recentSpoken.equals(ownText)
+                    && CommandParser.isLikelySelfEcho(rawText, recentSpoken)) {
+                Log.i(TAG, "Ignored recent self-echo: " + rawText);
+                return;
+            }
         }
 
         String normalized = CommandParser.normalize(rawText);

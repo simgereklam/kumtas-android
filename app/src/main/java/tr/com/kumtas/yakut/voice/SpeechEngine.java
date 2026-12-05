@@ -201,9 +201,9 @@ public final class SpeechEngine {
         if (vad == null) {
             SileroVadModelConfig silero = new SileroVadModelConfig();
             silero.setModel("seda/silero_vad.onnx");
-            silero.setThreshold(0.25f);
-            silero.setMinSilenceDuration(0.22f);
-            silero.setMinSpeechDuration(0.06f);
+            silero.setThreshold(0.38f);
+            silero.setMinSilenceDuration(0.45f);
+            silero.setMinSpeechDuration(0.14f);
             silero.setWindowSize(WINDOW_SAMPLES);
             silero.setMaxSpeechDuration(6.8f);
 
@@ -230,8 +230,8 @@ public final class SpeechEngine {
                     model.setNumThreads(1);
                     kwsCfg.setMaxActivePaths(4);
                     kwsCfg.setKeywordsFile("seda/keywords.txt");
-                    kwsCfg.setKeywordsScore(2.2f);
-                    kwsCfg.setKeywordsThreshold(0.28f);
+                    kwsCfg.setKeywordsScore(2.4f);
+                    kwsCfg.setKeywordsThreshold(0.24f);
                     kwsCfg.setNumTrailingBlanks(1);
                     kws = new KeywordSpotter(assets, kwsCfg);
                     Log.i(TAG, "Sherpa KeywordSpotter ready");
@@ -301,13 +301,13 @@ public final class SpeechEngine {
                 long nextCustomKwsMs = 0L;
                 long lastCustomKwsFireMs = 0L;
 
-                // 192ms pre-roll (6 x 512 samples) + 448ms post-trigger = 640ms fast playback barge-in clip
+                // 192ms pre-roll (6 x 512 samples) + 576ms post-trigger = 768ms playback barge-in clip
                 float[] playbackPreRoll = new float[WINDOW_SAMPLES * 6];
                 int preRollWrite = 0;
-                float[] bargeInBuf = new float[WINDOW_SAMPLES * 20];
+                float[] bargeInBuf = new float[WINDOW_SAMPLES * 24];
                 int bargeInLen = 0;
                 boolean capturingBargeIn = false;
-                float playbackEchoFloor = 0.018f;
+                float playbackEchoFloor = 0.010f;
                 float recentPeakRms = 0f;
                 int spikeConsecutive = 0;
                 long lastBargeInSentMs = 0L;
@@ -347,7 +347,7 @@ public final class SpeechEngine {
                         capturingBargeIn = false;
                         bargeInLen = 0;
                         spikeConsecutive = 0;
-                        playbackEchoFloor = 0.018f;
+                        playbackEchoFloor = 0.010f;
                         recentPeakRms = 0f;
                         nextCustomKwsMs = now + 180L;
                         if (playbackJustEnded) {
@@ -356,17 +356,13 @@ public final class SpeechEngine {
                         }
                     }
 
-                    // Generous clean gain when idle makes normal-distance speech easy to hear;
-                    // moderate gain during playback keeps speaker echo well below near-field user voice.
-                    float gain = playingNow ? 1.65f : 2.85f;
+                    // Continuous C-infinity tanh soft-clipping (zero waveform discontinuity at any amplitude).
+                    float gain = playingNow ? 2.10f : 2.60f;
                     double sumSq = 0;
                     int zeroCrossings = 0;
                     float prevSample = 0f;
                     for (int i = 0; i < WINDOW_SAMPLES; i++) {
-                        float v = (raw[i] / 32768f) * gain;
-                        if (v > 0.85f || v < -0.85f) {
-                            v = (float) Math.tanh(v);
-                        }
+                        float v = (float) Math.tanh((raw[i] / 32768f) * gain);
                         frame[i] = v;
                         sumSq += v * v;
                         if (i > 0 && ((v >= 0f && prevSample < 0f) || (v < 0f && prevSample >= 0f))) {
@@ -379,33 +375,34 @@ public final class SpeechEngine {
                     }
                     float rms = (float) Math.sqrt(sumSq / WINDOW_SAMPLES);
                     float zcr = (float) zeroCrossings / WINDOW_SAMPLES;
-                    recentPeakRms = Math.max(rms, recentPeakRms * 0.86f);
+                    recentPeakRms = Math.max(rms, recentPeakRms * 0.88f);
 
                     if (now - lastMeterMs >= 90) {
                         lastMeterMs = now;
-                        listener.onMicLevel(Math.min(1.0f, rms * 4.5f));
+                        listener.onMicLevel(Math.min(1.0f, rms * 8.5f));
                     }
 
                     boolean pastGrace = !playingNow || (now - playbackStartedAtMs >= BARGE_IN_GRACE_MS);
 
-                    // Calibrate smoothed playback echo floor during the initial grace window
-                    // so normal near-field human speech easily crosses the threshold while speaker echo stays below.
-                    if (playingNow && !pastGrace && rms >= 0.008f) {
-                        playbackEchoFloor = playbackEchoFloor * 0.84f + rms * 0.16f;
-                        if (playbackEchoFloor > 0.11f) playbackEchoFloor = 0.11f;
+                    // Calibrate smoothed playback echo floor during the initial grace window.
+                    if (playingNow && !pastGrace && rms >= 0.004f) {
+                        playbackEchoFloor = playbackEchoFloor * 0.85f + rms * 0.15f;
+                        if (playbackEchoFloor > 0.08f) playbackEchoFloor = 0.08f;
                     }
 
                     // Instant KWS is only active during SPEAKING (sus/dur) or PAUSED_MUTED (devam et/konuş).
-                    // During IDLE_LISTENING, Silero VAD + Whisper handles all speech cleanly without false stops.
+                    // During IDLE_LISTENING, Silero VAD + Whisper handles full sentences cleanly.
                     boolean needInstantKws = playingNow || pausedNow;
 
                     if (needInstantKws && customKws != null && customKws.isReady()) {
                         customKws.feedSamples(frame, WINDOW_SAMPLES);
                     }
 
+                    // Calibrated for Android VOICE_COMMUNICATION mics (e.g. Redmi/Xiaomi quiet raw PCM):
+                    // dead silence is ~0.001-0.004, normal voice is 0.010-0.040.
                     float kwsMinRms = playingNow
-                            ? Math.max(0.026f, playbackEchoFloor * 1.55f)
-                            : 0.015f;
+                            ? Math.max(0.014f, playbackEchoFloor * 1.35f)
+                            : 0.008f;
                     boolean kwsEnergyOk = needInstantKws && recentPeakRms >= kwsMinRms;
 
                     // 1A. Custom-trained Turkish CNN KWS (incremental mel window, every 100ms, RMS-gated)
@@ -468,24 +465,25 @@ public final class SpeechEngine {
                         continue;
                     }
 
-                    // 2A. During PLAYBACK: Fast 640ms Barge-In Slicer (requires sustained near-field speech >= 64ms)
+                    // 2A. During PLAYBACK: Quota-safe Barge-In Slicer (only unmistakable loud near-field bursts,
+                    // 2.2s cooldown so /stop-stt 15 req/min quota is NEVER burned by speaker echo).
                     if (playingNow) {
                         if (pastGrace) {
-                            boolean strongSibilant = zcr >= 0.27f && rms >= Math.max(0.018f, playbackEchoFloor * 1.35f);
-                            boolean voiceSpike = rms >= Math.max(0.026f, playbackEchoFloor * 1.60f);
+                            boolean strongSibilant = zcr >= 0.28f && rms >= Math.max(0.016f, playbackEchoFloor * 1.75f);
+                            boolean voiceSpike = rms >= Math.max(0.024f, playbackEchoFloor * 1.90f);
                             if (!capturingBargeIn) {
                                 if (!voiceSpike && !strongSibilant) {
                                     spikeConsecutive = 0;
                                     if (rms > playbackEchoFloor) {
                                         playbackEchoFloor = playbackEchoFloor * 0.86f + rms * 0.14f;
-                                    } else if (rms >= 0.008f) {
+                                    } else if (rms >= 0.004f) {
                                         playbackEchoFloor = playbackEchoFloor * 0.99f + rms * 0.01f;
                                     }
-                                    if (playbackEchoFloor < 0.014f) playbackEchoFloor = 0.014f;
-                                    if (playbackEchoFloor > 0.11f) playbackEchoFloor = 0.11f;
+                                    if (playbackEchoFloor < 0.008f) playbackEchoFloor = 0.008f;
+                                    if (playbackEchoFloor > 0.08f) playbackEchoFloor = 0.08f;
                                 } else {
                                     spikeConsecutive++;
-                                    if (spikeConsecutive >= 2 && now - lastBargeInSentMs >= 950L) {
+                                    if (spikeConsecutive >= 3 && now - lastBargeInSentMs >= 2200L) {
                                         spikeConsecutive = 0;
                                         capturingBargeIn = true;
                                         int first = playbackPreRoll.length - preRollWrite;
@@ -513,7 +511,7 @@ public final class SpeechEngine {
                         continue;
                     }
 
-                    // 2B. When NOT speaking: Silero VAD clean utterance segmentation for Whisper Large v3 Turbo
+                    // 2B. When NOT speaking: Clean sentence-level Silero VAD -> Whisper Large v3 Turbo
                     vad.acceptWaveform(frame);
                     boolean speechNow = vad.isSpeechDetected();
                     if (speechNow != prevSpeechActive) {
@@ -526,9 +524,9 @@ public final class SpeechEngine {
                         float[] samples = seg.getSamples();
                         vad.pop();
 
-                        if (samples == null || samples.length < 1280) continue; // < 80ms
+                        if (samples == null || samples.length < 2400) continue; // < 150ms
                         float segRms = computeRms(samples);
-                        if (segRms < 0.006f) continue;
+                        if (segRms < 0.008f) continue;
 
                         if (kws != null && kwsStream != null) {
                             kws.reset(kwsStream);
