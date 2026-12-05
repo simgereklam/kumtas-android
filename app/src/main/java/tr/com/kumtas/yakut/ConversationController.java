@@ -8,7 +8,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -16,24 +15,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
-import tr.com.kumtas.yakut.voice.AndroidSpeechListener;
 import tr.com.kumtas.yakut.voice.CommandParser;
 import tr.com.kumtas.yakut.voice.KumtasKnowledgeBase;
-import tr.com.kumtas.yakut.voice.PlaybackBargeInMonitor;
 import tr.com.kumtas.yakut.voice.VoiceAudioSession;
+import tr.com.kumtas.yakut.voice.VoiceCaptureEngine;
 import tr.com.kumtas.yakut.voice.VoicePlayer;
 
 /**
- * Clean, zero-conflict full-duplex voice controller for Yakut:
+ * Unified full-duplex voice controller for Kumtaş İnşaat | Yakut:
  *
- * - When SILENT (IDLE_LISTENING / PAUSED_MUTED):
- *     Android's native SpeechRecognizer (tr-TR) owns the mic with unlimited, 99%-accurate
- *     Turkish recognition and instant (~150ms) partial command matching ("devam et", "konuş").
- * - When SPEAKING:
- *     SpeechRecognizer releases the mic cleanly, VoicePlayer outputs loud crystal-clear Emel
- *     speech on USAGE_MEDIA 48 kHz AudioTrack, and PlaybackBargeInMonitor tracks real-time
- *     speaker-referenced echo + LiteRT Turkish CNN KWS + 640ms Whisper barge-in for "dur"/"sus".
- * - Single Emel voice only (198 bundled studio MP3s for 0ms local answers + /live Emel TTS).
+ * - Single steady AudioRecord(VOICE_COMMUNICATION) + hardware AcousticEchoCanceler (zero mic blinking).
+ * - Loud USAGE_VOICE_COMMUNICATION 48 kHz Emel AudioTrack boosted with hardware LoudnessEnhancer (+9.5 dB).
+ * - Trained Turkish CNN KWS (kws_tr_commands.tflite) for instant (~120ms) local "dur", "sus", and "devam et".
+ * - Adaptive noise-floor speech segmenter -> Whisper Large v3 Turbo (/stop-stt) for full Kumtaş Q&A.
+ * - Strictly Kumtaş İnşaat & kentsel dönüşüm scope (198 bundled Emel MP3s for 0ms answers + site-scoped /chat).
  */
 public final class ConversationController {
     private static final String TAG = "YakutController";
@@ -71,19 +66,19 @@ public final class ConversationController {
     private final KumtasKnowledgeBase knowledgeBase;
     private final VoiceAudioSession audioSession;
     private final VoicePlayer voicePlayer;
-    private final AndroidSpeechListener androidStt;
-    private final PlaybackBargeInMonitor bargeInMonitor;
+    private final VoiceCaptureEngine captureEngine;
 
-    private final ExecutorService bargeInSttExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-BargeInSTT"));
+    private final ExecutorService sttExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-WhisperSTT"));
     private final ExecutorService chatExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Chat"));
 
     private final AtomicInteger turnSeq = new AtomicInteger(0);
-    private final AtomicInteger bargeInInFlight = new AtomicInteger(0);
+    private final AtomicInteger sttInFlight = new AtomicInteger(0);
     private final Object lock = new Object();
 
     private volatile State state = State.STOPPED;
-    private volatile boolean sessionActive = false;
     private volatile boolean greeted = false;
+    private volatile long lastPlaybackEndedMs = 0L;
+    private volatile String lastSpokenSentence = "";
     private volatile long lastCommandAtMs = 0L;
     private volatile CommandParser.Action lastCommandAction = CommandParser.Action.NONE;
 
@@ -98,102 +93,84 @@ public final class ConversationController {
         this.voicePlayer = new VoicePlayer(context, new VoicePlayer.PlaybackListener() {
             @Override
             public void onPlaybackStarted(String sentence) {
-                enterSpeakingAudioMode("Konuşuyor — \"dur\" veya \"sus\" diyebilirsiniz");
+                lastSpokenSentence = sentence;
+                audioSession.reassertRouting();
+                captureEngine.setPlaybackActive(true);
+                setState(State.SPEAKING, "Konuşuyor — \"dur\" veya \"sus\" diyebilirsiniz");
             }
 
             @Override
             public void onPlaybackPaused() {
-                enterSilentListeningMode(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin", 180L);
+                captureEngine.setPlaybackActive(false);
+                lastPlaybackEndedMs = SystemClock.elapsedRealtime();
+                setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
             }
 
             @Override
             public void onPlaybackResumed() {
-                enterSpeakingAudioMode("Devam ediyor — \"dur\" veya \"sus\" diyebilirsiniz");
+                audioSession.reassertRouting();
+                captureEngine.setPlaybackActive(true);
+                setState(State.SPEAKING, "Devam ediyor — \"dur\" veya \"sus\" diyebilirsiniz");
             }
 
             @Override
             public void onPlaybackFinished(boolean completedNaturally) {
-                if (!sessionActive) return;
+                captureEngine.setPlaybackActive(false);
+                lastPlaybackEndedMs = SystemClock.elapsedRealtime();
                 if (state == State.SPEAKING) {
-                    enterSilentListeningMode(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz", 220L);
+                    setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
                 }
             }
         });
 
-        this.androidStt = new AndroidSpeechListener(context, new AndroidSpeechListener.Listener() {
+        this.captureEngine = new VoiceCaptureEngine(context, new VoiceCaptureEngine.Listener() {
             @Override
-            public void onReadyForSpeech() {
-                if (!sessionActive) return;
-                if (state == State.INITIALIZING) {
+            public void onMicStarted(boolean aecActive, boolean kwsReady) {
+                audioSession.reassertRouting();
+                ui.onDiagnostics("AEC:" + (aecActive ? "ON" : "OFF") + " | KWS:" + (kwsReady ? "OK" : "HATA"));
+                if (!greeted) {
+                    greeted = true;
+                    String welcome = knowledgeBase.getPhrase("welcome", DEFAULT_GREETING);
+                    speakPhrasesDirectly(Collections.singletonList(welcome), false);
+                } else if (state == State.INITIALIZING || state == State.STOPPED) {
                     setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
                 }
             }
 
             @Override
-            public void onRmsLevel(float level01) {
-                if (state == State.IDLE_LISTENING || state == State.PAUSED_MUTED) {
-                    ui.onMicLevel(level01);
+            public void onMicLevel(float level01) {
+                ui.onMicLevel(level01);
+            }
+
+            @Override
+            public void onSpeechActivity(boolean speakingNow) {
+                if (speakingNow) {
+                    ui.onPartialHeard("Sesiniz algılanıyor...");
+                } else if (sttInFlight.get() == 0) {
+                    ui.onPartialHeard("");
                 }
             }
 
             @Override
-            public void onPartialTranscript(String text) {
-                if (!sessionActive) return;
-                ui.onPartialHeard(text);
-                handleLivePartialFromAndroidStt(text);
+            public void onDiagnostics(String diagLine) {
+                ui.onDiagnostics(diagLine);
             }
 
             @Override
-            public void onFinalTranscript(String text, ArrayList<String> alternatives) {
-                if (!sessionActive) return;
-                ui.onPartialHeard(text);
-                ui.onDiagnostics("STT (Google tr-TR): \"" + text + "\"");
-                handleFinalFromAndroidStt(text, alternatives);
+            public boolean onKeywordSpotted(String keyword) {
+                return handleInstantKeyword(keyword);
             }
 
             @Override
-            public void onRecognizerStatus(String statusLine) {
-                if (state == State.IDLE_LISTENING || state == State.PAUSED_MUTED) {
-                    ui.onDiagnostics(statusLine);
-                }
+            public void onSpeechSegment(float[] samples16k, boolean duringPlayback) {
+                transcribeSegment(samples16k, duringPlayback);
             }
 
             @Override
-            public void onUnavailable(String reason) {
-                ui.onError(reason);
-                ui.onDiagnostics("STT HATA: " + reason);
+            public void onError(String message) {
+                ui.onError(message);
             }
         });
-
-        this.bargeInMonitor = new PlaybackBargeInMonitor(
-                context,
-                voicePlayer::getActiveSpeakerRms,
-                new PlaybackBargeInMonitor.Listener() {
-                    @Override
-                    public void onMicLevel(float level01) {
-                        if (state == State.SPEAKING) {
-                            ui.onMicLevel(level01);
-                        }
-                    }
-
-                    @Override
-                    public void onDiagnostics(String diagLine) {
-                        if (state == State.SPEAKING) {
-                            ui.onDiagnostics(diagLine);
-                        }
-                    }
-
-                    @Override
-                    public boolean onInstantStopDetected(String keyword) {
-                        return handlePlaybackKwsStop(keyword);
-                    }
-
-                    @Override
-                    public void onBargeInAudioClip(float[] samples16k) {
-                        verifyPlaybackBargeInClip(samples16k);
-                    }
-                }
-        );
     }
 
     public State getState() {
@@ -201,29 +178,22 @@ public final class ConversationController {
     }
 
     public boolean isListening() {
-        return sessionActive;
+        return captureEngine.isRunning();
     }
 
     public void startSession() {
-        sessionActive = true;
         audioSession.start();
-        if (!greeted) {
-            greeted = true;
-            String welcome = knowledgeBase.getPhrase("welcome", DEFAULT_GREETING);
-            speakPhrasesDirectly(Collections.singletonList(welcome), false);
-        } else if (state == State.PAUSED_MUTED) {
-            enterSilentListeningMode(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin", 80L);
-        } else {
-            enterSilentListeningMode(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz", 80L);
+        if (state == State.STOPPED || state == State.INITIALIZING) {
+            setState(State.INITIALIZING, "Mikrofon ve KWS açılıyor...");
         }
+        captureEngine.start();
     }
 
     public void stopSession() {
-        sessionActive = false;
         turnSeq.incrementAndGet();
-        bargeInMonitor.stopMonitoring();
-        androidStt.stopListening();
         voicePlayer.cancel();
+        captureEngine.setPlaybackActive(false);
+        captureEngine.stop();
         audioSession.stop();
         synchronized (lock) {
             heldPausedSentences = null;
@@ -234,38 +204,21 @@ public final class ConversationController {
 
     public void release() {
         stopSession();
-        bargeInSttExecutor.shutdownNow();
+        sttExecutor.shutdownNow();
         chatExecutor.shutdownNow();
-        bargeInMonitor.release();
-        androidStt.release();
         voicePlayer.release();
+        captureEngine.release();
     }
 
-    // ---- Audio Mode Switching (Mutually Exclusive Mic Ownership — Zero Contention) ----
-
-    private void enterSpeakingAudioMode(String subtitle) {
-        if (!sessionActive) return;
-        androidStt.stopListening();
-        setState(State.SPEAKING, subtitle);
-        bargeInMonitor.startMonitoring();
-    }
-
-    private void enterSilentListeningMode(State nextState, String subtitle, long startDelayMs) {
-        bargeInMonitor.stopMonitoring();
-        setState(nextState, subtitle);
-        if (sessionActive) {
-            androidStt.startListening(startDelayMs);
-        }
-    }
-
-    // ---- Explicit UI / Voice Command Triggers ----
+    // ---- Command Triggers ----
 
     public void triggerPauseStop() {
         synchronized (lock) {
             voicePlayer.pause();
+            captureEngine.setPlaybackActive(false);
+            setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
         }
         ui.onCommandTriggered("Sus / Dur");
-        enterSilentListeningMode(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin", 180L);
     }
 
     public void triggerResume() {
@@ -280,12 +233,13 @@ public final class ConversationController {
         }
         ui.onCommandTriggered("Devam et");
         if (resumedTrack) {
-            enterSpeakingAudioMode("Devam ediyor — \"dur\" veya \"sus\" diyebilirsiniz");
+            captureEngine.setPlaybackActive(true);
+            setState(State.SPEAKING, "Devam ediyor — \"dur\" veya \"sus\" diyebilirsiniz");
         } else if (held != null) {
-            enterSpeakingAudioMode("Devam ediyor — \"dur\" veya \"sus\" diyebilirsiniz");
+            setState(State.SPEAKING, "Devam ediyor — \"dur\" veya \"sus\" diyebilirsiniz");
             voicePlayer.speakSentences(held, this::fetchBundledOrLiveMp3);
         } else {
-            enterSilentListeningMode(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz", 100L);
+            setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
         }
     }
 
@@ -311,12 +265,13 @@ public final class ConversationController {
         }
         ui.onCommandTriggered("Konuş");
         if (resumedTrack) {
-            enterSpeakingAudioMode("Konuşuyor — \"dur\" veya \"sus\" diyebilirsiniz");
+            captureEngine.setPlaybackActive(true);
+            setState(State.SPEAKING, "Konuşuyor — \"dur\" veya \"sus\" diyebilirsiniz");
         } else if (held != null) {
-            enterSpeakingAudioMode("Konuşuyor — \"dur\" veya \"sus\" diyebilirsiniz");
+            setState(State.SPEAKING, "Konuşuyor — \"dur\" veya \"sus\" diyebilirsiniz");
             voicePlayer.speakSentences(held, this::fetchBundledOrLiveMp3);
         } else {
-            enterSilentListeningMode(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz", 100L);
+            setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
         }
     }
 
@@ -329,121 +284,122 @@ public final class ConversationController {
             heldPausedSentences = null;
         }
         voicePlayer.cancel();
+        captureEngine.setPlaybackActive(false);
         speakPhrasesDirectly(Collections.singletonList(phrase), false);
     }
 
-    // ---- Android SpeechRecognizer (Silent / Paused Mode) Handlers ----
+    // ---- Instant Local Custom KWS (kws_tr_commands.tflite) ----
 
-    private void handleLivePartialFromAndroidStt(String partial) {
-        if (state != State.PAUSED_MUTED) return;
-        CommandParser.ParsedCommand cmd = CommandParser.parse(partial, true, false, true, "");
-        if (cmd.action == CommandParser.Action.RESUME) {
-            if (isDuplicateCommand(CommandParser.Action.RESUME)) return;
-            Log.i(TAG, "Instant partial resume from Android STT: " + partial);
-            ui.onDiagnostics("Anlık Devam Et (STT): \"" + partial + "\"");
-            triggerResume();
-        } else if (cmd.action == CommandParser.Action.SPEAK) {
-            if (isDuplicateCommand(CommandParser.Action.SPEAK)) return;
-            Log.i(TAG, "Instant partial speak from Android STT: " + partial);
-            ui.onDiagnostics("Anlık Konuş (STT): \"" + partial + "\"");
-            triggerSpeak("");
+    private boolean handleInstantKeyword(String rawKeyword) {
+        String kw = CommandParser.normalize(rawKeyword);
+        State cur = state;
+
+        if (kw.equals("sus") || kw.equals("dur")) {
+            if (cur != State.SPEAKING && cur != State.THINKING) return false;
+            if (isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) return true;
+            Log.i(TAG, "Instant KWS stop: " + rawKeyword);
+            triggerPauseStop();
+            return true;
         }
+        if (kw.equals("devam et")) {
+            if (cur != State.PAUSED_MUTED) return false;
+            if (isDuplicateCommand(CommandParser.Action.RESUME)) return true;
+            Log.i(TAG, "Instant KWS resume: " + rawKeyword);
+            triggerResume();
+            return true;
+        }
+        return false;
     }
 
-    private void handleFinalFromAndroidStt(String topText, ArrayList<String> alternatives) {
+    // ---- Whisper Large v3 Turbo STT (/stop-stt) ----
+
+    private void transcribeSegment(float[] samples16k, boolean duringPlayback) {
+        if (state == State.STOPPED || state == State.INITIALIZING) return;
+        if (sttInFlight.get() >= 2) return;
+
+        sttInFlight.incrementAndGet();
+        ui.onPartialHeard("Anlaşılıyor...");
+        final String ownAtCapture = duringPlayback
+                ? voicePlayer.getCurrentSpokenText()
+                : ((SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500L) ? lastSpokenSentence : "");
+
+        sttExecutor.execute(() -> {
+            try {
+                String text = YakutApiClient.transcribeWhisper(samples16k);
+                String clean = text == null ? "" : text.trim();
+                if (sttInFlight.decrementAndGet() == 0) {
+                    ui.onPartialHeard(clean);
+                }
+                if (clean.isEmpty()) return;
+                Log.i(TAG, "Whisper heard (playback=" + duringPlayback + "): " + clean);
+                handleWhisperText(clean, duringPlayback, ownAtCapture);
+            } catch (Exception e) {
+                sttInFlight.decrementAndGet();
+                Log.w(TAG, "Whisper /stop-stt error: " + e.getMessage());
+                ui.onDiagnostics("STT hata: " + e.getMessage());
+            }
+        });
+    }
+
+    private void handleWhisperText(String rawText, boolean duringPlayback, String ownText) {
+        if (CommandParser.isWhisperHallucination(rawText)) return;
+
         State cur = state;
-        if (cur == State.SPEAKING || cur == State.STOPPED) return;
         boolean paused = (cur == State.PAUSED_MUTED);
 
-        // Check all recognition hypotheses for control commands first (makes "devam et" / "konuş" rock-solid).
-        List<String> candidates = (alternatives != null && !alternatives.isEmpty())
-                ? alternatives
-                : Collections.singletonList(topText);
-
-        for (String cand : candidates) {
-            if (cand == null || cand.trim().isEmpty()) continue;
-            CommandParser.ParsedCommand cmd = CommandParser.parse(cand, false, cur == State.THINKING, paused, "");
+        // During playback, ONLY accept explicit stop commands (never trigger outside questions from echo).
+        if (duringPlayback || cur == State.SPEAKING) {
+            CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, false, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
-                if (!paused && !isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
+                if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
                     triggerPauseStop();
                 }
-                return;
             }
-            if (cmd.action == CommandParser.Action.RESUME) {
-                if (paused && !isDuplicateCommand(CommandParser.Action.RESUME)) {
-                    triggerResume();
+            return;
+        }
+
+        CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, cur == State.THINKING, paused, ownText);
+        if (cmd.action == CommandParser.Action.PAUSE_STOP) {
+            if (!paused && !isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
+                triggerPauseStop();
+            }
+            return;
+        }
+        if (cmd.action == CommandParser.Action.RESUME) {
+            if (paused && !isDuplicateCommand(CommandParser.Action.RESUME)) {
+                triggerResume();
+            }
+            return;
+        }
+        if (cmd.action == CommandParser.Action.SPEAK) {
+            if (!cmd.remainder.isEmpty()) {
+                if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
+                    triggerSpeak(cmd.remainder);
                 }
                 return;
-            }
-            if (cmd.action == CommandParser.Action.SPEAK) {
-                if (!cmd.remainder.isEmpty()) {
-                    if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
-                        triggerSpeak(cmd.remainder);
-                    }
-                    return;
-                } else if (paused) {
-                    if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
-                        triggerSpeak("");
-                    }
-                    return;
+            } else if (paused) {
+                if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
+                    triggerSpeak("");
                 }
+                return;
             }
         }
 
         if (paused) {
-            Log.i(TAG, "Paused — ignored non-command: " + topText);
+            Log.i(TAG, "Paused — ignored non-command: " + rawText);
             return;
         }
 
-        String norm = CommandParser.normalize(topText);
-        if (norm.length() < 2) return;
-        submitUserQuestion(topText);
-    }
-
-    // ---- Playback Barge-In (Speaking Mode) Handlers ----
-
-    private boolean handlePlaybackKwsStop(String keyword) {
-        if (state != State.SPEAKING && state != State.THINKING) return false;
-        if (isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) return true;
-        Log.i(TAG, "Instant playback KWS stop: " + keyword);
-        ui.onDiagnostics("Anlık Durdurma (KWS): " + keyword);
-        triggerPauseStop();
-        return true;
-    }
-
-    private void verifyPlaybackBargeInClip(float[] samples16k) {
-        if (state != State.SPEAKING) return;
-        if (bargeInInFlight.get() >= 1) return;
-        final String ownAtCapture = voicePlayer.getCurrentSpokenText();
-        bargeInInFlight.incrementAndGet();
-
-        bargeInSttExecutor.execute(() -> {
-            try {
-                String text = YakutApiClient.transcribeWhisper(samples16k);
-                if (text == null || text.trim().isEmpty()) return;
-                if (CommandParser.isWhisperHallucination(text)) return;
-                String clean = text.trim();
-                Log.i(TAG, "Playback barge-in Whisper heard: " + clean);
-                ui.onDiagnostics("Konuşurken duyulan: \"" + clean + "\"");
-
-                if (state != State.SPEAKING) return;
-                // During playback, ONLY accept explicit stop commands (never fire off-topic questions from room/echo audio).
-                String norm = CommandParser.normalize(clean);
-                boolean explicitStop = norm.equals("dur") || norm.equals("durun") || norm.equals("dursana")
-                        || norm.equals("sus") || norm.equals("susun") || norm.equals("sussana")
-                        || norm.equals("konusma") || norm.equals("bekle") || norm.equals("yeter")
-                        || norm.endsWith(" dur") || norm.endsWith(" sus") || norm.endsWith(" konusma");
-                if (explicitStop && !CommandParser.isLikelySelfEcho(clean, ownAtCapture)) {
-                    if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
-                        triggerPauseStop();
-                    }
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "Playback barge-in STT skipped: " + e.getMessage());
-            } finally {
-                bargeInInFlight.decrementAndGet();
+        // Reject residual echo ONLY within 1.5s of playback ending.
+        if (SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500L) {
+            if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
+                return;
             }
-        });
+        }
+
+        String norm = CommandParser.normalize(rawText);
+        if (norm.length() < 2) return;
+        submitUserQuestion(rawText);
     }
 
     private boolean isDuplicateCommand(CommandParser.Action action) {
@@ -456,16 +412,15 @@ public final class ConversationController {
         return false;
     }
 
-    // ---- Question Answering (0ms Bundled Emel MP3s -> /chat + /live Emel) ----
+    // ---- Question Answering (0ms Bundled Emel MP3s -> Site-Scoped /chat + /live Emel) ----
 
     public void submitUserQuestion(String question) {
         final int ticket = turnSeq.incrementAndGet();
         synchronized (lock) {
             heldPausedSentences = null;
         }
-        bargeInMonitor.stopMonitoring();
-        androidStt.stopListening();
         voicePlayer.cancel();
+        captureEngine.setPlaybackActive(false);
 
         ui.onChatMessage(true, question);
 
@@ -616,13 +571,15 @@ public final class ConversationController {
             }
             ui.onChatMessage(false, joined.toString());
         }
-        androidStt.stopListening();
         setState(State.SPEAKING, "Konuşuyor — \"dur\" veya \"sus\" diyebilirsiniz");
         voicePlayer.speakSentences(phrases, this::fetchBundledOrLiveMp3);
     }
 
     private void setState(State next, String subtitle) {
         this.state = next;
+        if (captureEngine != null) {
+            captureEngine.setPausedState(next == State.PAUSED_MUTED);
+        }
         ui.onStateChanged(next, subtitle);
     }
 
@@ -646,23 +603,6 @@ public final class ConversationController {
 
     private static String truncate(String s, int max) {
         return s.length() <= max ? s : s.substring(0, max);
-    }
-
-    private static boolean needsWebResearch(String question) {
-        String n = CommandParser.normalize(question);
-        return n.contains("arastir")
-                || n.contains("internette")
-                || n.contains("guncel")
-                || n.contains("son dakika")
-                || n.contains("dolar")
-                || n.contains("euro")
-                || n.contains("altin")
-                || n.contains("borsa")
-                || n.contains("haber")
-                || n.contains("mac")
-                || n.contains("skor")
-                || n.contains("hava durumu")
-                || n.contains("kira yardimi");
     }
 
     public static List<String> splitIntoNaturalSentences(String text) {

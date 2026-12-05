@@ -277,7 +277,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
     private String runAndDecide(boolean assistantSpeaking, boolean assistantPaused) {
         interpreter.run(input, output);
         float[] scores = output[0];
-        lastScoreSummary = String.format(java.util.Locale.US, "dur:%.2f sus:%.2f", scores[1], scores[2]);
+        lastScoreSummary = String.format(java.util.Locale.US, "dur:%.2f sus:%.2f dvm:%.2f", scores[1], scores[2], scores[3]);
 
         int best = 0;
         for (int i = 1; i < scores.length; i++) {
@@ -295,12 +295,12 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 streakCount = 0;
                 return "";
             }
-            if (scores[best] >= 0.65f) {
+            if (scores[best] >= 0.72f) {
                 resetState();
                 Log.i(TAG, "Detected strong [devam_et] score=" + String.format("%.2f", scores[best]));
                 return LABELS[best];
             }
-            if (scores[best] >= 0.52f) {
+            if (scores[best] >= 0.58f) {
                 if (streakClass == best) {
                     streakCount++;
                 } else {
@@ -319,15 +319,15 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        // SUS (2) / DUR (1) — instant KWS only active while Yakut is speaking
+        // SUS (2) / DUR (1) — instant KWS active while Yakut is speaking (hardware AEC cleans speaker echo)
         if (!assistantSpeaking) {
             streakClass = 0;
             streakCount = 0;
             return "";
         }
 
-        float strongThresh = (best == 2) ? 0.90f : 0.90f;
-        float streakThresh = (best == 2) ? 0.80f : 0.80f;
+        float strongThresh = (best == 2) ? 0.78f : 0.78f;
+        float streakThresh = (best == 2) ? 0.64f : 0.64f;
         if (scores[best] >= strongThresh) {
             resetState();
             Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));

@@ -48,6 +48,7 @@ public final class VoicePlayer {
 
     private final Object stateLock = new Object();
     private AudioTrack activeTrack;
+    private android.media.audiofx.LoudnessEnhancer activeEnhancer;
     private long generation = 0;
     private boolean playing = false;
     private boolean paused = false;
@@ -381,9 +382,9 @@ public final class VoicePlayer {
     }
 
     private AudioTrack buildAudioTrack(int sampleRate, int bufBytes) {
-        return new AudioTrack.Builder()
+        AudioTrack track = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build())
                 .setAudioFormat(new AudioFormat.Builder()
@@ -394,6 +395,26 @@ public final class VoicePlayer {
                 .setBufferSizeInBytes(bufBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
+        try {
+            android.media.audiofx.LoudnessEnhancer enh = new android.media.audiofx.LoudnessEnhancer(track.getAudioSessionId());
+            enh.setTargetGain(950); // +9.5 dB clean hardware gain boost on voice-comm speakerphone
+            enh.setEnabled(true);
+            synchronized (stateLock) {
+                releaseEnhancerLocked();
+                activeEnhancer = enh;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "LoudnessEnhancer unavailable", t);
+        }
+        return track;
+    }
+
+    private void releaseEnhancerLocked() {
+        if (activeEnhancer != null) {
+            try { activeEnhancer.setEnabled(false); } catch (Exception ignored) {}
+            try { activeEnhancer.release(); } catch (Exception ignored) {}
+            activeEnhancer = null;
+        }
     }
 
     private int writeChunkBlocking(AudioTrack track, short[] pcm, int offset, int count, long token) {
@@ -443,7 +464,10 @@ public final class VoicePlayer {
 
     private void releaseTrack(AudioTrack track) {
         synchronized (stateLock) {
-            if (activeTrack == track) activeTrack = null;
+            if (activeTrack == track) {
+                activeTrack = null;
+                releaseEnhancerLocked();
+            }
         }
         try { track.pause(); } catch (Exception ignored) {}
         try { track.flush(); } catch (Exception ignored) {}
