@@ -70,15 +70,15 @@ jobs:
           # Dedicated KeywordSpotter file with echo-safe per-keyword boost & threshold.
           # IMPORTANT: @label MUST NOT contain spaces (Sherpa-ONNX splits lines on whitespace!).
           kw_specs = [
-              ('sus', 2.0, 0.38, 'sus'),
-              ('susun', 2.0, 0.38, 'sus'),
-              ('sussana', 2.0, 0.36, 'sus'),
-              ('konuşma', 2.2, 0.36, 'sus'),
-              ('dur', 2.0, 0.40, 'dur'),
-              ('durun', 2.0, 0.38, 'dur'),
-              ('devam et', 2.2, 0.34, 'devam_et'),
-              ('konuş', 2.2, 0.36, 'konus'),
-              ('konuşabilirsin', 2.2, 0.34, 'konus'),
+              ('sus', 2.4, 0.28, 'sus'),
+              ('susun', 2.2, 0.28, 'sus'),
+              ('sussana', 2.2, 0.28, 'sus'),
+              ('konuşma', 2.4, 0.28, 'sus'),
+              ('dur', 2.4, 0.30, 'dur'),
+              ('durun', 2.2, 0.30, 'dur'),
+              ('devam et', 2.5, 0.26, 'devam_et'),
+              ('konuş', 2.3, 0.28, 'konus'),
+              ('konuşabilirsin', 2.3, 0.26, 'konus'),
           ]
           kw_lines = []
           for word, score, thresh, label in kw_specs:
@@ -115,14 +115,16 @@ jobs:
           print('Validated keywords:', len(kw_lines), 'hotwords:', len(hw_lines))
           PY
 
-      - name: Bundle Official Emel MP3 Recordings & Site Knowledge
+      - name: Bundle Official Emel MP3 Recordings, Site Knowledge & Kumtas WebP Photos
         run: |
-          rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler
+          rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler app/src/main/assets/kumtas-images
           git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git /tmp/kentseldonusum-voice
-          git -C /tmp/kentseldonusum-voice sparse-checkout set yakut-sesler
+          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q Pillow
           python3 - <<'PY'
           import json, re, shutil
           from pathlib import Path
+          from PIL import Image
 
           SRC = Path('/tmp/kentseldonusum-voice')
           DEST = Path('app/src/main/assets/yakut-sesler')
@@ -148,6 +150,51 @@ jobs:
                   total += src_mp3.stat().st_size
           print(f'Bundled {copied} Emel MP3 recordings ({total/1048576:.2f} MB) + {len(site_voice)} site topics')
           assert copied >= 150, f'Too few MP3s bundled: {copied}'
+
+          IMG_DEST = Path('app/src/main/assets/kumtas-images')
+          IMG_DEST.mkdir(parents=True, exist_ok=True)
+          img_map = [
+              ('kentsel.1.png', 'kentsel_1.webp'),
+              ('kentsel.3.png', 'kentsel_3.webp'),
+              ('kentsel.5.png', 'kentsel_5.webp'),
+              ('kentsel.6.png', 'kentsel_6.webp'),
+              ('kentsel.8.png', 'kentsel_8.webp'),
+              ('kentsel.9.png', 'kentsel_9.webp'),
+              ('desktop-webp/tamam.4.jpg.webp', 'tamam_4.webp'),
+              ('desktop-webp/tamam.5.jpg.webp', 'tamam_5.webp'),
+              ('desktop-webp/tamam.6.jpg.webp', 'tamam_6.webp'),
+              ('desktop-webp/tamam.10.jpg.webp', 'tamam_10.webp'),
+              ('desktop-webp/tamam.11.jpg.webp', 'tamam_11.webp'),
+              ('desktop-webp/tamam.15.jpg.webp', 'tamam_15.webp'),
+              ('desktop-webp/tamam.16.jpg.webp', 'tamam_16.webp'),
+              ('desktop-webp/tamam.17.jpg.webp', 'tamam_17.webp'),
+              ('desktop-webp/proje.2.png.webp', 'proje_2.webp'),
+              ('desktop-webp/proje.6.png.webp', 'proje_6.webp'),
+              ('desktop-webp/proje.7.png.webp', 'proje_7.webp'),
+              ('desktop-webp/proje.8.png.webp', 'proje_8.webp'),
+              ('desktop-webp/proje.11.png.webp', 'proje_11.webp'),
+              ('desktop-webp/proje.12.png.webp', 'proje_12.webp'),
+              ('desktop-webp/kaba.1.png.webp', 'kaba_1.webp'),
+              ('desktop-webp/kaba.2.png.webp', 'kaba_2.webp'),
+              ('desktop-webp/kaba.5.png.webp', 'kaba_5.webp'),
+              ('desktop-webp/kaba.6.png.webp', 'kaba_6.webp'),
+          ]
+          img_count = 0
+          img_bytes = 0
+          for rel_src, dst_name in img_map:
+              src_img = SRC / rel_src
+              if not src_img.is_file():
+                  continue
+              im = Image.open(src_img).convert('RGB')
+              if im.width > 720:
+                  h = max(1, int(round(im.height * (720 / im.width))))
+                  im = im.resize((720, h), Image.Resampling.LANCZOS)
+              out_path = IMG_DEST / dst_name
+              im.save(out_path, 'WEBP', quality=76, method=4)
+              img_count += 1
+              img_bytes += out_path.stat().st_size
+          print(f'Bundled {img_count} Kumtas WebP photos ({img_bytes/1024:.1f} KB total)')
+          assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
           PY
           rm -rf /tmp/kentseldonusum-voice
 
@@ -175,8 +222,10 @@ jobs:
                   assert required in names, f'Missing asset: {required}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
               assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
+              imgs = [n for n in names if n.startswith('assets/kumtas-images/') and n.endswith('.webp')]
+              assert len(imgs) >= 20, f'Expected >=20 bundled Kumtas WebP photos, found {len(imgs)}'
               assert any(n.endswith('/libsherpa-onnx-jni.so') for n in names), 'Missing sherpa-onnx native lib'
-          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3 recordings.')
+          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} Kumtas WebP photos.')
           PY
 
       - name: Rename APK

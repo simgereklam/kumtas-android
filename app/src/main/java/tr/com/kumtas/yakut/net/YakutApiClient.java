@@ -74,13 +74,20 @@ public final class YakutApiClient {
      */
     public static String transcribeWhisper(float[] samples16k) throws Exception {
         if (samples16k == null || samples16k.length < 1280) return "";
+        float peak = 0f;
+        for (float s : samples16k) {
+            float a = Math.abs(s);
+            if (a > peak) peak = a;
+        }
+        float normGain = (peak > 0.01f && peak < 0.85f) ? Math.min(6.0f, 0.85f / peak) : 1.0f;
+
         final short[] pcm;
         final int sampleRate;
         if (samples16k.length <= MAX_16K_SAMPLES) {
             sampleRate = 16000;
             pcm = new short[samples16k.length];
             for (int i = 0; i < samples16k.length; i++) {
-                pcm[i] = floatToPcm16(samples16k[i]);
+                pcm[i] = floatToPcm16(samples16k[i] * normGain);
             }
         } else {
             sampleRate = 8000;
@@ -88,13 +95,13 @@ public final class YakutApiClient {
             pcm = new short[outLen];
             for (int i = 0; i < outLen; i++) {
                 float avg = 0.5f * (samples16k[i * 2] + samples16k[i * 2 + 1]);
-                pcm[i] = floatToPcm16(avg);
+                pcm[i] = floatToPcm16(avg * normGain);
             }
         }
         byte[] wav = encodeWavMono(pcm, sampleRate);
         String b64 = Base64.encodeToString(wav, Base64.NO_WRAP);
         JSONObject body = new JSONObject().put("audio", b64);
-        byte[] response = postJson(WORKER_BASE + "/stop-stt", body.toString(), 4000, 9000);
+        byte[] response = postJson(WORKER_BASE + "/stop-stt", body.toString(), 3500, 7000);
         JSONObject json = new JSONObject(new String(response, StandardCharsets.UTF_8));
         return json.optString("text", "").trim();
     }

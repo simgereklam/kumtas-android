@@ -1,60 +1,48 @@
 package tr.com.kumtas.yakut;
 
 import android.Manifest;
-import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Message;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
-import android.webkit.PermissionRequest;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
-import tr.com.kumtas.yakut.net.YakutApiClient;
+import tr.com.kumtas.yakut.ui.KumtasPagesView;
 
 /**
- * Kumtaş İnşaat | Yakut — Real Website UI (WebView) + Glitch-Free Native Full-Duplex Voice Assistant.
+ * Kumtaş İnşaat | Yakut — 100% Standalone Native Android App (ZERO WebView).
  *
- * Displays the authentic https://xn--kentseldnm-lcb7ea99k.com.tr/ website in full-screen WebView
- * while intercepting web-side Yakut scripts so native Android AEC, KWS, Whisper STT, and 48 kHz
- * Emel playback run with zero conflict and zero audio dropouts.
+ * All pages, 24 real Kumtaş WebP photos, and 198 studio Emel MP3 clips are bundled locally
+ * inside the APK for 0ms navigation, zero Chromium RAM/CPU overhead, and ultra-responsive
+ * full-duplex Turkish voice conversation (sus / dur / devam et / konuş).
  */
 public class MainActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 101;
-    private static final String SITE_HOST = "xn--kentseldnm-lcb7ea99k.com.tr";
-    private static final String SITE_BASE = YakutApiClient.SITE_ORIGIN + "/";
 
-    // Kumtaş website palette
     private static final int COLOR_NAVY_DARK = 0xFF06182C;
     private static final int COLOR_NAVY = 0xFF092340;
     private static final int COLOR_BLUE = 0xFF0755A6;
@@ -66,11 +54,12 @@ public class MainActivity extends Activity {
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private ConversationController controller;
+    private KumtasPagesView pagesView;
 
-    private WebView webView;
-    private ProgressBar webProgress;
-    private LinearLayout offlineBanner;
-    private LinearLayout chatDrawer;
+    private final Map<String, View> pageCache = new HashMap<>();
+    private final Map<String, Button> tabButtons = new LinkedHashMap<>();
+    private FrameLayout pageHost;
+    private HorizontalScrollView tabScroll;
     private ScrollView chatScroll;
     private LinearLayout chatContainer;
 
@@ -79,14 +68,15 @@ public class MainActivity extends Activity {
     private ProgressBar micLevelBar;
     private TextView liveHeardView;
     private TextView commandBanner;
-    private Button btnChatToggle;
     private Button btnMicToggle;
 
-    private String currentPageUrl = SITE_BASE;
-    private boolean chatDrawerOpen = false;
+    private String activeTab = KumtasPagesView.TAB_HOME;
     private boolean permissionInFlight = false;
     private boolean userStoppedMic = false;
     private Runnable clearBannerRunnable;
+
+    private int lastMeterProgress = -1;
+    private long lastMeterUiMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -95,8 +85,19 @@ public class MainActivity extends Activity {
         setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
         styleSystemBars();
 
+        pagesView = new KumtasPagesView(this, new KumtasPagesView.PageActionListener() {
+            @Override
+            public void onSpeakTopicKey(String topicKey) {
+                if (controller != null) controller.speakTopicByKey(topicKey);
+            }
+
+            @Override
+            public void onNavigateTab(String tabId) {
+                selectTab(tabId);
+            }
+        });
+
         buildUi();
-        setupWebView();
 
         controller = new ConversationController(this, new ConversationController.UiCallbacks() {
             @Override
@@ -107,6 +108,12 @@ public class MainActivity extends Activity {
             @Override
             public void onMicLevel(float level01) {
                 int progress = Math.max(0, Math.min(100, Math.round(level01 * 100f)));
+                long now = SystemClock.elapsedRealtime();
+                if (Math.abs(progress - lastMeterProgress) < 3 && (now - lastMeterUiMs) < 160L) {
+                    return;
+                }
+                lastMeterProgress = progress;
+                lastMeterUiMs = now;
                 uiHandler.post(() -> micLevelBar.setProgress(progress));
             }
 
@@ -114,7 +121,7 @@ public class MainActivity extends Activity {
             public void onPartialHeard(String partialText) {
                 uiHandler.post(() -> {
                     if (partialText == null || partialText.trim().isEmpty()) {
-                        liveHeardView.setText("Sesli komutlar: sus · dur · devam et · konuş");
+                        liveHeardView.setText("Komutlar: sus · dur · devam et · konuş");
                         liveHeardView.setTextColor(COLOR_MUTED_LIGHT);
                     } else {
                         liveHeardView.setText("Duyulan: " + partialText);
@@ -135,7 +142,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onNavigatePage(String pagePath) {
-                uiHandler.post(() -> navigateWebsitePage(pagePath));
+                uiHandler.post(() -> selectTab(mapPagePathToTab(pagePath)));
             }
 
             @Override
@@ -144,7 +151,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl(SITE_BASE);
+        selectTab(KumtasPagesView.TAB_HOME);
         ensureMicPermissionAndStart();
     }
 
@@ -160,114 +167,101 @@ public class MainActivity extends Activity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(COLOR_NAVY_DARK);
+        root.setBackgroundColor(0xFFF3F6FA);
         root.setFitsSystemWindows(true);
 
-        // ---- Main Area: Real Kumtaş Website WebView + Expandable Chat Drawer ----
-        FrameLayout webArea = new FrameLayout(this);
-        webArea.setBackgroundColor(Color.WHITE);
+        // ---- Top Native Header + Tab Bar ----
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.VERTICAL);
+        topBar.setBackgroundColor(COLOR_NAVY_DARK);
+        topBar.setPadding(dp(12), dp(8), dp(12), dp(8));
 
-        webView = new WebView(this);
-        webArea.addView(webView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        // Thin cyan page-load progress indicator at top of WebView
-        webProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        webProgress.setMax(100);
-        webProgress.setProgress(0);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            webProgress.setProgressTintList(ColorStateList.valueOf(COLOR_CYAN));
-            webProgress.setProgressBackgroundTintList(ColorStateList.valueOf(0x330755A6));
-        }
-        webProgress.setVisibility(View.GONE);
-        webArea.addView(webProgress, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP));
+        TextView appTitle = new TextView(this);
+        appTitle.setText("KUMTAŞ İNŞAAT · YAKUT");
+        appTitle.setTextColor(Color.WHITE);
+        appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        appTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        titleRow.addView(appTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Offline / network error retry banner
-        offlineBanner = new LinearLayout(this);
-        offlineBanner.setOrientation(LinearLayout.HORIZONTAL);
-        offlineBanner.setGravity(Gravity.CENTER_VERTICAL);
-        offlineBanner.setBackgroundColor(0xEE092340);
-        offlineBanner.setPadding(dp(12), dp(8), dp(12), dp(8));
-        offlineBanner.setVisibility(View.GONE);
-
-        TextView offlineText = new TextView(this);
-        offlineText.setText("Web sayfası yüklenemedi. Yakut çevrimdışı sesli yanıt vermeye devam eder.");
-        offlineText.setTextColor(Color.WHITE);
-        offlineText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        offlineBanner.addView(offlineText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button retryBtn = createPillButton("Tekrar Dene", COLOR_ORANGE, Color.WHITE);
-        retryBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        retryBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        retryBtn.setMinimumHeight(dp(32));
-        retryBtn.setOnClickListener(v -> {
-            offlineBanner.setVisibility(View.GONE);
-            webView.loadUrl(currentPageUrl != null ? currentPageUrl : SITE_BASE);
+        Button btnListenTab = createPillButton("Sayfayı Dinle", COLOR_BLUE, Color.WHITE);
+        btnListenTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnListenTab.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnListenTab.setMinimumHeight(dp(28));
+        btnListenTab.setOnClickListener(v -> {
+            if (controller != null) controller.speakTopicByKey(topicKeyForTab(activeTab));
         });
-        offlineBanner.addView(retryBtn);
-        webArea.addView(offlineBanner, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        titleRow.addView(btnListenTab);
+        topBar.addView(titleRow);
 
-        // Expandable Yakut Chat Drawer Overlay (hidden by default so full website is unobstructed)
-        chatDrawer = new LinearLayout(this);
-        chatDrawer.setOrientation(LinearLayout.VERTICAL);
-        chatDrawer.setBackground(topRoundedRect(0xF5F4F7FB, dp(16)));
-        chatDrawer.setElevation(dp(8));
-        chatDrawer.setVisibility(View.GONE);
+        // Scrollable 10-Tab Native Navigation Strip
+        tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setPadding(0, dp(8), 0, 0);
 
-        LinearLayout drawerHeader = new LinearLayout(this);
-        drawerHeader.setOrientation(LinearLayout.HORIZONTAL);
-        drawerHeader.setGravity(Gravity.CENTER_VERTICAL);
-        drawerHeader.setBackgroundColor(COLOR_NAVY);
-        drawerHeader.setPadding(dp(14), dp(9), dp(10), dp(9));
+        String[][] tabs = {
+                {KumtasPagesView.TAB_HOME, "Ana Sayfa"},
+                {KumtasPagesView.TAB_CHAT, "Sohbet"},
+                {KumtasPagesView.TAB_PROJECTS, "Projelerimiz"},
+                {KumtasPagesView.TAB_TRANSFORMATION, "Kentsel Dönüşüm"},
+                {KumtasPagesView.TAB_CORPORATE, "Kurumsal"},
+                {KumtasPagesView.TAB_SERVICES, "Hizmetler"},
+                {KumtasPagesView.TAB_DISTRICTS, "Bölgeler"},
+                {KumtasPagesView.TAB_MATERIALS, "Malzemeler"},
+                {KumtasPagesView.TAB_FAQ, "SSS"},
+                {KumtasPagesView.TAB_CONTACT, "İletişim"}
+        };
+        for (String[] t : tabs) {
+            final String id = t[0];
+            Button tb = createPillButton(t[1], 0xFF132F52, COLOR_MUTED_LIGHT);
+            tb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            tb.setPadding(dp(11), dp(5), dp(11), dp(5));
+            tb.setMinimumHeight(dp(30));
+            tb.setOnClickListener(v -> selectTab(id));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, dp(6), 0);
+            tabRow.addView(tb, lp);
+            tabButtons.put(id, tb);
+        }
+        tabScroll.addView(tabRow);
+        topBar.addView(tabScroll);
+        root.addView(topBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        TextView drawerTitle = new TextView(this);
-        drawerTitle.setText("Yakut Canlı Sohbet");
-        drawerTitle.setTextColor(Color.WHITE);
-        drawerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        drawerTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        drawerHeader.addView(drawerTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button closeDrawerBtn = createPillButton("Kapat", COLOR_BLUE, Color.WHITE);
-        closeDrawerBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        closeDrawerBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
-        closeDrawerBtn.setMinimumHeight(dp(30));
-        closeDrawerBtn.setOnClickListener(v -> setChatDrawerOpen(false));
-        drawerHeader.addView(closeDrawerBtn);
-        chatDrawer.addView(drawerHeader);
+        // ---- Main Native Content Host (0ms cached pages + Chat view) ----
+        pageHost = new FrameLayout(this);
+        pageHost.setBackgroundColor(0xFFF3F6FA);
 
         chatScroll = new ScrollView(this);
         chatScroll.setFillViewport(true);
         chatContainer = new LinearLayout(this);
         chatContainer.setOrientation(LinearLayout.VERTICAL);
-        chatContainer.setPadding(dp(12), dp(8), dp(12), dp(12));
+        chatContainer.setPadding(dp(12), dp(10), dp(12), dp(16));
         chatScroll.addView(chatContainer, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        chatDrawer.addView(chatScroll, new LinearLayout.LayoutParams(
+        pageCache.put(KumtasPagesView.TAB_CHAT, chatScroll);
+
+        root.addView(pageHost, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        int drawerHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.46f);
-        webArea.addView(chatDrawer, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, drawerHeight, Gravity.BOTTOM));
-
-        root.addView(webArea, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        // ---- Bottom Compact Native Yakut Voice Dock (Kumtaş Website Theme) ----
-        LinearLayout dock = new LinearLayout(this);
-        dock.setOrientation(LinearLayout.VERTICAL);
-        dock.setBackgroundColor(COLOR_NAVY_DARK);
-        dock.setPadding(dp(10), dp(7), dp(10), dp(8));
-        dock.setElevation(dp(8));
-
-        // Top subtle cyan accent hairline
+        // Subtle cyan accent line above voice dock
         View divider = new View(this);
         divider.setBackgroundColor(0x5500D9FF);
         root.addView(divider, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
 
-        // Row 1: Status pill + subtitle + Listen Page + Chat toggle
+        // ---- Persistent Native Yakut Voice Dock ----
+        LinearLayout dock = new LinearLayout(this);
+        dock.setOrientation(LinearLayout.VERTICAL);
+        dock.setBackgroundColor(COLOR_NAVY_DARK);
+        dock.setPadding(dp(10), dp(7), dp(10), dp(8));
+
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -286,32 +280,12 @@ public class MainActivity extends Activity {
         statusSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         statusSubtitle.setSingleLine(true);
         statusSubtitle.setEllipsize(TextUtils.TruncateAt.END);
-        statusSubtitle.setPadding(dp(7), 0, dp(6), 0);
-
-        Button btnListenPage = createPillButton("Dinle", COLOR_BLUE, Color.WHITE);
-        btnListenPage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        btnListenPage.setPadding(dp(9), dp(4), dp(9), dp(4));
-        btnListenPage.setMinimumHeight(dp(28));
-        btnListenPage.setOnClickListener(v -> {
-            if (controller != null) controller.speakPageSummary(currentPageUrl);
-        });
-
-        btnChatToggle = createPillButton("Sohbet", 0xFF153860, COLOR_CYAN);
-        btnChatToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        btnChatToggle.setPadding(dp(9), dp(4), dp(9), dp(4));
-        btnChatToggle.setMinimumHeight(dp(28));
-        btnChatToggle.setOnClickListener(v -> setChatDrawerOpen(!chatDrawerOpen));
+        statusSubtitle.setPadding(dp(7), 0, dp(4), 0);
 
         statusRow.addView(statusBadge);
         statusRow.addView(statusSubtitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams miniLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        miniLp.setMargins(dp(4), 0, 0, 0);
-        statusRow.addView(btnListenPage, miniLp);
-        statusRow.addView(btnChatToggle, miniLp);
         dock.addView(statusRow);
 
-        // Thin mic level meter
         micLevelBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         micLevelBar.setMax(100);
         micLevelBar.setProgress(0);
@@ -324,13 +298,12 @@ public class MainActivity extends Activity {
         barLp.setMargins(0, dp(5), 0, dp(4));
         dock.addView(micLevelBar, barLp);
 
-        // Live heard / command row
         LinearLayout heardRow = new LinearLayout(this);
         heardRow.setOrientation(LinearLayout.HORIZONTAL);
         heardRow.setGravity(Gravity.CENTER_VERTICAL);
 
         liveHeardView = new TextView(this);
-        liveHeardView.setText("Sesli komutlar: sus · dur · devam et · konuş");
+        liveHeardView.setText("Komutlar: sus · dur · devam et · konuş");
         liveHeardView.setTextColor(COLOR_MUTED_LIGHT);
         liveHeardView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         liveHeardView.setSingleLine(true);
@@ -351,7 +324,6 @@ public class MainActivity extends Activity {
         heardLp.setMargins(0, 0, 0, dp(6));
         dock.addView(heardRow, heardLp);
 
-        // Row 2: 4 compact voice control buttons
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         Button btnPause = createPillButton("Sus / Dur", COLOR_ORANGE, Color.WHITE);
@@ -384,179 +356,65 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private void setupWebView() {
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setLoadWithOverviewMode(true);
-        settings.setUseWideViewPort(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setSupportMultipleWindows(true);
-        settings.setJavaScriptCanOpenWindowsAutomatically(true);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    private void selectTab(String tabId) {
+        if (tabId == null || !tabButtons.containsKey(tabId)) {
+            tabId = KumtasPagesView.TAB_HOME;
         }
+        activeTab = tabId;
 
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                Uri uri = request != null ? request.getUrl() : null;
-                if (uri != null && isSiteHost(uri.getHost())) {
-                    String path = uri.getPath();
-                    if (path != null && (path.endsWith("/yakut-v9.js")
-                            || path.endsWith("/yakut-gemini-voice.js")
-                            || path.endsWith("/yakut-site-voice.js"))) {
-                        // Native Android Yakut handles all voice, KWS, and Emel audio; never load web voice scripts.
-                        return new WebResourceResponse(
-                                "application/javascript",
-                                "utf-8",
-                                new ByteArrayInputStream("/* handled natively by Kumtas Yakut APK */\n".getBytes(StandardCharsets.UTF_8))
-                        );
-                    }
-                }
-                return super.shouldInterceptRequest(view, request);
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request != null ? request.getUrl() : null;
-                return handleUriNavigation(uri);
-            }
-
-            @Override
-            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                super.onPageStarted(view, url, favicon);
-                if (url != null) currentPageUrl = url;
-                offlineBanner.setVisibility(View.GONE);
-                webProgress.setVisibility(View.VISIBLE);
-                webProgress.setProgress(15);
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                if (url != null) currentPageUrl = url;
-                webProgress.setVisibility(View.GONE);
-                injectMobilePolish(view);
-            }
-
-            @Override
-            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                super.onReceivedError(view, request, error);
-                if (request != null && request.isForMainFrame()) {
-                    webProgress.setVisibility(View.GONE);
-                    offlineBanner.setVisibility(View.VISIBLE);
-                }
-            }
-        });
-
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onProgressChanged(WebView view, int newProgress) {
-                if (newProgress >= 100) {
-                    webProgress.setVisibility(View.GONE);
-                } else {
-                    webProgress.setVisibility(View.VISIBLE);
-                    webProgress.setProgress(Math.max(10, newProgress));
-                }
-            }
-
-            @Override
-            public void onPermissionRequest(PermissionRequest request) {
-                // Keep microphone exclusively owned by native AudioRecord + hardware AEC.
-                if (request != null) {
-                    request.deny();
-                }
-            }
-
-            @Override
-            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                // Handle window.open(..., '_blank') such as the website's WhatsApp quote form cleanly.
-                WebView temp = new WebView(MainActivity.this);
-                temp.setWebViewClient(new WebViewClient() {
-                    @Override
-                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                        Uri u = req != null ? req.getUrl() : null;
-                        if (u != null) {
-                            if (isTrustedSiteUri(u)) {
-                                webView.loadUrl(u.toString());
-                            } else {
-                                openExternalUri(u);
-                            }
-                        }
-                        v.destroy();
-                        return true;
-                    }
-                });
-                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
-                transport.setWebView(temp);
-                resultMsg.sendToTarget();
-                return true;
-            }
-        });
-    }
-
-    private void injectMobilePolish(WebView view) {
-        String js = "(function(){"
-                + "document.documentElement.classList.add('kumtas-android-web');"
-                + "document.querySelectorAll('video').forEach(function(v){v.muted=true;v.defaultMuted=true;});"
-                + "})();";
-        view.evaluateJavascript(js, null);
-    }
-
-    private boolean handleUriNavigation(Uri uri) {
-        if (uri == null) return false;
-        if (isTrustedSiteUri(uri)) {
-            return false; // load inside WebView
+        View page = pageCache.get(tabId);
+        if (page == null) {
+            page = pagesView.buildPage(tabId);
+            pageCache.put(tabId, page);
         }
-        openExternalUri(uri);
-        return true;
-    }
+        pageHost.removeAllViews();
+        pageHost.addView(page, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-    private void navigateWebsitePage(String pagePath) {
-        if (pagePath == null || pagePath.trim().isEmpty()) return;
-        String clean = pagePath.trim();
-        while (clean.startsWith("/")) clean = clean.substring(1);
-        String targetUrl = SITE_BASE + clean;
-        if (currentPageUrl != null && currentPageUrl.startsWith(targetUrl)) {
-            return;
+        for (Map.Entry<String, Button> entry : tabButtons.entrySet()) {
+            boolean selected = entry.getKey().equals(tabId);
+            Button b = entry.getValue();
+            b.setBackground(roundedRect(selected ? COLOR_CYAN : 0xFF132F52, dp(10), 0, 0));
+            b.setTextColor(selected ? COLOR_NAVY_DARK : COLOR_MUTED_LIGHT);
+            if (selected) {
+                tabScroll.post(() -> tabScroll.smoothScrollTo(Math.max(0, b.getLeft() - dp(36)), 0));
+            }
         }
-        currentPageUrl = targetUrl;
-        setChatDrawerOpen(false);
-        webView.loadUrl(targetUrl);
-    }
-
-    private boolean isTrustedSiteUri(Uri uri) {
-        if (uri == null) return false;
-        String scheme = uri.getScheme();
-        if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) return false;
-        return isSiteHost(uri.getHost());
-    }
-
-    private boolean isSiteHost(String host) {
-        if (host == null) return false;
-        return SITE_HOST.equalsIgnoreCase(host) || ("www." + SITE_HOST).equalsIgnoreCase(host);
-    }
-
-    private void openExternalUri(Uri uri) {
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch (Exception ignored) {}
-    }
-
-    private void setChatDrawerOpen(boolean open) {
-        chatDrawerOpen = open;
-        chatDrawer.setVisibility(open ? View.VISIBLE : View.GONE);
-        btnChatToggle.setText(open ? "Siteye Dön" : "Sohbet");
-        btnChatToggle.setBackground(roundedRect(open ? COLOR_ORANGE : 0xFF153860, dp(8), 0, 0));
-        btnChatToggle.setTextColor(open ? Color.WHITE : COLOR_CYAN);
-        if (open) {
+        if (KumtasPagesView.TAB_CHAT.equals(tabId)) {
             chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private static String mapPagePathToTab(String pagePath) {
+        if (pagePath == null) return KumtasPagesView.TAB_HOME;
+        String p = pagePath.toLowerCase();
+        if (p.contains("projeler")) return KumtasPagesView.TAB_PROJECTS;
+        if (p.contains("kurumsal")) return KumtasPagesView.TAB_CORPORATE;
+        if (p.contains("malzeme")) return KumtasPagesView.TAB_MATERIALS;
+        if (p.contains("hizmet") || p.contains("imar")) return KumtasPagesView.TAB_SERVICES;
+        if (p.contains("bolge") || p.contains("bahcelievler") || p.contains("bagcilar")
+                || p.contains("bakirkoy") || p.contains("avcilar") || p.contains("esenler")
+                || p.contains("gungoren") || p.contains("kucukcekmece")
+                || p.contains("yenibosna") || p.contains("zeytinburnu")) {
+            return KumtasPagesView.TAB_DISTRICTS;
+        }
+        if (p.contains("kentsel-donusum")) return KumtasPagesView.TAB_TRANSFORMATION;
+        if (p.contains("sss")) return KumtasPagesView.TAB_FAQ;
+        if (p.contains("iletisim") || p.contains("basvuru")) return KumtasPagesView.TAB_CONTACT;
+        return KumtasPagesView.TAB_HOME;
+    }
+
+    private static String topicKeyForTab(String tabId) {
+        switch (tabId) {
+            case KumtasPagesView.TAB_PROJECTS: return "projelerimiz";
+            case KumtasPagesView.TAB_TRANSFORMATION: return "kentsel-donusum";
+            case KumtasPagesView.TAB_CORPORATE: return "kurumsal";
+            case KumtasPagesView.TAB_SERVICES: return "hizmetlerimiz";
+            case KumtasPagesView.TAB_DISTRICTS: return "bolgeler";
+            case KumtasPagesView.TAB_MATERIALS: return "malzeme-listesi";
+            case KumtasPagesView.TAB_FAQ: return "sss";
+            case KumtasPagesView.TAB_CONTACT: return "iletisim";
+            default: return "welcome";
         }
     }
 
@@ -620,13 +478,13 @@ public class MainActivity extends Activity {
         TextView bubble = new TextView(this);
         bubble.setText((fromUser ? "Siz: " : "Yakut: ") + text);
         bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        bubble.setPadding(dp(11), dp(8), dp(11), dp(8));
-        bubble.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f));
+        bubble.setPadding(dp(12), dp(9), dp(12), dp(9));
+        bubble.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.85f));
         if (fromUser) {
             bubble.setTextColor(Color.WHITE);
             bubble.setBackground(roundedRect(COLOR_BLUE, dp(14), 0, 0));
         } else {
-            bubble.setTextColor(0xFF06182C);
+            bubble.setTextColor(COLOR_NAVY_DARK);
             bubble.setBackground(roundedRect(Color.WHITE, dp(14), dp(1), 0xFFD4E1F0));
         }
 
@@ -636,7 +494,7 @@ public class MainActivity extends Activity {
         while (chatContainer.getChildCount() > 60) {
             chatContainer.removeViewAt(0);
         }
-        if (chatDrawerOpen) {
+        if (KumtasPagesView.TAB_CHAT.equals(activeTab)) {
             chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
         }
     }
@@ -651,25 +509,11 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
-        if (chatDrawerOpen) {
-            setChatDrawerOpen(false);
-            return;
-        }
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-            return;
-        }
-        super.onBackPressed();
-    }
-
-    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_RECORD_AUDIO) {
             permissionInFlight = false;
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                userStoppedMic = false;
                 controller.startSession();
             } else {
                 renderState(ConversationController.State.STOPPED, "Sesli sohbet için mikrofon izni gerekli");
@@ -680,33 +524,28 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.onResume();
-        if (!permissionInFlight && !userStoppedMic
-                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                && controller != null && !controller.isListening()) {
-            controller.startSession();
+        if (!userStoppedMic && controller != null && !controller.isListening()) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                controller.startSession();
+            }
         }
     }
 
     @Override
     protected void onPause() {
-        if (webView != null) webView.onPause();
-        if (!permissionInFlight && controller != null) {
+        super.onPause();
+        if (controller != null) {
             controller.stopSession();
         }
-        super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        super.onDestroy();
         if (controller != null) {
             controller.release();
+            controller = null;
         }
-        if (webView != null) {
-            webView.destroy();
-            webView = null;
-        }
-        super.onDestroy();
     }
 
     private Button createPillButton(String text, int bgColor, int textColor) {
@@ -716,39 +555,30 @@ public class MainActivity extends Activity {
         b.setTextColor(textColor);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setPadding(dp(6), dp(8), dp(6), dp(8));
-        b.setMinHeight(0);
-        b.setMinimumHeight(dp(38));
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
         b.setBackground(roundedRect(bgColor, dp(10), 0, 0));
+        b.setPadding(dp(8), dp(7), dp(8), dp(7));
+        b.setMinimumHeight(dp(36));
+        b.setMinimumWidth(0);
         return b;
     }
 
-    private LinearLayout.LayoutParams weightedBtnParams(int leftMargin, int rightMargin) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(leftMargin, 0, rightMargin, 0);
+    private LinearLayout.LayoutParams weightedBtnParams(int leftPx, int rightPx) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(leftPx, 0, rightPx, 0);
         return lp;
     }
 
-    private GradientDrawable roundedRect(int fillColor, int radiusPx, int strokeWidthPx, int strokeColor) {
+    private GradientDrawable roundedRect(int fill, int radiusPx, int strokePx, int strokeColor) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(fillColor);
+        d.setColor(fill);
         d.setCornerRadius(radiusPx);
-        if (strokeWidthPx > 0) {
-            d.setStroke(strokeWidthPx, strokeColor);
-        }
-        return d;
-    }
-
-    private GradientDrawable topRoundedRect(int fillColor, int radiusPx) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fillColor);
-        d.setCornerRadii(new float[]{radiusPx, radiusPx, radiusPx, radiusPx, 0, 0, 0, 0});
+        if (strokePx > 0) d.setStroke(strokePx, strokeColor);
         return d;
     }
 
     private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
     }
 }
