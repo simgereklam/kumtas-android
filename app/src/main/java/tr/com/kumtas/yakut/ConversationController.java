@@ -243,8 +243,9 @@ public final class ConversationController {
             setState(State.SPEAKING, "Devam ediyor — \"sus\" veya \"dur\" diyebilirsiniz");
             voicePlayer.speakSentences(held, this::fetchBundledOrLiveMp3);
         } else {
+            // Nothing paused to resume: return silently to IDLE_LISTENING instead of speaking
+            // "Efendim, dinliyorum." so a phantom resume can never start a self-talking loop.
             setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
-            speakQuickClip(knowledgeBase.getPhrase("dinliyorum", DEFAULT_WAKE));
         }
     }
 
@@ -276,11 +277,8 @@ public final class ConversationController {
         } else if (held != null) {
             setState(State.SPEAKING, "Konuşuyor — \"sus\" veya \"dur\" diyebilirsiniz");
             voicePlayer.speakSentences(held, this::fetchBundledOrLiveMp3);
-        } else if (previous == State.PAUSED_MUTED) {
+        } else if (previous == State.PAUSED_MUTED || previous == State.IDLE_LISTENING) {
             setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
-            speakQuickClip(knowledgeBase.getPhrase("dinliyorum", DEFAULT_WAKE));
-        } else if (previous == State.IDLE_LISTENING) {
-            speakQuickClip(knowledgeBase.getPhrase("dinliyorum", SPEAK_PROMPT_TEXT));
         }
     }
 
@@ -322,29 +320,20 @@ public final class ConversationController {
         State cur = state;
         long now = SystemClock.elapsedRealtime();
 
-        if (kw.equals("sus playback")) {
-            if (cur != State.SPEAKING && cur != State.THINKING) return false;
-            String own = CommandParser.normalize(voicePlayer.getCurrentSpokenText());
-            if (own.contains("su")) return false;
-            if (lastCommandAction == CommandParser.Action.PAUSE_STOP && now - lastCommandAtMs < 650) return true;
-            lastCommandAction = CommandParser.Action.PAUSE_STOP;
-            lastCommandAtMs = now;
-            Log.i(TAG, "Instant KWS playback sus-stem: " + rawKeyword);
-            triggerPauseStop();
-            return true;
-        }
         if (kw.equals("sus") || kw.equals("dur")) {
-            if (cur == State.PAUSED_MUTED) return true;
-            if (lastCommandAction == CommandParser.Action.PAUSE_STOP && now - lastCommandAtMs < 650) return true;
+            // Instant KWS stop only fires while Yakut is actively speaking or thinking;
+            // during IDLE_LISTENING, Whisper STT handles explicit stop commands without noise false-pauses.
+            if (cur != State.SPEAKING && cur != State.THINKING) return false;
+            if (lastCommandAction == CommandParser.Action.PAUSE_STOP && now - lastCommandAtMs < 800) return true;
             lastCommandAction = CommandParser.Action.PAUSE_STOP;
             lastCommandAtMs = now;
             Log.i(TAG, "Instant KWS stop: " + rawKeyword);
             triggerPauseStop();
             return true;
         }
-        if (kw.equals("devam et") || kw.equals("devam")) {
+        if (kw.equals("devam et")) {
             if (cur != State.PAUSED_MUTED) return false;
-            if (lastCommandAction == CommandParser.Action.RESUME && now - lastCommandAtMs < 650) return true;
+            if (lastCommandAction == CommandParser.Action.RESUME && now - lastCommandAtMs < 800) return true;
             lastCommandAction = CommandParser.Action.RESUME;
             lastCommandAtMs = now;
             Log.i(TAG, "Instant KWS resume: " + rawKeyword);
@@ -354,7 +343,7 @@ public final class ConversationController {
         if (kw.equals("konus")) {
             // Only instant-fire bare "konuş" when muted so "konuşma" while speaking is never hijacked.
             if (cur != State.PAUSED_MUTED) return false;
-            if (lastCommandAction == CommandParser.Action.SPEAK && now - lastCommandAtMs < 650) return true;
+            if (lastCommandAction == CommandParser.Action.SPEAK && now - lastCommandAtMs < 800) return true;
             lastCommandAction = CommandParser.Action.SPEAK;
             lastCommandAtMs = now;
             Log.i(TAG, "Instant KWS speak: " + rawKeyword);
@@ -423,18 +412,22 @@ public final class ConversationController {
             Log.i(TAG, "STT command [" + cmd.action + "] from: " + rawText);
 
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
-                triggerPauseStop();
+                if (!paused) {
+                    triggerPauseStop();
+                }
                 return;
             }
             if (cmd.action == CommandParser.Action.RESUME) {
-                if (paused || !speakingOrThinking) {
+                if (paused) {
                     triggerResume();
                 }
                 return;
             }
             if (cmd.action == CommandParser.Action.SPEAK) {
-                if (paused || !speakingOrThinking || !cmd.remainder.isEmpty()) {
+                if (!cmd.remainder.isEmpty()) {
                     triggerSpeak(cmd.remainder);
+                } else if (paused) {
+                    triggerSpeak("");
                 }
                 return;
             }

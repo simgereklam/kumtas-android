@@ -172,9 +172,26 @@ public final class CustomKwsRecognizer implements AutoCloseable {
 
     /**
      * Runs inference on the current 98-frame sliding mel window accumulated via {@link #feedSamples}.
+     * Enforces an explicit RMS energy gate before normalizing {@code row[m] - maxDb} so silence,
+     * room noise, and quiet speaker echo never trigger false positives.
      */
-    public synchronized String detectCurrentWindow(boolean assistantSpeaking, boolean assistantPaused) {
+    public synchronized String detectCurrentWindow(
+            boolean assistantSpeaking,
+            boolean assistantPaused,
+            float recentRms,
+            float minRms
+    ) {
         if (interpreter == null || melRingCount < NUM_FRAMES) return "";
+        if (!assistantSpeaking && !assistantPaused) {
+            streakClass = 0;
+            streakCount = 0;
+            return "";
+        }
+        if (recentRms < minRms) {
+            streakClass = 0;
+            streakCount = 0;
+            return "";
+        }
 
         float maxDb = -Float.MAX_VALUE;
         for (int t = 0; t < NUM_FRAMES; t++) {
@@ -183,6 +200,11 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 float db = row[m];
                 if (db > maxDb) maxDb = db;
             }
+        }
+        if (maxDb < -48f) {
+            streakClass = 0;
+            streakCount = 0;
+            return "";
         }
         for (int t = 0; t < NUM_FRAMES; t++) {
             float[] row = melRing[(melRingWrite + t) % NUM_FRAMES];
@@ -200,12 +222,32 @@ public final class CustomKwsRecognizer implements AutoCloseable {
      */
     public synchronized String detectCommand(float[] samples16k, boolean assistantSpeaking, boolean assistantPaused) {
         if (interpreter == null || samples16k == null || samples16k.length != 16000) return "";
+        if (!assistantSpeaking && !assistantPaused) {
+            streakClass = 0;
+            streakCount = 0;
+            return "";
+        }
+        double sumSq = 0;
+        for (float s : samples16k) sumSq += s * s;
+        float rms = (float) Math.sqrt(sumSq / samples16k.length);
+        float minRms = assistantSpeaking ? 0.045f : 0.030f;
+        if (rms < minRms) {
+            streakClass = 0;
+            streakCount = 0;
+            return "";
+        }
+
         float maxDb = -Float.MAX_VALUE;
         for (int t = 0; t < NUM_FRAMES; t++) {
             computeMelFrame(samples16k, t * HOP_LEN, melRing[t]);
             for (int m = 0; m < NUM_MELS; m++) {
                 if (melRing[t][m] > maxDb) maxDb = melRing[t][m];
             }
+        }
+        if (maxDb < -48f) {
+            streakClass = 0;
+            streakCount = 0;
+            return "";
         }
         for (int t = 0; t < NUM_FRAMES; t++) {
             float[] row = melRing[t];
@@ -232,33 +274,18 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        if (best == 3) { // DEVAM_ET
-            if (!assistantPaused) {
+        if (best == 3) { // DEVAM_ET — only valid when explicitly paused
+            if (!assistantPaused || assistantSpeaking) {
                 streakClass = 0;
                 streakCount = 0;
                 return "";
             }
-            if (scores[best] >= 0.62f) {
-                streakClass = 0;
-                streakCount = 0;
-                Log.i(TAG, "Detected [devam_et] score=" + String.format("%.2f", scores[best]));
+            if (scores[best] >= 0.94f) {
+                resetState();
+                Log.i(TAG, "Detected strong [devam_et] score=" + String.format("%.2f", scores[best]));
                 return LABELS[best];
             }
-            return "";
-        }
-
-        if (assistantSpeaking) {
-            // During speaker playback, accept either high confidence immediately OR 2 consecutive 100ms hits
-            // so single-frame sibilant echo never falsely cuts off Yakut.
-            float strongThresh = (best == 2) ? 0.68f : 0.78f;
-            float streakThresh = (best == 2) ? 0.55f : 0.65f;
-            if (scores[best] >= strongThresh) {
-                streakClass = 0;
-                streakCount = 0;
-                Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
-                return LABELS[best];
-            }
-            if (scores[best] >= streakThresh) {
+            if (scores[best] >= 0.85f) {
                 if (streakClass == best) {
                     streakCount++;
                 } else {
@@ -266,9 +293,8 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                     streakCount = 1;
                 }
                 if (streakCount >= 2) {
-                    streakClass = 0;
-                    streakCount = 0;
-                    Log.i(TAG, "Detected playback confirmed [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
+                    resetState();
+                    Log.i(TAG, "Detected confirmed [devam_et] score=" + String.format("%.2f", scores[best]));
                     return LABELS[best];
                 }
                 return "";
@@ -278,12 +304,33 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        float idleThresh = (best == 2) ? 0.66f : 0.76f;
-        if (scores[best] >= idleThresh) {
+        // SUS (2) / DUR (1) — instant KWS only active while Yakut is speaking
+        if (!assistantSpeaking) {
             streakClass = 0;
             streakCount = 0;
-            Log.i(TAG, "Detected [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
+            return "";
+        }
+
+        float strongThresh = (best == 2) ? 0.94f : 0.95f;
+        float streakThresh = (best == 2) ? 0.86f : 0.88f;
+        if (scores[best] >= strongThresh) {
+            resetState();
+            Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
             return LABELS[best];
+        }
+        if (scores[best] >= streakThresh) {
+            if (streakClass == best) {
+                streakCount++;
+            } else {
+                streakClass = best;
+                streakCount = 1;
+            }
+            if (streakCount >= 2) {
+                resetState();
+                Log.i(TAG, "Detected playback confirmed [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
+                return LABELS[best];
+            }
+            return "";
         }
         streakClass = 0;
         streakCount = 0;

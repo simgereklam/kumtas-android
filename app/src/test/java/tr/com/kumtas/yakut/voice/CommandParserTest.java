@@ -36,6 +36,12 @@ public class CommandParserTest {
         CommandParser.ParsedCommand inQuestion = CommandParser.parse(
                 "su tesisatı yenileniyor mu", false, false, false, "");
         assertEquals(CommandParser.Action.NONE, inQuestion.action);
+
+        for (String falseEcho : new String[]{"ses", "tur", "nur", "duru", "sos"}) {
+            CommandParser.ParsedCommand echoCmd = CommandParser.parse(
+                    falseEcho, false, true, false, "Kumtaş İnşaat projeleri hakkında bilgi veriyorum.");
+            assertEquals("Echo fragment must not stop playback: " + falseEcho, CommandParser.Action.NONE, echoCmd.action);
+        }
     }
 
     @Test
