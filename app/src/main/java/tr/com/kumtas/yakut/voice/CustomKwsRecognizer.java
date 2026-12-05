@@ -142,6 +142,15 @@ public final class CustomKwsRecognizer implements AutoCloseable {
     }
 
     /**
+     * Clears only the multi-frame streak without wiping the rolling 1-second mel window,
+     * so KWS stays immediately responsive across play/pause transitions with zero 1-second blind gap.
+     */
+    public synchronized void clearStreak() {
+        streakClass = 0;
+        streakCount = 0;
+    }
+
+    /**
      * Incrementally ingests a 16 kHz audio chunk (e.g. 512 samples / 32ms) and computes
      * only the newly completed 10ms mel-spectrogram frames (~3 FFTs per 32ms chunk).
      */
@@ -201,7 +210,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 if (db > maxDb) maxDb = db;
             }
         }
-        if (maxDb < -58f) {
+        if (maxDb < -62f) {
             streakClass = 0;
             streakCount = 0;
             return "";
@@ -230,7 +239,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
         double sumSq = 0;
         for (float s : samples16k) sumSq += s * s;
         float rms = (float) Math.sqrt(sumSq / samples16k.length);
-        float minRms = assistantSpeaking ? 0.014f : 0.008f;
+        float minRms = assistantSpeaking ? 0.012f : 0.006f;
         if (rms < minRms) {
             streakClass = 0;
             streakCount = 0;
@@ -244,7 +253,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 if (melRing[t][m] > maxDb) maxDb = melRing[t][m];
             }
         }
-        if (maxDb < -58f) {
+        if (maxDb < -62f) {
             streakClass = 0;
             streakCount = 0;
             return "";
@@ -280,12 +289,12 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 streakCount = 0;
                 return "";
             }
-            if (scores[best] >= 0.74f) {
+            if (scores[best] >= 0.65f) {
                 resetState();
                 Log.i(TAG, "Detected strong [devam_et] score=" + String.format("%.2f", scores[best]));
                 return LABELS[best];
             }
-            if (scores[best] >= 0.62f) {
+            if (scores[best] >= 0.52f) {
                 if (streakClass == best) {
                     streakCount++;
                 } else {
@@ -311,8 +320,8 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        float strongThresh = (best == 2) ? 0.78f : 0.80f;
-        float streakThresh = (best == 2) ? 0.66f : 0.68f;
+        float strongThresh = (best == 2) ? 0.72f : 0.74f;
+        float streakThresh = (best == 2) ? 0.58f : 0.60f;
         if (scores[best] >= strongThresh) {
             resetState();
             Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));

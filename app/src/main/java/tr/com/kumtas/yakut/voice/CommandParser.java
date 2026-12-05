@@ -67,7 +67,9 @@ public final class CommandParser {
     );
 
     private static final Set<String> PAUSED_RESUME_TWINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "devam", "deva", "devan", "devam e"
+            "devam", "deva", "devan", "devam e", "devamet", "deva met", "demet", "devam eti",
+            "devam etti", "devam ettir", "devam etsene", "devam ed", "tamam et", "devam ediyorum",
+            "devam ediyor", "devam edebilir", "devam etmek", "devam edelim"
     )));
 
     private static final Pattern EXPLICIT_SPEAK_EXACT = Pattern.compile(
@@ -79,7 +81,7 @@ public final class CommandParser {
     );
 
     private static final Set<String> PAUSED_SPEAK_TWINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "konus", "konis", "konu", "kous"
+            "konus", "konis", "konu", "kous", "konusabilir", "konusmaya basla"
     )));
 
     private static final Set<String> WHISPER_HALLUCINATIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
@@ -227,8 +229,10 @@ public final class CommandParser {
                 return new ParsedCommand(Action.RESUME, matched, "");
             }
         }
-        if (assistantPaused && PAUSED_RESUME_TWINS.contains(core)) {
-            return new ParsedCommand(Action.RESUME, core, "");
+        if (assistantPaused) {
+            if (PAUSED_RESUME_TWINS.contains(core) || core.contains("devam") || core.contains("kaldigin yerden")) {
+                return new ParsedCommand(Action.RESUME, core, "");
+            }
         }
 
         // 3. PRIORITY THREE: SPEAK ("konuş", "anlat", ...)
@@ -241,8 +245,13 @@ public final class CommandParser {
                 }
             }
         }
-        if (!isPartial && assistantPaused && PAUSED_SPEAK_TWINS.contains(core)) {
-            return new ParsedCommand(Action.SPEAK, core, "");
+        if (!isPartial && assistantPaused) {
+            if (PAUSED_SPEAK_TWINS.contains(core)) {
+                return new ParsedCommand(Action.SPEAK, core, "");
+            }
+            if (core.startsWith("konus") && !core.startsWith("konusma") && core.split(" ").length <= 2) {
+                return new ParsedCommand(Action.SPEAK, core, "");
+            }
         }
         if (!isPartial) {
             Matcher speakWithRest = SPEAK_PREFIX_WITH_QUESTION.matcher(norm);

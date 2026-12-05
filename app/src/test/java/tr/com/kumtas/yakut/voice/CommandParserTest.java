@@ -60,7 +60,8 @@ public class CommandParserTest {
     public void recognizesDevamEtInPausedAndNormalStates() {
         String[] resumes = {
                 "devam et", "Devam et.", "yakut devam et", "tamam devam et",
-                "devam edin", "kaldığın yerden devam et", "devam"
+                "devam edin", "kaldığın yerden devam et", "devam",
+                "devam etsene", "devam ettir", "devam eti", "deva met", "demet", "devam ediyor"
         };
         for (String phrase : resumes) {
             CommandParser.ParsedCommand cmd = CommandParser.parse(phrase, true, false, true, "");

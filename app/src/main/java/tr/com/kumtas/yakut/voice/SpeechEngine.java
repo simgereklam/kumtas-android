@@ -44,7 +44,7 @@ public final class SpeechEngine {
     private static final String TAG = "YakutSpeechEngine";
     private static final int SAMPLE_RATE = 16000;
     private static final int WINDOW_SAMPLES = 512; // 32ms (required by Silero VAD v5)
-    private static final long BARGE_IN_GRACE_MS = 550L;
+    private static final long BARGE_IN_GRACE_MS = 400L;
 
     public interface Listener {
         void onEngineReady();
@@ -230,8 +230,8 @@ public final class SpeechEngine {
                     model.setNumThreads(1);
                     kwsCfg.setMaxActivePaths(4);
                     kwsCfg.setKeywordsFile("seda/keywords.txt");
-                    kwsCfg.setKeywordsScore(2.4f);
-                    kwsCfg.setKeywordsThreshold(0.24f);
+                    kwsCfg.setKeywordsScore(2.6f);
+                    kwsCfg.setKeywordsThreshold(0.20f);
                     kwsCfg.setNumTrailingBlanks(1);
                     kws = new KeywordSpotter(assets, kwsCfg);
                     Log.i(TAG, "Sherpa KeywordSpotter ready");
@@ -297,14 +297,15 @@ public final class SpeechEngine {
                 listener.onMicStarted();
 
                 short[] raw = new short[WINDOW_SAMPLES];
+                float[] linearFrame = new float[WINDOW_SAMPLES];
                 float[] frame = new float[WINDOW_SAMPLES];
                 long nextCustomKwsMs = 0L;
                 long lastCustomKwsFireMs = 0L;
 
-                // 192ms pre-roll (6 x 512 samples) + 576ms post-trigger = 768ms playback barge-in clip
+                // 192ms pre-roll (6 x 512 samples) + 448ms post-trigger = 640ms fast playback barge-in clip
                 float[] playbackPreRoll = new float[WINDOW_SAMPLES * 6];
                 int preRollWrite = 0;
-                float[] bargeInBuf = new float[WINDOW_SAMPLES * 24];
+                float[] bargeInBuf = new float[WINDOW_SAMPLES * 20];
                 int bargeInLen = 0;
                 boolean capturingBargeIn = false;
                 float playbackEchoFloor = 0.010f;
@@ -338,8 +339,10 @@ public final class SpeechEngine {
                         prevPausedNow = pausedNow;
                         vad.clear();
                         vad.reset();
+                        // Clear streak only — keep the rolling 1-second mel window warm so there is
+                        // ZERO 1-second blind gap right after playback starts or pauses!
                         if (customKws != null) {
-                            customKws.resetState();
+                            customKws.clearStreak();
                         }
                         if (kws != null && kwsStream != null) {
                             kws.reset(kwsStream);
@@ -349,20 +352,22 @@ public final class SpeechEngine {
                         spikeConsecutive = 0;
                         playbackEchoFloor = 0.010f;
                         recentPeakRms = 0f;
-                        nextCustomKwsMs = now + 180L;
+                        nextCustomKwsMs = now + 80L;
                         if (playbackJustEnded) {
                             // Suppress speaker tail acoustic decay so it never triggers a ghost VAD clip.
-                            suppressVadUntilMs = Math.max(suppressVadUntilMs, now + 200L);
+                            suppressVadUntilMs = Math.max(suppressVadUntilMs, now + 180L);
                         }
                     }
 
                     // Continuous C-infinity tanh soft-clipping (zero waveform discontinuity at any amplitude).
-                    float gain = playingNow ? 2.10f : 2.60f;
+                    float gain = playingNow ? 2.15f : 2.65f;
                     double sumSq = 0;
                     int zeroCrossings = 0;
                     float prevSample = 0f;
                     for (int i = 0; i < WINDOW_SAMPLES; i++) {
-                        float v = (float) Math.tanh((raw[i] / 32768f) * gain);
+                        float lin = raw[i] / 32768f;
+                        linearFrame[i] = lin;
+                        float v = (float) Math.tanh(lin * gain);
                         frame[i] = v;
                         sumSq += v * v;
                         if (i > 0 && ((v >= 0f && prevSample < 0f) || (v < 0f && prevSample >= 0f))) {
@@ -382,34 +387,36 @@ public final class SpeechEngine {
                         listener.onMicLevel(Math.min(1.0f, rms * 8.5f));
                     }
 
+                    // Always feed incremental linear PCM to CustomKwsRecognizer (~0.15ms/chunk)
+                    // so it stays 100% warm across state transitions and matches training PCM exactly.
+                    if (customKws != null && customKws.isReady()) {
+                        customKws.feedSamples(linearFrame, WINDOW_SAMPLES);
+                    }
+
                     boolean pastGrace = !playingNow || (now - playbackStartedAtMs >= BARGE_IN_GRACE_MS);
 
                     // Calibrate smoothed playback echo floor during the initial grace window.
                     if (playingNow && !pastGrace && rms >= 0.004f) {
                         playbackEchoFloor = playbackEchoFloor * 0.85f + rms * 0.15f;
-                        if (playbackEchoFloor > 0.08f) playbackEchoFloor = 0.08f;
+                        if (playbackEchoFloor > 0.075f) playbackEchoFloor = 0.075f;
                     }
 
-                    // Instant KWS is only active during SPEAKING (sus/dur) or PAUSED_MUTED (devam et/konuş).
+                    // Instant KWS is active during SPEAKING (sus/dur) and PAUSED_MUTED (devam et/konuş).
                     // During IDLE_LISTENING, Silero VAD + Whisper handles full sentences cleanly.
                     boolean needInstantKws = playingNow || pausedNow;
 
-                    if (needInstantKws && customKws != null && customKws.isReady()) {
-                        customKws.feedSamples(frame, WINDOW_SAMPLES);
-                    }
-
                     // Calibrated for Android VOICE_COMMUNICATION mics (e.g. Redmi/Xiaomi quiet raw PCM):
-                    // dead silence is ~0.001-0.004, normal voice is 0.010-0.040.
+                    // dead silence is ~0.001-0.003, normal voice is 0.008-0.040.
                     float kwsMinRms = playingNow
-                            ? Math.max(0.014f, playbackEchoFloor * 1.35f)
-                            : 0.008f;
+                            ? Math.max(0.012f, playbackEchoFloor * 1.25f)
+                            : 0.006f;
                     boolean kwsEnergyOk = needInstantKws && recentPeakRms >= kwsMinRms;
 
-                    // 1A. Custom-trained Turkish CNN KWS (incremental mel window, every 100ms, RMS-gated)
+                    // 1A. Custom-trained Turkish CNN KWS (incremental mel window, every 80ms, RMS-gated)
                     if (needInstantKws && customKws != null && customKws.isReady() && customKws.hasFullWindow()
                             && pastGrace && kwsEnergyOk
-                            && now >= nextCustomKwsMs && now - lastCustomKwsFireMs >= 650L) {
-                        nextCustomKwsMs = now + 100L;
+                            && now >= nextCustomKwsMs && now - lastCustomKwsFireMs >= 550L) {
+                        nextCustomKwsMs = now + 80L;
                         String customCmd = customKws.detectCurrentWindow(playingNow, pausedNow, recentPeakRms, kwsMinRms);
                         if (!customCmd.isEmpty()) {
                             lastCustomKwsFireMs = now;
@@ -422,7 +429,7 @@ public final class SpeechEngine {
                                 capturingBargeIn = false;
                                 bargeInLen = 0;
                                 spikeConsecutive = 0;
-                                suppressVadUntilMs = now + 380L;
+                                suppressVadUntilMs = now + 350L;
                                 if (prevSpeechActive) {
                                     prevSpeechActive = false;
                                     listener.onSpeechActivity(false);
@@ -450,7 +457,7 @@ public final class SpeechEngine {
                                     capturingBargeIn = false;
                                     bargeInLen = 0;
                                     spikeConsecutive = 0;
-                                    suppressVadUntilMs = now + 380L;
+                                    suppressVadUntilMs = now + 350L;
                                     if (prevSpeechActive) {
                                         prevSpeechActive = false;
                                         listener.onSpeechActivity(false);
@@ -465,12 +472,11 @@ public final class SpeechEngine {
                         continue;
                     }
 
-                    // 2A. During PLAYBACK: Quota-safe Barge-In Slicer (only unmistakable loud near-field bursts,
-                    // 2.2s cooldown so /stop-stt 15 req/min quota is NEVER burned by speaker echo).
+                    // 2A. During PLAYBACK: Fast 640ms Barge-In Slicer safety net (1.5s cooldown keeps /stop-stt quota safe)
                     if (playingNow) {
                         if (pastGrace) {
-                            boolean strongSibilant = zcr >= 0.28f && rms >= Math.max(0.016f, playbackEchoFloor * 1.75f);
-                            boolean voiceSpike = rms >= Math.max(0.024f, playbackEchoFloor * 1.90f);
+                            boolean strongSibilant = zcr >= 0.27f && rms >= Math.max(0.014f, playbackEchoFloor * 1.45f);
+                            boolean voiceSpike = rms >= Math.max(0.018f, playbackEchoFloor * 1.55f);
                             if (!capturingBargeIn) {
                                 if (!voiceSpike && !strongSibilant) {
                                     spikeConsecutive = 0;
@@ -480,10 +486,10 @@ public final class SpeechEngine {
                                         playbackEchoFloor = playbackEchoFloor * 0.99f + rms * 0.01f;
                                     }
                                     if (playbackEchoFloor < 0.008f) playbackEchoFloor = 0.008f;
-                                    if (playbackEchoFloor > 0.08f) playbackEchoFloor = 0.08f;
+                                    if (playbackEchoFloor > 0.075f) playbackEchoFloor = 0.075f;
                                 } else {
                                     spikeConsecutive++;
-                                    if (spikeConsecutive >= 3 && now - lastBargeInSentMs >= 2200L) {
+                                    if (spikeConsecutive >= 2 && now - lastBargeInSentMs >= 1500L) {
                                         spikeConsecutive = 0;
                                         capturingBargeIn = true;
                                         int first = playbackPreRoll.length - preRollWrite;

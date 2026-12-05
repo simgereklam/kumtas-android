@@ -174,9 +174,25 @@ public final class Mp3Decoder {
 
         int outLen = end - start + 1;
         short[] trimmed = new short[outLen];
-        float gain = peak > 0 ? Math.min(1.65f, 22000f / peak) : 1.0f;
+        double sumSq = 0;
+        for (int i = 0; i < outLen; i++) {
+            double s = mono[start + i];
+            sumSq += s * s;
+        }
+        float rms = (float) Math.sqrt(sumSq / Math.max(1, outLen));
+        // Loud, rich speech output for speakerphone (RMS target ~7800, soft-limited smoothly under 31500).
+        float rmsGain = rms > 200f ? (7800f / rms) : 1.0f;
+        float peakGain = peak > 0 ? (30500f / peak) : 1.0f;
+        float gain = Math.min(2.8f, Math.max(peakGain, Math.min(rmsGain, peakGain * 1.35f)));
         for (int i = 0; i < outLen; i++) {
             float v = mono[start + i] * gain;
+            // Smooth soft-knee limiter above 27500 prevents any harsh digital clipping while staying loud.
+            float abs = Math.abs(v);
+            if (abs > 27500f) {
+                float excess = (abs - 27500f) / 5000f;
+                float limited = 27500f + (float) (4500.0 * Math.tanh(excess));
+                v = v >= 0f ? limited : -limited;
+            }
             if (v > 32767f) v = 32767f;
             else if (v < -32768f) v = -32768f;
             trimmed[i] = (short) v;

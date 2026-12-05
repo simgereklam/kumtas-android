@@ -70,15 +70,20 @@ jobs:
           # Dedicated KeywordSpotter file with echo-safe per-keyword boost & threshold.
           # IMPORTANT: @label MUST NOT contain spaces (Sherpa-ONNX splits lines on whitespace!).
           kw_specs = [
-              ('sus', 2.6, 0.25, 'sus'),
-              ('susun', 2.4, 0.25, 'sus'),
-              ('sussana', 2.4, 0.25, 'sus'),
-              ('konuşma', 2.5, 0.25, 'sus'),
-              ('dur', 2.6, 0.26, 'dur'),
-              ('durun', 2.4, 0.26, 'dur'),
-              ('devam et', 2.6, 0.22, 'devam_et'),
-              ('konuş', 2.4, 0.24, 'konus'),
-              ('konuşabilirsin', 2.4, 0.24, 'konus'),
+              ('sus', 2.8, 0.22, 'sus'),
+              ('susun', 2.5, 0.24, 'sus'),
+              ('sussana', 2.5, 0.24, 'sus'),
+              ('konuşma', 2.7, 0.22, 'sus'),
+              ('dur', 2.8, 0.23, 'dur'),
+              ('durun', 2.5, 0.24, 'dur'),
+              ('dursana', 2.5, 0.24, 'dur'),
+              ('bekle', 2.4, 0.25, 'dur'),
+              ('devam et', 2.8, 0.18, 'devam_et'),
+              ('devam', 2.4, 0.24, 'devam_et'),
+              ('devam edin', 2.6, 0.20, 'devam_et'),
+              ('devam edelim', 2.6, 0.20, 'devam_et'),
+              ('konuş', 2.6, 0.20, 'konus'),
+              ('konuşabilirsin', 2.5, 0.20, 'konus'),
           ]
           kw_lines = []
           for word, score, thresh, label in kw_specs:

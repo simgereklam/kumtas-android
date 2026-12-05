@@ -71,6 +71,7 @@ public final class VoiceAudioSession {
     }
 
     private void routeCommunicationOutput() {
+        boolean wantSpeaker = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 List<AudioDeviceInfo> devices = audioManager.getAvailableCommunicationDevices();
@@ -89,6 +90,7 @@ public final class VoiceAudioSession {
                         speaker = dev;
                     }
                 }
+                wantSpeaker = (external == null);
                 AudioDeviceInfo chosen = external != null ? external : speaker;
                 if (chosen != null) {
                     AudioDeviceInfo current = audioManager.getCommunicationDevice();
@@ -96,12 +98,19 @@ public final class VoiceAudioSession {
                         audioManager.setCommunicationDevice(chosen);
                     }
                 }
+                // On Xiaomi MIUI/HyperOS (API 31-34), also assert setSpeakerphoneOn so audio never
+                // silently drops back to the quiet earpiece when a new AudioTrack starts.
+                try {
+                    if (audioManager.isSpeakerphoneOn() != wantSpeaker) {
+                        audioManager.setSpeakerphoneOn(wantSpeaker);
+                    }
+                } catch (Exception ignored) {}
                 return;
             } catch (Exception e) {
                 Log.w(TAG, "API 31+ setCommunicationDevice fallback", e);
             }
         }
-        boolean wantSpeaker = !hasExternalHeadsetLegacy();
+        wantSpeaker = !hasExternalHeadsetLegacy();
         try {
             if (audioManager.isSpeakerphoneOn() != wantSpeaker) {
                 audioManager.setSpeakerphoneOn(wantSpeaker);
@@ -132,9 +141,9 @@ public final class VoiceAudioSession {
         try {
             int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
             int cur = audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
-            int minComfortable = Math.max(1, Math.round(max * 0.75f));
-            if (cur < Math.round(max * 0.55f)) {
-                audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, minComfortable, 0);
+            int loudTarget = Math.max(1, Math.round(max * 0.95f));
+            if (cur < Math.round(max * 0.85f)) {
+                audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, loudTarget, 0);
             }
         } catch (Exception e) {
             Log.w(TAG, "ensureAudibleVoiceVolume failed", e);
