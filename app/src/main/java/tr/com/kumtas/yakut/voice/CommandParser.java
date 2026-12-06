@@ -108,12 +108,12 @@ public final class CommandParser {
 
     private static final Pattern WAKE_WORD_PREFIX = Pattern.compile(
             "^(?:(?:hey|alo|merhaba|merhabalar|selam|selamlar|efendim|sayin|lutfen|hadi|haydi|tamam|peki|simdi)\\s+)*"
-                    + "(?:yakut|yakut[a-z]?|yakup|ya\\s+kut|yaku)(?:\\s+(?:bey|hanim|asistan))?"
+                    + "(?:yakut|yakut[a-z]?|yakup|yakud|yakit|yagut|yagup|ya\\s+kut|ya\\s+gut|ya\\s+kit|yaku)(?:\\s+(?:bey|hanim|asistan))?"
                     + "(?:\\s+(.*))?$"
     );
 
     private static final Pattern WAKE_WORD_ANYWHERE = Pattern.compile(
-            "(?:^|\\s)(?:yakut|yakup|ya\\s+kut)(?:$|\\s)"
+            "(?:^|\\s)(?:yakut|yakup|yakud|yakit|yagut|yagup|ya\\s+kut|ya\\s+gut|ya\\s+kit)(?:$|\\s)"
     );
 
     private static final String[] KUMTAS_DOMAIN_KEYWORDS = {
@@ -130,8 +130,8 @@ public final class CommandParser {
 
     /**
      * Detects whether the user addressed "Yakut" (including common Whisper phonetic spellings
-     * such as "yakup", "yaküt", "ya kut") and strips the wake phrase so the remainder can be
-     * answered directly (e.g. "Yakut, kira yardımı ne kadar?" -> remainder "kira yardımı ne kadar?").
+     * such as "ya gut", "yakup", "yaküt", "ya kut", "yagut") and strips the wake phrase so the
+     * remainder can be answered directly (e.g. "Yakut, kira yardımı ne kadar?" -> "kira yardımı ne kadar?").
      */
     public static WakeWordResult extractWakeWord(String rawText) {
         if (rawText == null || rawText.trim().isEmpty()) {
@@ -145,7 +145,7 @@ public final class CommandParser {
         if (m.matches()) {
             String stripped = rawText.trim().replaceFirst(
                     "(?iu)^(?:(?:hey|alo|merhaba|merhabalar|selam|selamlar|efendim|sayın|sayin|lütfen|lutfen|hadi|haydi|tamam|peki|şimdi|simdi)[\\s,!?.:;-]+)*"
-                            + "(?:yakut|yaküt|yakup|ya\\s+kut|yaku)(?:[\\s,!?.:;-]+(?:bey|hanım|hanim|asistan))?[\\s,!?.:;-]*",
+                            + "(?:yakut|yaküt|yakup|yakud|yakıt|yakit|yagut|yagüt|yagup|ya\\s+kut|ya\\s+gut|ya\\s+güt|ya\\s+kıt|yaku)(?:[\\s,!?.:;-]+(?:bey|hanım|hanim|asistan))?[\\s,!?.:;-]*",
                     ""
             ).trim();
             return new WakeWordResult(true, stripped);
@@ -153,7 +153,7 @@ public final class CommandParser {
         // Also allow "... Yakut" at the end of a question (e.g. "Kira yardımı ne kadar Yakut?")
         if (WAKE_WORD_ANYWHERE.matcher(norm).find()) {
             String stripped = rawText.replaceAll(
-                    "(?iu)(?:^|[\\s,!?.:;-]+)(?:hey\\s+|alo\\s+)?(?:yakut|yaküt|yakup|ya\\s+kut)(?:\\s+(?:bey|hanım|hanim))?(?=$|[\\s,!?.:;-]+)",
+                    "(?iu)(?:^|[\\s,!?.:;-]+)(?:hey\\s+|alo\\s+)?(?:yakut|yaküt|yakup|yakud|yakıt|yakit|yagut|yagüt|yagup|ya\\s+kut|ya\\s+gut|ya\\s+güt|ya\\s+kıt)(?:\\s+(?:bey|hanım|hanim))?(?=$|[\\s,!?.:;-]+)",
                     " "
             ).replaceAll("\\s+", " ").trim();
             return new WakeWordResult(true, stripped);

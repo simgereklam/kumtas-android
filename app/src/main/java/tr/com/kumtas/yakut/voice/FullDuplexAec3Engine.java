@@ -616,9 +616,9 @@ public final class FullDuplexAec3Engine {
                     }
 
                     // ---- C1. Instant Local Turkish KWS CNN on Post-AEC Clean Audio (every 80ms) ----
+                    // Active ONLY for playback "dur"/"sus" and paused "devam et" (never wakes on TV standby noise).
                     boolean allowPlaybackKws = audioPlayingNow && bargeIn.isPastGrace(now, aecErleDb);
-                    boolean standbyNow = !audioPlayingNow && !pausedNow && wakeWordStandby && !inUtterance;
-                    boolean needInstantKws = allowPlaybackKws || pausedNow || standbyNow;
+                    boolean needInstantKws = allowPlaybackKws || pausedNow;
                     if (needInstantKws && (frameCounter % 8 == 0)
                             && customKws != null && customKws.isReady() && customKws.hasFullWindow()
                             && (now - lastKwsFireMs) >= 600L) {
@@ -632,14 +632,12 @@ public final class FullDuplexAec3Engine {
                                         Math.max(bargeIn.getCleanEchoFloor() * 3.8f, bargeIn.getRecentRawPeakRms() * 0.68f)
                                 );
                             }
-                        } else if (standbyNow) {
-                            kwsMinRms = Math.max(0.012f, idleNoiseFloor * 2.6f);
                         } else {
                             kwsMinRms = Math.max(0.006f, idleNoiseFloor * 2.0f);
                         }
                         if (recentCleanPeakRms >= kwsMinRms) {
                             String cmd = customKws.detectCurrentWindow(
-                                    audioPlayingNow, pausedNow, standbyNow, recentCleanPeakRms, kwsMinRms);
+                                    audioPlayingNow, pausedNow, false, recentCleanPeakRms, kwsMinRms);
                             if (!cmd.isEmpty()) {
                                 lastKwsFireMs = now;
                                 if ("dur".equals(cmd) || "sus".equals(cmd)) {

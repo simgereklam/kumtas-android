@@ -188,9 +188,9 @@ public class MainActivity extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView appTitle = new TextView(this);
-        appTitle.setText("KUMTAŞ İNŞAAT · YAKUT");
+        appTitle.setText("KUMTAŞ · YAKUT v6.3");
         appTitle.setTextColor(Color.WHITE);
-        appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
         titleRow.addView(appTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 

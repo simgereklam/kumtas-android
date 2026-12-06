@@ -171,10 +171,21 @@ public class CommandParserTest {
         assertTrue(trailing.matched);
         assertTrue(trailing.remainder.contains("Projeleriniz neler"));
 
-        // Outside/TV voices from screenshot must be strictly rejected
+        CommandParser.WakeWordResult yagut = CommandParser.extractWakeWord("Ya gut.");
+        assertTrue(yagut.matched);
+        assertEquals("", yagut.remainder);
+
+        CommandParser.WakeWordResult yagutQ = CommandParser.extractWakeWord("Ya gut Kumtaş inşaat hakkında bilgi ver.");
+        assertTrue(yagutQ.matched);
+        assertEquals("Kumtaş inşaat hakkında bilgi ver.", yagutQ.remainder);
+
+        // Outside/TV voices from screenshots must be strictly rejected
         assertFalse(CommandParser.extractWakeWord("Gözete 22 kişi diyor.").matched);
         assertFalse(CommandParser.extractWakeWord("Never.").matched);
         assertFalse(CommandParser.extractWakeWord("Nedenini biliyor musun?").matched);
+        assertFalse(CommandParser.extractWakeWord("Hoşçakalın.").matched);
+        assertFalse(CommandParser.extractWakeWord("Ne olur? Ne oturdu biliyoruz.").matched);
+        assertFalse(CommandParser.extractWakeWord("Kentsel dönüşüm.").matched);
 
         assertTrue(CommandParser.isKumtasDomainText("Peki kira yardımı ne kadar?"));
         assertFalse(CommandParser.isKumtasDomainText("Gözete 22 kişi diyor."));

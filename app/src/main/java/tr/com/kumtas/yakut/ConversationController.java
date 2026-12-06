@@ -468,7 +468,9 @@ public final class ConversationController {
             CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
             if (wake.matched) {
                 if (wake.remainder.isEmpty()) {
-                    openActiveListenTurn(true);
+                    // User said only "Yakut" to interrupt -> pause cleanly & acknowledge without leaving TV window open
+                    setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"Yakut, ...\" deyin");
+                    ui.onCommandTriggered("Yakut duraklattı");
                 } else {
                     ui.onCommandTriggered("Araya girildi");
                     submitUserQuestion(wake.remainder);
@@ -476,16 +478,15 @@ public final class ConversationController {
                 return;
             }
 
-            // If wakeWordOnly is ON, accept barge-in questions ONLY if clearly Kumtaş-related;
-            // otherwise treat as background TV/room voice and auto-resume smoothly!
+            // Strict Wake-Word Rule: when wakeWordOnly is ON, NEVER answer any interruption without "Yakut"!
+            // Treat unaddressed room/TV speech during playback as background noise and auto-resume smoothly.
             String norm = CommandParser.normalize(rawText);
-            boolean allowFollowup = (!wakeWordOnly && norm.length() >= 4) || CommandParser.isKumtasDomainText(rawText);
-            if (allowFollowup) {
+            if (!wakeWordOnly && norm.length() >= 4) {
                 Log.i(TAG, "Conversational barge-in question: " + rawText);
                 ui.onCommandTriggered("Araya girildi");
                 submitUserQuestion(rawText);
             } else if (wasPending && state == State.PAUSED_MUTED) {
-                Log.i(TAG, "Barge-in ignored non-addressed outside speech: " + rawText);
+                Log.i(TAG, "Barge-in ignored outside TV/room speech without 'Yakut': " + rawText);
                 duplexEngine.resumePlayback();
             }
             return;
@@ -512,8 +513,11 @@ public final class ConversationController {
         }
         if (cmd.action == CommandParser.Action.SPEAK) {
             if (!cmd.remainder.isEmpty()) {
-                if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
-                    triggerSpeak(cmd.remainder);
+                // Only allow "konuş <soru>" without "Yakut" when wakeWordOnly is OFF or "Yakut" was spoken
+                if (!wakeWordOnly || CommandParser.extractWakeWord(rawText).matched) {
+                    if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
+                        triggerSpeak(cmd.remainder);
+                    }
                 }
                 return;
             } else if (paused) {
@@ -542,33 +546,44 @@ public final class ConversationController {
             }
         }
 
-        // Strict Wake-Word Gate: ignore outside / background TV speech unless "Yakut" is said
-        // (or the 1-turn active listening window was just opened by calling "Yakut" or tapping "Konuş").
+        // 100% Strict Wake-Word Gate: ignore ALL outside / TV speech unless "Yakut" is spoken
+        // (or user physically tapped the "Konuş" button).
         if (!isActiveListenWindowOpen()) {
             if (!wake.matched) {
                 Log.i(TAG, "Standby — ignored outside voice without 'Yakut': " + rawText);
-                ui.onPartialHeard("Dış ses yoksayıldı — \"Yakut\" deyin");
+                ui.onPartialHeard("Dış ses yoksayıldı — \"Yakut, ...\" deyin");
                 return;
             }
             ui.onPartialHeard(rawText);
             if (wake.remainder.isEmpty()) {
-                openActiveListenTurn(true);
+                // User said only "Yakut" -> acknowledge concisely without leaving TV open forever
+                String ack = knowledgeBase.getPhrase("social-merhaba", "Merhaba, sizi dinliyorum.");
+                speakPhrasesDirectly(Collections.singletonList(ack), true);
                 return;
             }
-            // Check if the remainder after "Yakut" is itself a command (e.g. "Yakut dur", "Yakut devam et")
+            // Check if the remainder after "Yakut" is itself a command (e.g. "Yakut konuş ...")
             CommandParser.ParsedCommand subCmd = CommandParser.parse(wake.remainder, false, false, false, "");
             if (subCmd.action == CommandParser.Action.SPEAK && !subCmd.remainder.isEmpty()) {
                 submitUserQuestion(subCmd.remainder);
+                return;
+            }
+            if (subCmd.action == CommandParser.Action.PAUSE_STOP) {
+                triggerPauseStop();
+                return;
+            }
+            if (subCmd.action == CommandParser.Action.RESUME) {
+                triggerResume();
                 return;
             }
             submitUserQuestion(wake.remainder);
             return;
         }
 
-        // Inside 1-turn active listening window (or wakeWordOnly == false): strip optional "Yakut" prefix and answer
+        // Manual "Konuş" button active turn (or wakeWordOnly == false): strip optional "Yakut" prefix and answer
         String question = wake.matched ? wake.remainder : rawText;
         if (wake.matched && question.isEmpty()) {
-            openActiveListenTurn(true);
+            String ack = knowledgeBase.getPhrase("social-merhaba", "Merhaba, sizi dinliyorum.");
+            speakPhrasesDirectly(Collections.singletonList(ack), true);
             return;
         }
         String norm = CommandParser.normalize(question);
