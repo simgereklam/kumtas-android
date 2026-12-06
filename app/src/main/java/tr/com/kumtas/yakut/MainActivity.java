@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         styleSystemBars();
 
         pagesView = new KumtasPagesView(this, new KumtasPagesView.PageActionListener() {
@@ -193,6 +193,18 @@ public class MainActivity extends Activity {
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
         titleRow.addView(appTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button btnVoiceTest = createPillButton("Test Dinle", COLOR_ORANGE, Color.WHITE);
+        btnVoiceTest.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnVoiceTest.setPadding(dp(9), dp(4), dp(9), dp(4));
+        btnVoiceTest.setMinimumHeight(dp(28));
+        btnVoiceTest.setOnClickListener(v -> {
+            if (controller != null) controller.speakTopicByKey("kentsel-donusum");
+        });
+        LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        testLp.setMargins(0, 0, dp(6), 0);
+        titleRow.addView(btnVoiceTest, testLp);
 
         Button btnListenTab = createPillButton("Sayfayı Dinle", COLOR_BLUE, Color.WHITE);
         btnListenTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);

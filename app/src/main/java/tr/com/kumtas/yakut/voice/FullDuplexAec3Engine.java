@@ -1,0 +1,945 @@
+package tr.com.kumtas.yakut.voice;
+
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.media.MediaRecorder;
+import android.os.Build;
+import android.os.Process;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import cn.enaium.webrtc.aec3.Aec3AudioBuffer;
+import cn.enaium.webrtc.aec3.Aec3Config;
+import cn.enaium.webrtc.aec3.Aec3EchoControl;
+import cn.enaium.webrtc.aec3.Aec3Environment;
+import cn.enaium.webrtc.aec3.Aec3Factory;
+import cn.enaium.webrtc.aec3.Aec3Metrics;
+import cn.enaium.webrtc.aec3.Aec3_jvmKt;
+
+/**
+ * Synchronized 10ms Lock-Step Full-Duplex Voice Engine powered by Google WebRTC C++ AEC3.
+ *
+ * Architecture:
+ * - Single URGENT_AUDIO thread drives AudioRecord (16 kHz, VOICE_RECOGNITION, 160 samples / 10ms)
+ *   and continuous low-latency AudioTrack (48 kHz, USAGE_MEDIA, 480 samples / 10ms) in exact 1:1
+ *   10ms frame lock-step (zero clock drift, constant acoustic delay, zero mic blinking).
+ * - Every 10ms render frame (16 kHz, PCM16 float scale [-32768..32767]) feeds WebRTC AEC3
+ *   analyzeRender() before analyzeCapture() + processCapture(), cancelling Emel's loudspeaker
+ *   echo by 20-30 dB ERLE directly in C++ without relying on broken OEM VoIP hardware AEC.
+ * - Post-AEC3 clean audio feeds:
+ *   1) Custom Turkish command CNN (kws_tr_commands.tflite) for ~120ms local dur / sus / devam et.
+ *   2) BargeInDetector for 140ms conversational interruption: immediately pauses Emel (<15ms),
+ *      preserves exact paused word cursor for "devam et", and keeps recording the user's speech
+ *      (including 280ms pre-roll) cleanly in silence for Whisper /stop-stt.
+ *   3) Adaptive noise-floor speech segmenter for natural full-sentence Turkish Q&A.
+ */
+public final class FullDuplexAec3Engine {
+    private static final String TAG = "YakutDuplexAEC3";
+
+    private static final int CAPTURE_RATE = 16000;
+    private static final int PLAYBACK_RATE = 48000;
+    private static final int FRAME_16K = 160;   // 10.0 ms @ 16 kHz
+    private static final int FRAME_48K = 480;   // 10.0 ms @ 48 kHz
+    private static final int PREFILL_FRAMES = 4; // 40 ms tight low-latency AudioTrack buffer
+    private static final int PRE_ROLL_FRAMES = 32; // 320 ms rolling clean pre-roll
+    private static final int BARGE_PREROLL_FRAMES = 28; // 280 ms pre-roll for barge-in onset
+    private static final int FADE_SAMPLES_16K = 80; // 5 ms click-free fade-in
+    private static final int SENTENCE_GAP_TICKS = 10; // 100 ms natural breath between sentences
+    private static final int TAIL_FLUSH_TICKS = 6; // 60 ms tail before notifying natural end
+
+    public interface AudioFetcher {
+        byte[] fetchMp3(String sentence) throws Exception;
+    }
+
+    public interface Listener {
+        void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote);
+        void onPlaybackStarted(String sentence);
+        void onPlaybackPaused(boolean triggeredByBargeIn);
+        void onPlaybackResumed();
+        void onPlaybackFinished(boolean completedNaturally);
+        void onMicLevel(float level01);
+        void onSpeechActivity(boolean speakingNow);
+        void onDiagnostics(String diagLine);
+        boolean onKeywordSpotted(String keyword);
+        void onSpeechSegment(float[] samples16k, boolean triggeredByBargeIn);
+        void onError(String message);
+    }
+
+    private static final class PlaybackJob {
+        final long token;
+        final List<String> sentences;
+        final List<Future<Mp3Decoder.DecodedAudio>> futures;
+        int sentenceIdx = 0;
+        short[] currentPcm = null;
+        int samplePos16k = 0;
+        int gapTicksRemaining = 0;
+        int tailTicksRemaining = 0;
+        boolean startedAny = false;
+
+        PlaybackJob(long token, List<String> sentences, List<Future<Mp3Decoder.DecodedAudio>> futures) {
+            this.token = token;
+            this.sentences = sentences;
+            this.futures = futures;
+        }
+
+        void cancelFutures() {
+            for (Future<Mp3Decoder.DecodedAudio> f : futures) {
+                if (!f.isDone()) f.cancel(true);
+            }
+        }
+    }
+
+    private final Context appContext;
+    private final Listener listener;
+
+    private final ExecutorService audioThread = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        } catch (Throwable ignored) {}
+        r.run();
+    }, "Yakut-DuplexAudio"));
+
+    private final ExecutorService fetchExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-TTSFetch"));
+    private final ExecutorService eventExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Events"));
+
+    private final Map<String, Mp3Decoder.DecodedAudio> audioCache =
+            Collections.synchronizedMap(new LinkedHashMap<String, Mp3Decoder.DecodedAudio>(36, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Mp3Decoder.DecodedAudio> eldest) {
+                    return size() > 32;
+                }
+            });
+
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean released = new AtomicBoolean(false);
+
+    // Playback state guarded by playLock (acquired only for nanoseconds inside 10ms audio loop)
+    private final Object playLock = new Object();
+    private long generation = 0L;
+    private PlaybackJob activeJob = null;
+    private boolean paused = false;
+    private boolean pauseFlushPending = false;
+    private boolean pendingRewindOnPause = false;
+    private int fadeInRemaining = 0;
+    private volatile String currentSpokenText = "";
+    private volatile boolean externalPausedFlag = false;
+    private volatile long suppressSpeechUntilMs = 0L;
+
+    private CustomKwsRecognizer customKws;
+
+    public FullDuplexAec3Engine(Context context, Listener listener) {
+        this.appContext = context.getApplicationContext();
+        this.listener = listener;
+    }
+
+    public boolean isRunning() {
+        return running.get();
+    }
+
+    public boolean isPlaying() {
+        synchronized (playLock) {
+            return activeJob != null && !paused;
+        }
+    }
+
+    public boolean isPaused() {
+        synchronized (playLock) {
+            return activeJob != null && paused;
+        }
+    }
+
+    public String getCurrentSpokenText() {
+        return currentSpokenText;
+    }
+
+    public void setExternalPausedState(boolean isPausedState) {
+        this.externalPausedFlag = isPausedState;
+    }
+
+    public void start() {
+        if (released.get()) return;
+        if (!running.compareAndSet(false, true)) return;
+        audioThread.execute(this::runDuplexLoop);
+    }
+
+    public void stop() {
+        running.set(false);
+        cancelPlayback();
+    }
+
+    public void release() {
+        released.set(true);
+        running.set(false);
+        cancelPlayback();
+        audioThread.execute(() -> {
+            if (customKws != null) {
+                try { customKws.close(); } catch (Exception ignored) {}
+                customKws = null;
+            }
+        });
+        audioThread.shutdown();
+        fetchExecutor.shutdownNow();
+        eventExecutor.shutdownNow();
+    }
+
+    public void prefetchPhrase(String phrase, AudioFetcher fetcher) {
+        if (phrase == null || phrase.trim().isEmpty() || audioCache.containsKey(phrase) || fetcher == null) return;
+        fetchExecutor.execute(() -> {
+            try {
+                byte[] mp3 = fetcher.fetchMp3(phrase);
+                Mp3Decoder.DecodedAudio decoded = Mp3Decoder.decode(mp3);
+                if (decoded != null && decoded.pcm.length > 0) {
+                    audioCache.put(phrase, decoded);
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    public void speakSentences(List<String> sentences, AudioFetcher fetcher) {
+        if (sentences == null || sentences.isEmpty()) return;
+        final List<String> clean = new ArrayList<>();
+        for (String s : sentences) {
+            if (s != null && !s.trim().isEmpty()) clean.add(s.trim());
+        }
+        if (clean.isEmpty()) return;
+
+        final long token;
+        synchronized (playLock) {
+            if (activeJob != null) {
+                activeJob.cancelFutures();
+            }
+            generation++;
+            token = generation;
+            List<Future<Mp3Decoder.DecodedAudio>> futures = new ArrayList<>(clean.size());
+            for (String sentence : clean) {
+                futures.add(fetchExecutor.submit(() -> loadSentenceAudio(sentence, fetcher, token)));
+            }
+            activeJob = new PlaybackJob(token, clean, futures);
+            paused = false;
+            pauseFlushPending = true; // flush any old track tail immediately
+            pendingRewindOnPause = false;
+            fadeInRemaining = FADE_SAMPLES_16K;
+            currentSpokenText = clean.get(0);
+        }
+    }
+
+    public boolean pausePlayback() {
+        return pauseInternal(false);
+    }
+
+    private boolean pauseInternal(boolean triggeredByBargeIn) {
+        boolean changed;
+        boolean hadJob;
+        synchronized (playLock) {
+            hadJob = (activeJob != null);
+            if (!hadJob) return false;
+            changed = !paused;
+            paused = true;
+            if (changed) {
+                pauseFlushPending = true;
+                pendingRewindOnPause = true;
+            }
+        }
+        if (changed) {
+            final boolean barge = triggeredByBargeIn;
+            eventExecutor.execute(() -> listener.onPlaybackPaused(barge));
+        }
+        return true;
+    }
+
+    public boolean resumePlayback() {
+        boolean resumed;
+        synchronized (playLock) {
+            if (activeJob == null || !paused) return false;
+            paused = false;
+            fadeInRemaining = FADE_SAMPLES_16K;
+            resumed = true;
+        }
+        if (resumed) {
+            eventExecutor.execute(listener::onPlaybackResumed);
+        }
+        return true;
+    }
+
+    public void cancelPlayback() {
+        synchronized (playLock) {
+            if (activeJob != null) {
+                activeJob.cancelFutures();
+                activeJob = null;
+            }
+            generation++;
+            paused = false;
+            pauseFlushPending = true;
+            pendingRewindOnPause = false;
+            currentSpokenText = "";
+        }
+    }
+
+    private void ensureKwsLoaded() {
+        if (customKws == null && !released.get()) {
+            customKws = new CustomKwsRecognizer(appContext.getAssets(), "models/kws_tr_commands.tflite");
+            Log.i(TAG, "Custom KWS loaded=" + customKws.isReady() + " err=" + customKws.getLoadError());
+        }
+    }
+
+    private Mp3Decoder.DecodedAudio loadSentenceAudio(String sentence, AudioFetcher fetcher, long token) {
+        if (!isTokenCurrent(token)) return null;
+        Mp3Decoder.DecodedAudio cached = audioCache.get(sentence);
+        if (cached != null) return cached;
+        if (fetcher == null) return null;
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (!isTokenCurrent(token)) return null;
+            try {
+                byte[] mp3 = fetcher.fetchMp3(sentence);
+                if (!isTokenCurrent(token)) return null;
+                Mp3Decoder.DecodedAudio decoded = Mp3Decoder.decode(mp3);
+                if (decoded != null && decoded.pcm.length > 0) {
+                    audioCache.put(sentence, decoded);
+                    return decoded;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Emel fetch attempt " + (attempt + 1) + " failed: " + e.getMessage());
+                if (attempt == 0) {
+                    try {
+                        Thread.sleep(220);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return null;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean isTokenCurrent(long token) {
+        synchronized (playLock) {
+            return token == generation;
+        }
+    }
+
+    // =========================================================================
+    // Synchronized 10ms Lock-Step Render + Google WebRTC AEC3 + Capture Loop
+    // =========================================================================
+
+    private void runDuplexLoop() {
+        ensureKwsLoaded();
+
+        while (running.get() && !released.get()) {
+            AudioRecord mic = null;
+            AudioTrack speaker = null;
+
+            Aec3Config aecConfig = null;
+            Aec3Environment aecEnv = null;
+            Aec3Factory aecFactory = null;
+            Aec3EchoControl aecControl = null;
+            Aec3AudioBuffer aecRenderBuf = null;
+            Aec3AudioBuffer aecCaptureBuf = null;
+            boolean aec3Ready = false;
+            String aecNote = "OK";
+
+            try {
+                // 1. Initialize Google WebRTC C++ AEC3 (16 kHz, mono, 10ms = 160 samples)
+                try {
+                    aecConfig = Aec3_jvmKt.createAec3Config();
+                    aecConfig.setDelayDefaultDelay(16); // 16 * 4ms = 64ms typical Android speakerphone delay
+                    aecConfig.setFilterInitialStateSeconds(0.5f);
+                    aecConfig.setFilterConservativeInitialPhase(false);
+                    aecEnv = Aec3_jvmKt.createAec3Environment();
+                    aecFactory = Aec3_jvmKt.createAec3FactoryWithConfig(aecConfig);
+                    aecControl = Aec3_jvmKt.createAec3EchoControl(aecFactory, aecEnv, CAPTURE_RATE, 1, 1);
+                    aecControl.setAudioBufferDelay(65);
+                    aecRenderBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
+                    aecCaptureBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
+                    aec3Ready = true;
+                    Log.i(TAG, "Google WebRTC C++ AEC3 initialized cleanly @ 16 kHz mono");
+                } catch (Throwable t) {
+                    aec3Ready = false;
+                    aecNote = t.getClass().getSimpleName() + ": " + t.getMessage();
+                    Log.e(TAG, "WebRTC AEC3 init failed: " + aecNote, t);
+                }
+
+                // 2. Initialize AudioRecord (VOICE_RECOGNITION = clean linear gain, zero Xiaomi VoIP muting)
+                int minRecBuf = AudioRecord.getMinBufferSize(
+                        CAPTURE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                int recBufBytes = Math.max(minRecBuf * 2, FRAME_16K * 2 * 12);
+                mic = new AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        CAPTURE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        recBufBytes
+                );
+                if (mic.getState() != AudioRecord.STATE_INITIALIZED) {
+                    throw new IllegalStateException("Mikrofon başlatılamadı");
+                }
+
+                // 3. Initialize continuous low-latency 48 kHz USAGE_MEDIA AudioTrack
+                int minTrackBuf = AudioTrack.getMinBufferSize(
+                        PLAYBACK_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                int trackBufBytes = Math.max(minTrackBuf, FRAME_48K * 2 * 14); // ~140ms ring
+                AudioTrack.Builder tb = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setSampleRate(PLAYBACK_RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .build())
+                        .setBufferSizeInBytes(trackBufBytes)
+                        .setTransferMode(AudioTrack.MODE_STREAM);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    tb.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
+                }
+                speaker = tb.build();
+                if (speaker.getState() != AudioTrack.STATE_INITIALIZED) {
+                    throw new IllegalStateException("Hoparlör başlatılamadı");
+                }
+
+                if (customKws != null) {
+                    customKws.resetState();
+                }
+
+                // Pre-fill 40ms of silence and start speaker + mic back-to-back
+                short[] silencePrefill = new short[FRAME_48K * PREFILL_FRAMES];
+                long totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
+                speaker.play();
+                mic.startRecording();
+                if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw new IllegalStateException("Mikrofon kaydı başlatılamadı");
+                }
+
+                final boolean fAecReady = aec3Ready;
+                final boolean fKwsReady = customKws != null && customKws.isReady();
+                final String fNote = aecNote;
+                eventExecutor.execute(() -> listener.onEngineStarted(fAecReady, fKwsReady, fNote));
+
+                // Reusable real-time buffers (zero per-frame heap churn!)
+                short[] micRaw16k = new short[FRAME_16K];
+                short[] render16k = new short[FRAME_16K];
+                short[] play48k = new short[FRAME_48K];
+                short[] pad240 = new short[240];
+                float[] renderFloat = new float[FRAME_16K];
+                float[] capFloat = new float[FRAME_16K];
+                float[] cleanNorm = new float[FRAME_16K];
+
+                // 320ms rolling post-AEC pre-roll ring buffer
+                float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
+                int preRollWrite = 0;
+
+                // Utterance buffer (up to 6.5s)
+                float[] uttBuf = new float[CAPTURE_RATE * 6 + CAPTURE_RATE / 2];
+                int uttLen = 0;
+                boolean inUtterance = false;
+                boolean uttFromBargeIn = false;
+                float uttPeakRms = 0f;
+                int speechStartFrames = 0;
+                int trailingSilenceFrames = 0;
+
+                BargeInDetector bargeIn = new BargeInDetector();
+                float idleNoiseFloor = 0.004f;
+                float recentCleanPeakRms = 0f;
+                short prevRenderSample = 0;
+
+                boolean prevAudioPlaying = false;
+                int lastDelayHintMs = 65;
+                double aecErleDb = 0.0;
+                double aecErlDb = 0.0;
+                int aecDelayMs = 0;
+
+                long frameCounter = 0L;
+                long lastKwsFireMs = 0L;
+                long lastMeterMs = 0L;
+                long lastDiagMs = 0L;
+                int filled = 0;
+
+                while (running.get() && !released.get()) {
+                    int n = mic.read(micRaw16k, filled, FRAME_16K - filled);
+                    if (n < 0) {
+                        throw new IllegalStateException("Mikrofon okuma hatası: " + n);
+                    }
+                    if (n == 0) continue;
+                    filled += n;
+                    if (filled < FRAME_16K) continue;
+                    filled = 0;
+
+                    frameCounter++;
+                    long now = SystemClock.elapsedRealtime();
+
+                    // ---- A. Pull next 10ms (160 samples @ 16 kHz) of Emel render audio ----
+                    long head48k = speaker.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+                    long queued48k = Math.max(0L, totalWritten48k - head48k);
+                    int queued16k = (int) (queued48k / 3L);
+
+                    boolean doFlush;
+                    boolean rewindOnFlush;
+                    synchronized (playLock) {
+                        doFlush = pauseFlushPending;
+                        rewindOnFlush = pendingRewindOnPause;
+                        pauseFlushPending = false;
+                        pendingRewindOnPause = false;
+                        if (doFlush && rewindOnFlush && activeJob != null && activeJob.currentPcm != null) {
+                            int rewindSamples = queued16k + 1600; // unplayed track buffer + 100ms word onset
+                            activeJob.samplePos16k = Math.max(0, activeJob.samplePos16k - rewindSamples);
+                        }
+                    }
+
+                    if (doFlush) {
+                        try {
+                            speaker.pause();
+                            speaker.flush();
+                            totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
+                            speaker.play();
+                            prevRenderSample = 0;
+                            head48k = 0L;
+                            queued48k = totalWritten48k;
+                        } catch (Exception ignored) {}
+                    }
+
+                    boolean audioPlayingNow = pullRenderFrame16k(render16k);
+
+                    // Upsample 160 @ 16 kHz -> 480 @ 48 kHz (smooth 3x linear interpolation)
+                    prevRenderSample = upsample3x(render16k, play48k, prevRenderSample);
+
+                    // Write 480 samples to low-latency AudioTrack (non-blocking so ADC clock never stalls).
+                    // If silent and buffer drifted above 70ms, write 240 samples to gently re-center at ~40ms.
+                    int toWrite = (!audioPlayingNow && queued48k > 3360L) ? 240 : FRAME_48K;
+                    int w = speaker.write(play48k, 0, toWrite, AudioTrack.WRITE_NON_BLOCKING);
+                    if (w > 0) {
+                        totalWritten48k += w;
+                    }
+
+                    // Gentle clock-drift & underrun guard (keeps buffer glued near 40ms)
+                    head48k = speaker.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+                    queued48k = Math.max(0L, totalWritten48k - head48k);
+                    if (queued48k < 960L) { // < 20ms: pad 5ms so speaker never underruns/clicks
+                        Arrays.fill(pad240, audioPlayingNow ? prevRenderSample : (short) 0);
+                        int pw = speaker.write(pad240, 0, pad240.length, AudioTrack.WRITE_NON_BLOCKING);
+                        if (pw > 0) totalWritten48k += pw;
+                        queued48k += Math.max(0, pw);
+                    }
+
+                    // ---- B. Run Google WebRTC C++ AEC3 (160 samples @ 16 kHz, PCM16 float scale) ----
+                    double sumSqRender = 0.0;
+                    double sumSqRaw = 0.0;
+                    for (int i = 0; i < FRAME_16K; i++) {
+                        float r = render16k[i];
+                        float c = micRaw16k[i];
+                        renderFloat[i] = r;
+                        capFloat[i] = c;
+                        sumSqRender += (r / 32768.0) * (r / 32768.0);
+                        sumSqRaw += (c / 32768.0) * (c / 32768.0);
+                    }
+                    float renderRms = (float) Math.sqrt(sumSqRender / FRAME_16K);
+                    float rawRms = (float) Math.sqrt(sumSqRaw / FRAME_16K);
+
+                    if (aec3Ready && aecControl != null) {
+                        int delayHintMs = Math.max(25, Math.min(180, (int) (queued48k / 48L) + 25));
+                        if (Math.abs(delayHintMs - lastDelayHintMs) >= 5 || (frameCounter % 20 == 0)) {
+                            lastDelayHintMs = delayHintMs;
+                            aecControl.setAudioBufferDelay(delayHintMs);
+                        }
+                        aecRenderBuf.writeChannel(0, renderFloat);
+                        aecControl.analyzeRender(aecRenderBuf);
+
+                        aecCaptureBuf.writeChannel(0, capFloat);
+                        aecControl.analyzeCapture(aecCaptureBuf);
+                        aecControl.processCapture(aecCaptureBuf, false);
+
+                        float[] processed = aecCaptureBuf.readChannel(0);
+                        for (int i = 0; i < FRAME_16K; i++) {
+                            float v = processed[i] / 32768f;
+                            if (v > 1f) v = 1f;
+                            else if (v < -1f) v = -1f;
+                            cleanNorm[i] = v;
+                        }
+
+                        if (frameCounter % 25 == 0) {
+                            Aec3Metrics m = aecControl.getMetrics();
+                            aecErlDb = m.getEchoReturnLoss();
+                            aecErleDb = m.getEchoReturnLossEnhancement();
+                            aecDelayMs = m.getDelayMs();
+                        }
+                    } else {
+                        for (int i = 0; i < FRAME_16K; i++) {
+                            cleanNorm[i] = micRaw16k[i] / 32768f;
+                        }
+                    }
+
+                    // Compute post-AEC clean RMS + zero-crossing rate + push to pre-roll
+                    double sumSqClean = 0.0;
+                    int zeroCrossings = 0;
+                    float prevClean = cleanNorm[0];
+                    for (int i = 0; i < FRAME_16K; i++) {
+                        float s = cleanNorm[i];
+                        sumSqClean += s * s;
+                        if (i > 0 && ((prevClean >= 0f && s < 0f) || (prevClean < 0f && s >= 0f))) {
+                            zeroCrossings++;
+                        }
+                        prevClean = s;
+                        preRoll[preRollWrite] = s;
+                        preRollWrite = (preRollWrite + 1) % preRoll.length;
+                    }
+                    float cleanRms = (float) Math.sqrt(sumSqClean / FRAME_16K);
+                    float cleanZcr = (float) zeroCrossings / (float) FRAME_16K;
+                    recentCleanPeakRms = Math.max(cleanRms, recentCleanPeakRms * 0.92f);
+
+                    if (now - lastMeterMs >= 90L) {
+                        lastMeterMs = now;
+                        final float lvl = Math.min(1.0f, cleanRms * 14.0f);
+                        eventExecutor.execute(() -> listener.onMicLevel(lvl));
+                    }
+
+                    // Always feed post-AEC clean PCM to our custom Turkish KWS CNN
+                    if (customKws != null && customKws.isReady()) {
+                        customKws.feedSamples(cleanNorm, FRAME_16K);
+                    }
+
+                    // Track playback start/stop transitions
+                    boolean pausedNow = isPaused() || externalPausedFlag;
+                    if (audioPlayingNow != prevAudioPlaying) {
+                        prevAudioPlaying = audioPlayingNow;
+                        if (customKws != null) {
+                            customKws.clearStreak();
+                        }
+                        if (audioPlayingNow) {
+                            bargeIn.onPlaybackStarted(now);
+                            if (inUtterance) {
+                                inUtterance = false;
+                                uttFromBargeIn = false;
+                                eventExecutor.execute(() -> listener.onSpeechActivity(false));
+                            }
+                            uttLen = 0;
+                            uttPeakRms = 0f;
+                            speechStartFrames = 0;
+                            trailingSilenceFrames = 0;
+                        } else {
+                            bargeIn.onPlaybackStopped();
+                            // Preserve active barge-in utterance capture when barge-in itself paused playback!
+                            if (!uttFromBargeIn) {
+                                suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 180L);
+                            }
+                        }
+                    }
+
+                    // ---- C1. Instant Local Turkish KWS CNN on Post-AEC Clean Audio (every 80ms) ----
+                    boolean needInstantKws = audioPlayingNow || pausedNow;
+                    if (needInstantKws && (frameCounter % 8 == 0)
+                            && customKws != null && customKws.isReady() && customKws.hasFullWindow()
+                            && (now - lastKwsFireMs) >= 600L) {
+                        float kwsMinRms = audioPlayingNow
+                                ? Math.max(0.014f, bargeIn.getCleanEchoFloor() * 2.2f)
+                                : Math.max(0.006f, idleNoiseFloor * 2.0f);
+                        if (recentCleanPeakRms >= kwsMinRms) {
+                            String cmd = customKws.detectCurrentWindow(
+                                    audioPlayingNow, pausedNow, recentCleanPeakRms, kwsMinRms);
+                            if (!cmd.isEmpty()) {
+                                lastKwsFireMs = now;
+                                if ("dur".equals(cmd) || "sus".equals(cmd)) {
+                                    pauseInternal(false);
+                                }
+                                customKws.resetState();
+                                if (inUtterance) {
+                                    inUtterance = false;
+                                    uttFromBargeIn = false;
+                                    eventExecutor.execute(() -> listener.onSpeechActivity(false));
+                                }
+                                uttLen = 0;
+                                uttPeakRms = 0f;
+                                speechStartFrames = 0;
+                                trailingSilenceFrames = 0;
+                                suppressSpeechUntilMs = now + 380L;
+                                final String fCmd = cmd;
+                                eventExecutor.execute(() -> listener.onKeywordSpotted(fCmd));
+                                continue;
+                            }
+                        }
+                    }
+
+                    // ---- Live WebRTC AEC3 Telemetry ----
+                    if (now - lastDiagMs >= 260L) {
+                        lastDiagMs = now;
+                        String kwsInfo = customKws != null ? customKws.getLastScoreSummary() : "KWS:off";
+                        final String diag = aec3Ready
+                                ? String.format(Locale.US,
+                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | %s",
+                                aecErleDb, aecDelayMs, rawRms, cleanRms, kwsInfo)
+                                : String.format(Locale.US,
+                                "AEC3:OFF (%s) | Mic:%.3f | %s", aecNote, cleanRms, kwsInfo);
+                        eventExecutor.execute(() -> listener.onDiagnostics(diag));
+                    }
+
+                    // ---- C2. During PLAYBACK: Post-AEC3 Conversational Barge-In Detector ----
+                    if (audioPlayingNow) {
+                        if (bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now)) {
+                            // User spoke over Yakut! Cut speaker immediately (<15ms), save paused cursor,
+                            // and seamlessly capture the user's full utterance starting with 280ms pre-roll.
+                            pauseInternal(true);
+                            prevAudioPlaying = false;
+                            bargeIn.onPlaybackStopped();
+
+                            int preSamples = FRAME_16K * BARGE_PREROLL_FRAMES;
+                            copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
+                            uttLen = preSamples;
+                            uttPeakRms = cleanRms;
+                            inUtterance = true;
+                            uttFromBargeIn = true;
+                            speechStartFrames = 0;
+                            trailingSilenceFrames = 0;
+                            eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                        }
+                        continue;
+                    }
+
+                    if (!inUtterance && now < suppressSpeechUntilMs) {
+                        continue;
+                    }
+
+                    // ---- C3. Silent / Paused / Post-Barge-In Clean Speech Segmenter -> Whisper ----
+                    float startThresh = Math.max(0.011f, idleNoiseFloor * 2.8f);
+                    float keepThresh = Math.max(0.0065f, idleNoiseFloor * 1.9f);
+
+                    if (!inUtterance) {
+                        if (cleanRms >= startThresh && cleanZcr <= 0.42f) {
+                            speechStartFrames++;
+                            if (speechStartFrames >= 8) { // 80ms confirmed speech onset
+                                inUtterance = true;
+                                uttFromBargeIn = false;
+                                speechStartFrames = 0;
+                                trailingSilenceFrames = 0;
+                                uttPeakRms = cleanRms;
+                                int preSamples = FRAME_16K * 26; // 260ms pre-roll
+                                copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
+                                uttLen = preSamples;
+                                eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                            }
+                        } else {
+                            speechStartFrames = 0;
+                            idleNoiseFloor = idleNoiseFloor * 0.97f + cleanRms * 0.03f;
+                            if (idleNoiseFloor < 0.0015f) idleNoiseFloor = 0.0015f;
+                            if (idleNoiseFloor > 0.025f) idleNoiseFloor = 0.025f;
+                        }
+                    } else {
+                        int copy = Math.min(FRAME_16K, uttBuf.length - uttLen);
+                        if (copy > 0) {
+                            System.arraycopy(cleanNorm, 0, uttBuf, uttLen, copy);
+                            uttLen += copy;
+                        }
+                        if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
+
+                        if (cleanRms >= keepThresh) {
+                            trailingSilenceFrames = 0;
+                        } else {
+                            trailingSilenceFrames++;
+                        }
+
+                        int endSilenceFrames = uttFromBargeIn ? 44 : 48; // 440ms barge-in / 480ms normal
+                        if (trailingSilenceFrames >= endSilenceFrames || uttLen >= uttBuf.length) {
+                            boolean wasBarge = uttFromBargeIn;
+                            inUtterance = false;
+                            uttFromBargeIn = false;
+                            eventExecutor.execute(() -> listener.onSpeechActivity(false));
+
+                            int trimTail = Math.max(0, (trailingSilenceFrames - 14) * FRAME_16K);
+                            int finalLen = Math.max(0, uttLen - trimTail);
+                            float peak = uttPeakRms;
+                            uttLen = 0;
+                            uttPeakRms = 0f;
+                            trailingSilenceFrames = 0;
+
+                            if (finalLen >= 3840 && peak >= 0.012f) { // >= 240ms of real speech
+                                final float[] clip = Arrays.copyOf(uttBuf, finalLen);
+                                eventExecutor.execute(() -> listener.onSpeechSegment(clip, wasBarge));
+                            } else if (wasBarge) {
+                                // Accidental micro-bump with no real speech: let controller auto-resume!
+                                eventExecutor.execute(() -> listener.onSpeechSegment(new float[0], true));
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable e) {
+                if (running.get() && !released.get()) {
+                    Log.w(TAG, "Duplex audio loop interrupted, recovering...", e);
+                    eventExecutor.execute(() -> listener.onError("Ses motoru yenileniyor..."));
+                    try {
+                        Thread.sleep(450);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            } finally {
+                if (mic != null) {
+                    try { mic.stop(); } catch (Exception ignored) {}
+                    try { mic.release(); } catch (Exception ignored) {}
+                }
+                if (speaker != null) {
+                    try { speaker.pause(); } catch (Exception ignored) {}
+                    try { speaker.flush(); } catch (Exception ignored) {}
+                    try { speaker.stop(); } catch (Exception ignored) {}
+                    try { speaker.release(); } catch (Exception ignored) {}
+                }
+                closeQuietly(aecRenderBuf);
+                closeQuietly(aecCaptureBuf);
+                closeQuietly(aecControl);
+                closeQuietly(aecFactory);
+                closeQuietly(aecEnv);
+                closeQuietly(aecConfig);
+            }
+        }
+    }
+
+    /**
+     * Pulls the next 10ms (160 samples @ 16 kHz) of active Emel speech (or zeros when idle/paused).
+     * Runs strictly non-blocking inside the 10ms URGENT_AUDIO loop.
+     *
+     * @return true if active Emel speech audio is currently playing out of the speaker
+     */
+    private boolean pullRenderFrame16k(short[] out16k) {
+        Arrays.fill(out16k, (short) 0);
+        String startedSentence = null;
+        boolean finishedNaturally = false;
+        boolean activelySpeaking = false;
+
+        synchronized (playLock) {
+            PlaybackJob job = activeJob;
+            if (job == null || paused) {
+                return false;
+            }
+
+            if (job.tailTicksRemaining > 0) {
+                job.tailTicksRemaining--;
+                if (job.tailTicksRemaining == 0) {
+                    activeJob = null;
+                    finishedNaturally = true;
+                } else {
+                    activelySpeaking = true;
+                }
+            } else if (job.gapTicksRemaining > 0) {
+                job.gapTicksRemaining--;
+                activelySpeaking = true;
+            } else {
+                // Ensure current sentence PCM is ready (non-blocking check!)
+                while (job.currentPcm == null) {
+                    if (job.sentenceIdx >= job.sentences.size()) {
+                        if (job.startedAny) {
+                            job.tailTicksRemaining = TAIL_FLUSH_TICKS;
+                            activelySpeaking = true;
+                        } else {
+                            activeJob = null;
+                            finishedNaturally = true;
+                        }
+                        break;
+                    }
+                    Future<Mp3Decoder.DecodedAudio> fut = job.futures.get(job.sentenceIdx);
+                    if (!fut.isDone()) {
+                        // Still fetching/decoding next sentence asynchronously — output silence this tick
+                        activelySpeaking = job.startedAny;
+                        break;
+                    }
+                    Mp3Decoder.DecodedAudio decoded = null;
+                    try {
+                        decoded = fut.get();
+                    } catch (Exception e) {
+                        Log.w(TAG, "Sentence future failed", e);
+                    }
+                    if (decoded == null || decoded.pcm == null || decoded.pcm.length == 0) {
+                        job.sentenceIdx++;
+                        continue;
+                    }
+                    job.currentPcm = decoded.pcm;
+                    job.samplePos16k = 0;
+                    job.startedAny = true;
+                    fadeInRemaining = FADE_SAMPLES_16K;
+                    startedSentence = job.sentences.get(job.sentenceIdx);
+                    currentSpokenText = startedSentence;
+                }
+
+                if (job.currentPcm != null) {
+                    short[] pcm = job.currentPcm;
+                    int avail = Math.min(FRAME_16K, pcm.length - job.samplePos16k);
+                    for (int i = 0; i < avail; i++) {
+                        short s = pcm[job.samplePos16k + i];
+                        if (fadeInRemaining > 0) {
+                            float w = (float) (FADE_SAMPLES_16K - fadeInRemaining) / (float) FADE_SAMPLES_16K;
+                            s = (short) Math.round(s * w);
+                            fadeInRemaining--;
+                        }
+                        out16k[i] = s;
+                    }
+                    job.samplePos16k += avail;
+                    activelySpeaking = true;
+
+                    if (job.samplePos16k >= pcm.length) {
+                        job.currentPcm = null;
+                        job.samplePos16k = 0;
+                        job.sentenceIdx++;
+                        if (job.sentenceIdx < job.sentences.size()) {
+                            job.gapTicksRemaining = SENTENCE_GAP_TICKS;
+                        } else {
+                            job.tailTicksRemaining = TAIL_FLUSH_TICKS;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (startedSentence != null) {
+            final String s = startedSentence;
+            eventExecutor.execute(() -> listener.onPlaybackStarted(s));
+        }
+        if (finishedNaturally) {
+            eventExecutor.execute(() -> listener.onPlaybackFinished(true));
+        }
+        return activelySpeaking;
+    }
+
+    /**
+     * Click-free 3x linear upsampler from 160 samples @ 16 kHz to 480 samples @ 48 kHz.
+     */
+    private static short upsample3x(short[] src16k, short[] dst48k, short prev) {
+        short p = prev;
+        for (int i = 0; i < FRAME_16K; i++) {
+            short cur = src16k[i];
+            int o = i * 3;
+            dst48k[o] = (short) ((2 * p + cur) / 3);
+            dst48k[o + 1] = (short) ((p + 2 * cur) / 3);
+            dst48k[o + 2] = cur;
+            p = cur;
+        }
+        return p;
+    }
+
+    private static void copyFromRing(float[] ring, int writePos, int count, float[] dst) {
+        int start = (writePos - count + ring.length) % ring.length;
+        int first = Math.min(count, ring.length - start);
+        System.arraycopy(ring, start, dst, 0, first);
+        if (first < count) {
+            System.arraycopy(ring, 0, dst, first, count - first);
+        }
+    }
+
+    private static void closeQuietly(AutoCloseable c) {
+        if (c != null) {
+            try { c.close(); } catch (Exception ignored) {}
+        }
+    }
+}

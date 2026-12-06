@@ -12,14 +12,16 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Decodes in-memory MP3 bytes (from Emel TTS) into mono 16-bit PCM using Android's
- * built-in MediaExtractor + MediaCodec, gently trims dead silence, applies click-free
- * boundary fades, and upsamples to Android's native 48 kHz mixer rate when applicable
- * so AudioTrack stays glitch-free without real-time AudioFlinger resampling.
+ * Decodes in-memory MP3 bytes (from Emel TTS) into clean, undistorted mono 16 kHz 16-bit PCM
+ * using Android's MediaExtractor + MediaCodec.
+ *
+ * Outputting 16 kHz wideband PCM matches WebRTC AEC3's 10ms (160-sample) single-band frame rate
+ * exactly with zero aliasing when upsampled 3x to 48 kHz FastMixer AudioTrack, while keeping
+ * peak levels safely below speaker-amp clipping so AEC3 stays linear (20-30 dB ERLE).
  */
 public final class Mp3Decoder {
     private static final String TAG = "YakutMp3Decoder";
-    public static final int TARGET_SAMPLE_RATE = 48000;
+    public static final int TARGET_SAMPLE_RATE = 16000;
 
     public static final class DecodedAudio {
         public final short[] pcm;
@@ -180,21 +182,21 @@ public final class Mp3Decoder {
             sumSq += s * s;
         }
         float rms = (float) Math.sqrt(sumSq / Math.max(1, outLen));
-        // Loud, rich speech output for speakerphone (RMS target ~7800, soft-limited smoothly under 31500).
-        float rmsGain = rms > 200f ? (7800f / rms) : 1.0f;
-        float peakGain = peak > 0 ? (30500f / peak) : 1.0f;
-        float gain = Math.min(2.8f, Math.max(peakGain, Math.min(rmsGain, peakGain * 1.35f)));
+        // Loud, rich speech output on USAGE_MEDIA while staying safely below phone speaker amp
+        // saturation so acoustic echo remains linear for WebRTC AEC3 (20-30 dB ERLE).
+        float rmsGain = rms > 200f ? (5600f / rms) : 1.0f;
+        float peakGain = peak > 0 ? (25500f / peak) : 1.0f;
+        float gain = Math.min(2.2f, Math.min(rmsGain, peakGain * 1.15f));
         for (int i = 0; i < outLen; i++) {
             float v = mono[start + i] * gain;
-            // Smooth soft-knee limiter above 27500 prevents any harsh digital clipping while staying loud.
             float abs = Math.abs(v);
-            if (abs > 27500f) {
-                float excess = (abs - 27500f) / 5000f;
-                float limited = 27500f + (float) (4500.0 * Math.tanh(excess));
+            if (abs > 23500f) {
+                float excess = (abs - 23500f) / 4000f;
+                float limited = 23500f + (float) (3800.0 * Math.tanh(excess));
                 v = v >= 0f ? limited : -limited;
             }
-            if (v > 32767f) v = 32767f;
-            else if (v < -32768f) v = -32768f;
+            if (v > 30000f) v = 30000f;
+            else if (v < -30000f) v = -30000f;
             trimmed[i] = (short) v;
         }
         return trimmed;
