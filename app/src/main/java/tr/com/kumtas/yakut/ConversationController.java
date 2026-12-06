@@ -77,6 +77,8 @@ public final class ConversationController {
     private volatile State state = State.STOPPED;
     private volatile boolean greeted = false;
     private volatile boolean pendingBargeInVerify = false;
+    private volatile boolean wakeWordOnly = true;
+    private volatile long activeListenUntilMs = 0L;
     private volatile long lastPlaybackEndedMs = 0L;
     private volatile String lastSpokenSentence = "";
     private volatile long lastCommandAtMs = 0L;
@@ -100,7 +102,7 @@ public final class ConversationController {
                     String welcome = knowledgeBase.getPhrase("welcome", DEFAULT_GREETING);
                     speakPhrasesDirectly(Collections.singletonList(welcome), false);
                 } else if (state == State.INITIALIZING || state == State.STOPPED) {
-                    setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
+                    enterIdleState();
                 }
             }
 
@@ -134,7 +136,7 @@ public final class ConversationController {
                 lastPlaybackEndedMs = SystemClock.elapsedRealtime();
                 pendingBargeInVerify = false;
                 if (state == State.SPEAKING) {
-                    setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
+                    enterIdleState();
                 }
             }
 
@@ -182,6 +184,44 @@ public final class ConversationController {
         return duplexEngine.isRunning();
     }
 
+    public boolean isWakeWordOnly() {
+        return wakeWordOnly;
+    }
+
+    public void setWakeWordOnly(boolean enabled) {
+        this.wakeWordOnly = enabled;
+        this.activeListenUntilMs = 0L;
+        if (state == State.IDLE_LISTENING) {
+            enterIdleState();
+        } else if (duplexEngine != null) {
+            duplexEngine.setWakeWordStandby(enabled);
+        }
+    }
+
+    private boolean isActiveListenWindowOpen() {
+        return !wakeWordOnly || SystemClock.elapsedRealtime() < activeListenUntilMs;
+    }
+
+    private void enterIdleState() {
+        boolean active = isActiveListenWindowOpen();
+        if (active) {
+            setState(State.IDLE_LISTENING, "Sizi dinliyorum — sorunuzu söyleyin");
+        } else {
+            setState(State.IDLE_LISTENING, "Bekliyorum — \"Yakut\" diye seslenin (dış sesler kapalı)");
+        }
+    }
+
+    private void openActiveListenTurn(boolean speakPrompt) {
+        activeListenUntilMs = SystemClock.elapsedRealtime() + 14_000L;
+        ui.onCommandTriggered("Yakut dinliyor");
+        if (speakPrompt) {
+            String ack = knowledgeBase.getPhrase("social-merhaba", "Merhaba, sizi dinliyorum.");
+            speakPhrasesDirectly(Collections.singletonList(ack), true);
+        } else {
+            setState(State.IDLE_LISTENING, "Sizi dinliyorum — sorunuzu söyleyin");
+        }
+    }
+
     public void startSession() {
         audioSession.start();
         if (state == State.STOPPED || state == State.INITIALIZING) {
@@ -193,6 +233,7 @@ public final class ConversationController {
     public void stopSession() {
         turnSeq.incrementAndGet();
         pendingBargeInVerify = false;
+        activeListenUntilMs = 0L;
         duplexEngine.stop();
         audioSession.stop();
         synchronized (lock) {
@@ -214,6 +255,7 @@ public final class ConversationController {
     public void triggerPauseStop() {
         synchronized (lock) {
             pendingBargeInVerify = false;
+            activeListenUntilMs = 0L;
             duplexEngine.pausePlayback();
             setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
         }
@@ -238,7 +280,7 @@ public final class ConversationController {
             setState(State.SPEAKING, "Devam ediyor — araya girebilir veya \"dur\" diyebilirsiniz");
             duplexEngine.speakSentences(held, this::fetchBundledOrLiveMp3);
         } else {
-            setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
+            enterIdleState();
         }
     }
 
@@ -264,14 +306,16 @@ public final class ConversationController {
                 heldPausedSentences = null;
             }
         }
-        ui.onCommandTriggered("Konuş");
         if (resumedTrack) {
+            ui.onCommandTriggered("Konuş");
             setState(State.SPEAKING, "Konuşuyor — araya girebilir veya \"dur\" diyebilirsiniz");
         } else if (held != null) {
+            ui.onCommandTriggered("Konuş");
             setState(State.SPEAKING, "Konuşuyor — araya girebilir veya \"dur\" diyebilirsiniz");
             duplexEngine.speakSentences(held, this::fetchBundledOrLiveMp3);
         } else {
-            setState(State.IDLE_LISTENING, "Dinliyorum — konuşabilirsiniz");
+            // Tapping "Konuş" while idle opens an immediate 1-turn active listening window without needing "Yakut"
+            openActiveListenTurn(false);
         }
     }
 
@@ -283,6 +327,7 @@ public final class ConversationController {
         synchronized (lock) {
             heldPausedSentences = null;
             pendingBargeInVerify = false;
+            activeListenUntilMs = 0L;
         }
         duplexEngine.cancelPlayback();
         speakPhrasesDirectly(Collections.singletonList(phrase), false);
@@ -300,6 +345,7 @@ public final class ConversationController {
             Log.i(TAG, "Instant KWS stop: " + rawKeyword);
             synchronized (lock) {
                 pendingBargeInVerify = false;
+                activeListenUntilMs = 0L;
                 duplexEngine.pausePlayback();
                 setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
             }
@@ -311,6 +357,12 @@ public final class ConversationController {
             if (isDuplicateCommand(CommandParser.Action.RESUME)) return true;
             Log.i(TAG, "Instant KWS resume: " + rawKeyword);
             triggerResume();
+            return true;
+        }
+        if (kw.equals("yakut")) {
+            if (cur != State.IDLE_LISTENING || isActiveListenWindowOpen()) return false;
+            Log.i(TAG, "Instant KWS wake-word [yakut]");
+            openActiveListenTurn(true);
             return true;
         }
         return false;
@@ -338,7 +390,9 @@ public final class ConversationController {
         }
 
         sttInFlight.incrementAndGet();
-        ui.onPartialHeard("Anlaşılıyor...");
+        if (triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED) {
+            ui.onPartialHeard("Anlaşılıyor...");
+        }
         final String ownAtCapture = triggeredByBargeIn
                 ? duplexEngine.getCurrentSpokenText()
                 : ((SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500L) ? lastSpokenSentence : "");
@@ -347,7 +401,8 @@ public final class ConversationController {
             try {
                 String text = YakutApiClient.transcribeWhisper(samples16k);
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
-                if (sttInFlight.decrementAndGet() == 0) {
+                boolean showHeard = triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED;
+                if (sttInFlight.decrementAndGet() == 0 && showHeard) {
                     ui.onPartialHeard(clean);
                 }
                 Log.i(TAG, "Whisper heard (bargeIn=" + triggeredByBargeIn + "): " + clean);
@@ -371,9 +426,10 @@ public final class ConversationController {
 
         // 1. Conversational Barge-In Verification:
         //    - Noise/hallucination/echo -> auto-resume seamlessly from paused word!
-        //    - "dur"/"sus"/"bekle" -> lock PAUSED_MUTED (exact paused word preserved for "devam et").
+        //    - "dur"/"sus"/"bekle" -> lock PAUSED_MUTED (no wake word needed to stop!).
         //    - "devam et" -> resume immediately.
-        //    - Real Kumtaş question -> cancel old paused reply and answer the interruption!
+        //    - "Yakut, <yeni soru>" or explicit Kumtaş question -> answer immediately!
+        //    - Outside TV/room chatter without "Yakut" or Kumtaş topic -> ignore & auto-resume!
         if (triggeredByBargeIn) {
             boolean wasPending = pendingBargeInVerify;
             pendingBargeInVerify = false;
@@ -409,12 +465,27 @@ public final class ConversationController {
                 return;
             }
 
+            CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
+            if (wake.matched) {
+                if (wake.remainder.isEmpty()) {
+                    openActiveListenTurn(true);
+                } else {
+                    ui.onCommandTriggered("Araya girildi");
+                    submitUserQuestion(wake.remainder);
+                }
+                return;
+            }
+
+            // If wakeWordOnly is ON, accept barge-in questions ONLY if clearly Kumtaş-related;
+            // otherwise treat as background TV/room voice and auto-resume smoothly!
             String norm = CommandParser.normalize(rawText);
-            if (norm.length() >= 3) {
+            boolean allowFollowup = (!wakeWordOnly && norm.length() >= 4) || CommandParser.isKumtasDomainText(rawText);
+            if (allowFollowup) {
                 Log.i(TAG, "Conversational barge-in question: " + rawText);
                 ui.onCommandTriggered("Araya girildi");
                 submitUserQuestion(rawText);
             } else if (wasPending && state == State.PAUSED_MUTED) {
+                Log.i(TAG, "Barge-in ignored non-addressed outside speech: " + rawText);
                 duplexEngine.resumePlayback();
             }
             return;
@@ -453,7 +524,14 @@ public final class ConversationController {
             }
         }
 
+        // Check if user addressed "Yakut" explicitly (works in both PAUSED_MUTED and IDLE_LISTENING!)
+        CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
         if (paused) {
+            if (wake.matched && !wake.remainder.isEmpty()) {
+                ui.onPartialHeard(rawText);
+                submitUserQuestion(wake.remainder);
+                return;
+            }
             Log.i(TAG, "Paused — ignored non-command: " + rawText);
             return;
         }
@@ -464,9 +542,38 @@ public final class ConversationController {
             }
         }
 
-        String norm = CommandParser.normalize(rawText);
+        // Strict Wake-Word Gate: ignore outside / background TV speech unless "Yakut" is said
+        // (or the 1-turn active listening window was just opened by calling "Yakut" or tapping "Konuş").
+        if (!isActiveListenWindowOpen()) {
+            if (!wake.matched) {
+                Log.i(TAG, "Standby — ignored outside voice without 'Yakut': " + rawText);
+                ui.onPartialHeard("Dış ses yoksayıldı — \"Yakut\" deyin");
+                return;
+            }
+            ui.onPartialHeard(rawText);
+            if (wake.remainder.isEmpty()) {
+                openActiveListenTurn(true);
+                return;
+            }
+            // Check if the remainder after "Yakut" is itself a command (e.g. "Yakut dur", "Yakut devam et")
+            CommandParser.ParsedCommand subCmd = CommandParser.parse(wake.remainder, false, false, false, "");
+            if (subCmd.action == CommandParser.Action.SPEAK && !subCmd.remainder.isEmpty()) {
+                submitUserQuestion(subCmd.remainder);
+                return;
+            }
+            submitUserQuestion(wake.remainder);
+            return;
+        }
+
+        // Inside 1-turn active listening window (or wakeWordOnly == false): strip optional "Yakut" prefix and answer
+        String question = wake.matched ? wake.remainder : rawText;
+        if (wake.matched && question.isEmpty()) {
+            openActiveListenTurn(true);
+            return;
+        }
+        String norm = CommandParser.normalize(question);
         if (norm.length() < 4 && !norm.equals("sss") && !norm.equals("alo")) return;
-        submitUserQuestion(rawText);
+        submitUserQuestion(question);
     }
 
     /**
@@ -506,6 +613,8 @@ public final class ConversationController {
         synchronized (lock) {
             heldPausedSentences = null;
             pendingBargeInVerify = false;
+            // Consume the 1-turn active window so after answering, Yakut returns to "Yakut" standby!
+            activeListenUntilMs = 0L;
         }
         duplexEngine.cancelPlayback();
 
@@ -666,6 +775,7 @@ public final class ConversationController {
         this.state = next;
         if (duplexEngine != null) {
             duplexEngine.setExternalPausedState(next == State.PAUSED_MUTED);
+            duplexEngine.setWakeWordStandby(next == State.IDLE_LISTENING && !isActiveListenWindowOpen());
         }
         ui.onStateChanged(next, subtitle);
     }

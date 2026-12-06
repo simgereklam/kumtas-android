@@ -137,6 +137,7 @@ public final class FullDuplexAec3Engine {
     private int fadeInRemaining = 0;
     private volatile String currentSpokenText = "";
     private volatile boolean externalPausedFlag = false;
+    private volatile boolean wakeWordStandby = true;
     private volatile long suppressSpeechUntilMs = 0L;
 
     private CustomKwsRecognizer customKws;
@@ -168,6 +169,10 @@ public final class FullDuplexAec3Engine {
 
     public void setExternalPausedState(boolean isPausedState) {
         this.externalPausedFlag = isPausedState;
+    }
+
+    public void setWakeWordStandby(boolean standby) {
+        this.wakeWordStandby = standby;
     }
 
     public void start() {
@@ -612,7 +617,8 @@ public final class FullDuplexAec3Engine {
 
                     // ---- C1. Instant Local Turkish KWS CNN on Post-AEC Clean Audio (every 80ms) ----
                     boolean allowPlaybackKws = audioPlayingNow && bargeIn.isPastGrace(now, aecErleDb);
-                    boolean needInstantKws = allowPlaybackKws || pausedNow;
+                    boolean standbyNow = !audioPlayingNow && !pausedNow && wakeWordStandby && !inUtterance;
+                    boolean needInstantKws = allowPlaybackKws || pausedNow || standbyNow;
                     if (needInstantKws && (frameCounter % 8 == 0)
                             && customKws != null && customKws.isReady() && customKws.hasFullWindow()
                             && (now - lastKwsFireMs) >= 600L) {
@@ -626,12 +632,14 @@ public final class FullDuplexAec3Engine {
                                         Math.max(bargeIn.getCleanEchoFloor() * 3.8f, bargeIn.getRecentRawPeakRms() * 0.68f)
                                 );
                             }
+                        } else if (standbyNow) {
+                            kwsMinRms = Math.max(0.012f, idleNoiseFloor * 2.6f);
                         } else {
                             kwsMinRms = Math.max(0.006f, idleNoiseFloor * 2.0f);
                         }
                         if (recentCleanPeakRms >= kwsMinRms) {
                             String cmd = customKws.detectCurrentWindow(
-                                    audioPlayingNow, pausedNow, recentCleanPeakRms, kwsMinRms);
+                                    audioPlayingNow, pausedNow, standbyNow, recentCleanPeakRms, kwsMinRms);
                             if (!cmd.isEmpty()) {
                                 lastKwsFireMs = now;
                                 if ("dur".equals(cmd) || "sus".equals(cmd)) {
@@ -671,7 +679,7 @@ public final class FullDuplexAec3Engine {
                     // ---- C2. During PLAYBACK: Post-AEC3 Conversational Barge-In Detector ----
                     if (audioPlayingNow) {
                         if (bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now)) {
-                            // User spoke over Yakut! Cut speaker immediately (<15ms), save paused cursor,
+                            // User spoke over Yakut! Cut speaker immediately, save paused cursor,
                             // and seamlessly capture the user's full utterance starting with 280ms pre-roll.
                             pauseInternal(true);
                             prevAudioPlaying = false;
@@ -695,7 +703,10 @@ public final class FullDuplexAec3Engine {
                     }
 
                     // ---- C3. Silent / Paused / Post-Barge-In Clean Speech Segmenter -> Whisper ----
-                    float startThresh = Math.max(0.011f, idleNoiseFloor * 2.8f);
+                    boolean strictStandby = !pausedNow && wakeWordStandby;
+                    float startThresh = strictStandby
+                            ? Math.max(0.017f, idleNoiseFloor * 3.1f)
+                            : Math.max(0.011f, idleNoiseFloor * 2.8f);
                     float keepThresh = Math.max(0.0065f, idleNoiseFloor * 1.9f);
 
                     if (!inUtterance) {
@@ -710,7 +721,9 @@ public final class FullDuplexAec3Engine {
                                 int preSamples = FRAME_16K * 26; // 260ms pre-roll
                                 copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
                                 uttLen = preSamples;
-                                eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                                if (!strictStandby) {
+                                    eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                                }
                             }
                         } else {
                             speechStartFrames = 0;
@@ -746,7 +759,8 @@ public final class FullDuplexAec3Engine {
                             uttPeakRms = 0f;
                             trailingSilenceFrames = 0;
 
-                            if (finalLen >= 3840 && peak >= 0.012f) { // >= 240ms of real speech
+                            float minPeak = strictStandby ? 0.018f : 0.012f;
+                            if (finalLen >= 3840 && peak >= minPeak) { // >= 240ms of real speech
                                 final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                 eventExecutor.execute(() -> listener.onSpeechSegment(clip, wasBarge));
                             } else if (wasBarge) {

@@ -195,8 +195,18 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             float recentRms,
             float minRms
     ) {
+        return detectCurrentWindow(assistantSpeaking, assistantPaused, false, recentRms, minRms);
+    }
+
+    public synchronized String detectCurrentWindow(
+            boolean assistantSpeaking,
+            boolean assistantPaused,
+            boolean wakeWordStandby,
+            float recentRms,
+            float minRms
+    ) {
         if (interpreter == null || melRingCount < NUM_FRAMES) return "";
-        if (!assistantSpeaking && !assistantPaused) {
+        if (!assistantSpeaking && !assistantPaused && !wakeWordStandby) {
             streakClass = 0;
             streakCount = 0;
             return "";
@@ -228,7 +238,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 outFrame[m][0] = Math.max(-2f, Math.min(2f, norm));
             }
         }
-        return runAndDecide(assistantSpeaking, assistantPaused);
+        return runAndDecide(assistantSpeaking, assistantPaused, wakeWordStandby);
     }
 
     /**
@@ -271,19 +281,51 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 outFrame[m][0] = Math.max(-2f, Math.min(2f, norm));
             }
         }
-        return runAndDecide(assistantSpeaking, assistantPaused);
+        return runAndDecide(assistantSpeaking, assistantPaused, false);
     }
 
-    private String runAndDecide(boolean assistantSpeaking, boolean assistantPaused) {
+    private String runAndDecide(boolean assistantSpeaking, boolean assistantPaused, boolean wakeWordStandby) {
         interpreter.run(input, output);
         float[] scores = output[0];
-        lastScoreSummary = String.format(java.util.Locale.US, "dur:%.2f sus:%.2f dvm:%.2f", scores[1], scores[2], scores[3]);
+        lastScoreSummary = wakeWordStandby
+                ? String.format(java.util.Locale.US, "ykt:%.2f dur:%.2f dvm:%.2f", scores[4], scores[1], scores[3])
+                : String.format(java.util.Locale.US, "dur:%.2f sus:%.2f dvm:%.2f", scores[1], scores[2], scores[3]);
 
         int best = 0;
         for (int i = 1; i < scores.length; i++) {
             if (scores[i] > scores[best]) best = i;
         }
-        if (best == 0 || best == 4) {
+        if (best == 0) {
+            streakClass = 0;
+            streakCount = 0;
+            return "";
+        }
+
+        if (best == 4) { // YAKUT — local wake-word during standby
+            if (!wakeWordStandby || assistantSpeaking) {
+                streakClass = 0;
+                streakCount = 0;
+                return "";
+            }
+            if (scores[best] >= 0.86f) {
+                resetState();
+                Log.i(TAG, "Detected strong wake-word [yakut] score=" + String.format("%.2f", scores[best]));
+                return LABELS[best];
+            }
+            if (scores[best] >= 0.70f) {
+                if (streakClass == best) {
+                    streakCount++;
+                } else {
+                    streakClass = best;
+                    streakCount = 1;
+                }
+                if (streakCount >= 2) {
+                    resetState();
+                    Log.i(TAG, "Detected confirmed wake-word [yakut] score=" + String.format("%.2f", scores[best]));
+                    return LABELS[best];
+                }
+                return "";
+            }
             streakClass = 0;
             streakCount = 0;
             return "";

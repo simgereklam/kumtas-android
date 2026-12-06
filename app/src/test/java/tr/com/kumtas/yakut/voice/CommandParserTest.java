@@ -152,4 +152,32 @@ public class CommandParserTest {
         assertEquals(0, dst[6]);
         assertEquals(0, dst[7]);
     }
+
+    @Test
+    public void extractsYakutWakeWordAndRejectsOutsideSpeech() {
+        CommandParser.WakeWordResult direct = CommandParser.extractWakeWord("Yakut, Kumtaş inşaat hakkında bilgi ver.");
+        assertTrue(direct.matched);
+        assertEquals("Kumtaş inşaat hakkında bilgi ver.", direct.remainder);
+
+        CommandParser.WakeWordResult standalone = CommandParser.extractWakeWord("Hey Yakut");
+        assertTrue(standalone.matched);
+        assertEquals("", standalone.remainder);
+
+        CommandParser.WakeWordResult phonetic = CommandParser.extractWakeWord("Yakup kira yardımı ne kadar?");
+        assertTrue(phonetic.matched);
+        assertEquals("kira yardımı ne kadar?", phonetic.remainder);
+
+        CommandParser.WakeWordResult trailing = CommandParser.extractWakeWord("Projeleriniz neler Yakut?");
+        assertTrue(trailing.matched);
+        assertTrue(trailing.remainder.contains("Projeleriniz neler"));
+
+        // Outside/TV voices from screenshot must be strictly rejected
+        assertFalse(CommandParser.extractWakeWord("Gözete 22 kişi diyor.").matched);
+        assertFalse(CommandParser.extractWakeWord("Never.").matched);
+        assertFalse(CommandParser.extractWakeWord("Nedenini biliyor musun?").matched);
+
+        assertTrue(CommandParser.isKumtasDomainText("Peki kira yardımı ne kadar?"));
+        assertFalse(CommandParser.isKumtasDomainText("Gözete 22 kişi diyor."));
+        assertFalse(CommandParser.isKumtasDomainText("Nedenini biliyor musun?"));
+    }
 }

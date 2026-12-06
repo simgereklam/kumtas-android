@@ -96,7 +96,82 @@ public final class CommandParser {
             "bizi izlediginiz icin tesekkur ederiz"
     )));
 
+    public static final class WakeWordResult {
+        public final boolean matched;
+        public final String remainder;
+
+        public WakeWordResult(boolean matched, String remainder) {
+            this.matched = matched;
+            this.remainder = remainder == null ? "" : remainder;
+        }
+    }
+
+    private static final Pattern WAKE_WORD_PREFIX = Pattern.compile(
+            "^(?:(?:hey|alo|merhaba|merhabalar|selam|selamlar|efendim|sayin|lutfen|hadi|haydi|tamam|peki|simdi)\\s+)*"
+                    + "(?:yakut|yakut[a-z]?|yakup|ya\\s+kut|yaku)(?:\\s+(?:bey|hanim|asistan))?"
+                    + "(?:\\s+(.*))?$"
+    );
+
+    private static final Pattern WAKE_WORD_ANYWHERE = Pattern.compile(
+            "(?:^|\\s)(?:yakut|yakup|ya\\s+kut)(?:$|\\s)"
+    );
+
+    private static final String[] KUMTAS_DOMAIN_KEYWORDS = {
+            "kumtas", "kentsel", "donusum", "donusme", "6306", "yarisi bizden", "kira", "tasinma",
+            "hibe", "kredi", "destek", "kat karsiligi", "imar", "taks", "kaks", "emsal", "karot",
+            "riskli", "bina", "daire", "konut", "proje", "referans", "malzeme", "asansor", "beton",
+            "demir", "kombi", "pimapen", "adres", "telefon", "whatsapp", "iletisim", "kesif",
+            "kurumsal", "hizmet", "bolge", "ilce", "bahcelievler", "bagcilar", "bakirkoy", "avcilar",
+            "esenler", "gungoren", "kucukcekmece", "yenibosna", "zeytinburnu", "basvuru", "sure",
+            "malik", "haklari", "insaat", "muteahhit", "sozlesme", "tahliye", "ruhsat", "iskan"
+    };
+
     private CommandParser() {}
+
+    /**
+     * Detects whether the user addressed "Yakut" (including common Whisper phonetic spellings
+     * such as "yakup", "yaküt", "ya kut") and strips the wake phrase so the remainder can be
+     * answered directly (e.g. "Yakut, kira yardımı ne kadar?" -> remainder "kira yardımı ne kadar?").
+     */
+    public static WakeWordResult extractWakeWord(String rawText) {
+        if (rawText == null || rawText.trim().isEmpty()) {
+            return new WakeWordResult(false, "");
+        }
+        String norm = normalize(rawText);
+        if (norm.isEmpty()) {
+            return new WakeWordResult(false, "");
+        }
+        Matcher m = WAKE_WORD_PREFIX.matcher(norm);
+        if (m.matches()) {
+            String stripped = rawText.trim().replaceFirst(
+                    "(?iu)^(?:(?:hey|alo|merhaba|merhabalar|selam|selamlar|efendim|sayın|sayin|lütfen|lutfen|hadi|haydi|tamam|peki|şimdi|simdi)[\\s,!?.:;-]+)*"
+                            + "(?:yakut|yaküt|yakup|ya\\s+kut|yaku)(?:[\\s,!?.:;-]+(?:bey|hanım|hanim|asistan))?[\\s,!?.:;-]*",
+                    ""
+            ).trim();
+            return new WakeWordResult(true, stripped);
+        }
+        // Also allow "... Yakut" at the end of a question (e.g. "Kira yardımı ne kadar Yakut?")
+        if (WAKE_WORD_ANYWHERE.matcher(norm).find()) {
+            String stripped = rawText.replaceAll(
+                    "(?iu)(?:^|[\\s,!?.:;-]+)(?:hey\\s+|alo\\s+)?(?:yakut|yaküt|yakup|ya\\s+kut)(?:\\s+(?:bey|hanım|hanim))?(?=$|[\\s,!?.:;-]+)",
+                    " "
+            ).replaceAll("\\s+", " ").trim();
+            return new WakeWordResult(true, stripped);
+        }
+        return new WakeWordResult(false, "");
+    }
+
+    /**
+     * Returns true if the text is clearly about Kumtaş İnşaat / kentsel dönüşüm topics.
+     */
+    public static boolean isKumtasDomainText(String rawText) {
+        String norm = normalize(rawText);
+        if (norm.isEmpty()) return false;
+        for (String kw : KUMTAS_DOMAIN_KEYWORDS) {
+            if (norm.contains(kw)) return true;
+        }
+        return false;
+    }
 
     public static String normalize(String input) {
         if (input == null) return "";

@@ -194,21 +194,37 @@ public class MainActivity extends Activity {
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
         titleRow.addView(appTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button btnVoiceTest = createPillButton("Test Dinle", COLOR_ORANGE, Color.WHITE);
-        btnVoiceTest.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        btnVoiceTest.setPadding(dp(9), dp(4), dp(9), dp(4));
+        Button btnWakeToggle = createPillButton("İsim: AÇIK", COLOR_GREEN, Color.WHITE);
+        btnWakeToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        btnWakeToggle.setPadding(dp(8), dp(4), dp(8), dp(4));
+        btnWakeToggle.setMinimumHeight(dp(28));
+        btnWakeToggle.setOnClickListener(v -> {
+            if (controller == null) return;
+            boolean next = !controller.isWakeWordOnly();
+            controller.setWakeWordOnly(next);
+            btnWakeToggle.setText(next ? "İsim: AÇIK" : "İsim: KAPALI");
+            btnWakeToggle.setBackground(roundedRect(next ? COLOR_GREEN : 0xFF334E6E, dp(10), 0, 0));
+        });
+        LinearLayout.LayoutParams wakeLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wakeLp.setMargins(0, 0, dp(5), 0);
+        titleRow.addView(btnWakeToggle, wakeLp);
+
+        Button btnVoiceTest = createPillButton("Test", COLOR_ORANGE, Color.WHITE);
+        btnVoiceTest.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        btnVoiceTest.setPadding(dp(8), dp(4), dp(8), dp(4));
         btnVoiceTest.setMinimumHeight(dp(28));
         btnVoiceTest.setOnClickListener(v -> {
             if (controller != null) controller.speakTopicByKey("kentsel-donusum");
         });
         LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        testLp.setMargins(0, 0, dp(6), 0);
+        testLp.setMargins(0, 0, dp(5), 0);
         titleRow.addView(btnVoiceTest, testLp);
 
         Button btnListenTab = createPillButton("Sayfayı Dinle", COLOR_BLUE, Color.WHITE);
-        btnListenTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        btnListenTab.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnListenTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        btnListenTab.setPadding(dp(9), dp(4), dp(9), dp(4));
         btnListenTab.setMinimumHeight(dp(28));
         btnListenTab.setOnClickListener(v -> {
             if (controller != null) controller.speakTopicByKey(topicKeyForTab(activeTab));
@@ -453,8 +469,9 @@ public class MainActivity extends Activity {
         statusSubtitle.setText(subtitle);
         switch (state) {
             case IDLE_LISTENING:
-                statusBadge.setText("DİNLİYOR");
-                statusBadge.setBackground(roundedRect(COLOR_GREEN, dp(8), 0, 0));
+                boolean standby = subtitle != null && subtitle.startsWith("Bekliyorum");
+                statusBadge.setText(standby ? "BEKLİYOR" : "DİNLİYOR");
+                statusBadge.setBackground(roundedRect(standby ? 0xFF0E6BA8 : COLOR_GREEN, dp(8), 0, 0));
                 btnMicToggle.setText("Mikrofon");
                 btnMicToggle.setBackground(roundedRect(0xFF153860, dp(10), 0, 0));
                 break;
