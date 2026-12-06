@@ -69,9 +69,9 @@ public final class Mp3Decoder {
             boolean sawOutputEos = false;
             int idleLoops = 0;
 
-            while (!sawOutputEos && idleLoops < 400) {
+            while (!sawOutputEos && idleLoops < 1200) {
                 if (!sawInputEos) {
-                    int inIndex = codec.dequeueInputBuffer(10_000);
+                    int inIndex = codec.dequeueInputBuffer(1_000);
                     if (inIndex >= 0) {
                         ByteBuffer inBuf = codec.getInputBuffer(inIndex);
                         if (inBuf != null) {
@@ -88,7 +88,7 @@ public final class Mp3Decoder {
                     }
                 }
 
-                int outIndex = codec.dequeueOutputBuffer(info, 10_000);
+                int outIndex = codec.dequeueOutputBuffer(info, 1_000);
                 if (outIndex >= 0) {
                     idleLoops = 0;
                     ByteBuffer outBuf = codec.getOutputBuffer(outIndex);

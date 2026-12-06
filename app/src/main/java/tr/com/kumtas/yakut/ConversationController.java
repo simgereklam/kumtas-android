@@ -67,7 +67,7 @@ public final class ConversationController {
     private final VoiceAudioSession audioSession;
     private final FullDuplexAec3Engine duplexEngine;
 
-    private final ExecutorService sttExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-WhisperSTT"));
+    private final ExecutorService sttExecutor = Executors.newFixedThreadPool(3, r -> new Thread(r, "Yakut-WhisperSTT"));
     private final ExecutorService chatExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Chat"));
 
     private final AtomicInteger turnSeq = new AtomicInteger(0);
@@ -97,6 +97,9 @@ public final class ConversationController {
             public void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote) {
                 ui.onDiagnostics("AEC3:" + (aec3Ready ? "ON" : "OFF (" + statusNote + ")")
                         + " | KWS:" + (kwsReady ? "OK" : "HATA"));
+                // Pre-warm TLS connection & pre-decode top bundled Emel recordings for 0ms response!
+                sttExecutor.execute(YakutApiClient::warmUp);
+                prefetchPopularBundledClips();
                 if (!greeted) {
                     greeted = true;
                     String welcome = knowledgeBase.getPhrase("welcome", DEFAULT_GREETING);
@@ -381,7 +384,7 @@ public final class ConversationController {
             }
             return;
         }
-        if (sttInFlight.get() >= 2) {
+        if (sttInFlight.get() >= 3) {
             if (triggeredByBargeIn && pendingBargeInVerify && state == State.PAUSED_MUTED) {
                 pendingBargeInVerify = false;
                 setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
@@ -396,16 +399,18 @@ public final class ConversationController {
         final String ownAtCapture = triggeredByBargeIn
                 ? duplexEngine.getCurrentSpokenText()
                 : ((SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500L) ? lastSpokenSentence : "");
+        final long sttStartMs = SystemClock.elapsedRealtime();
 
         sttExecutor.execute(() -> {
             try {
                 String text = YakutApiClient.transcribeWhisper(samples16k);
+                long sttMs = SystemClock.elapsedRealtime() - sttStartMs;
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
                 boolean showHeard = triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED;
                 if (sttInFlight.decrementAndGet() == 0 && showHeard) {
-                    ui.onPartialHeard(clean);
+                    ui.onPartialHeard(clean.isEmpty() ? "" : (clean + " (" + sttMs + "ms)"));
                 }
-                Log.i(TAG, "Whisper heard (bargeIn=" + triggeredByBargeIn + "): " + clean);
+                Log.i(TAG, "Whisper heard in " + sttMs + "ms (bargeIn=" + triggeredByBargeIn + "): " + clean);
                 handleWhisperText(clean, triggeredByBargeIn, ownAtCapture);
             } catch (Exception e) {
                 sttInFlight.decrementAndGet();
@@ -417,6 +422,23 @@ public final class ConversationController {
                 }
             }
         });
+    }
+
+    private void prefetchPopularBundledClips() {
+        String[] keys = {
+                "kurumsal", "kentsel-donusum", "bilgi-1", "bilgi-2", "projelerimiz",
+                "hizmetlerimiz", "iletisim", "adres", "social-merhaba", "social-nasilsin"
+        };
+        for (String key : keys) {
+            String phrase = knowledgeBase.getPhrase(key, "");
+            if (!phrase.isEmpty()) {
+                duplexEngine.prefetchPhrase(phrase, this::fetchBundledOnlyMp3);
+            }
+        }
+    }
+
+    private byte[] fetchBundledOnlyMp3(String phrase) {
+        return knowledgeBase.loadBundledMp3(phrase);
     }
 
     private void handleWhisperText(String rawText, boolean triggeredByBargeIn, String ownText) {

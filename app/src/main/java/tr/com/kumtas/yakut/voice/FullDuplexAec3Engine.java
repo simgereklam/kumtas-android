@@ -446,8 +446,8 @@ public final class FullDuplexAec3Engine {
                 float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
                 int preRollWrite = 0;
 
-                // Utterance buffer (up to 6.5s)
-                float[] uttBuf = new float[CAPTURE_RATE * 6 + CAPTURE_RATE / 2];
+                // Utterance buffer (up to 4.5s for snappy turn-taking)
+                float[] uttBuf = new float[CAPTURE_RATE * 4 + CAPTURE_RATE / 2];
                 int uttLen = 0;
                 boolean inUtterance = false;
                 boolean uttFromBargeIn = false;
@@ -703,20 +703,23 @@ public final class FullDuplexAec3Engine {
                     // ---- C3. Silent / Paused / Post-Barge-In Clean Speech Segmenter -> Whisper ----
                     boolean strictStandby = !pausedNow && wakeWordStandby;
                     float startThresh = strictStandby
-                            ? Math.max(0.017f, idleNoiseFloor * 3.1f)
+                            ? Math.max(0.020f, idleNoiseFloor * 3.1f)
                             : Math.max(0.011f, idleNoiseFloor * 2.8f);
-                    float keepThresh = Math.max(0.0065f, idleNoiseFloor * 1.9f);
+                    // Peak-relative keepThresh ensures soft TV/room sound never keeps an utterance
+                    // hanging for 4-6 seconds after the near-field user finishes speaking!
+                    float peakKeep = Math.min(0.028f, uttPeakRms * 0.20f);
+                    float keepThresh = Math.max(Math.max(0.0085f, idleNoiseFloor * 2.2f), peakKeep);
 
                     if (!inUtterance) {
                         if (cleanRms >= startThresh && cleanZcr <= 0.42f) {
                             speechStartFrames++;
-                            if (speechStartFrames >= 8) { // 80ms confirmed speech onset
+                            if (speechStartFrames >= 6) { // 60ms snappy speech onset
                                 inUtterance = true;
                                 uttFromBargeIn = false;
                                 speechStartFrames = 0;
                                 trailingSilenceFrames = 0;
                                 uttPeakRms = cleanRms;
-                                int preSamples = FRAME_16K * 26; // 260ms pre-roll
+                                int preSamples = FRAME_16K * 22; // 220ms pre-roll
                                 copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
                                 uttLen = preSamples;
                                 if (!strictStandby) {
@@ -725,9 +728,9 @@ public final class FullDuplexAec3Engine {
                             }
                         } else {
                             speechStartFrames = 0;
-                            idleNoiseFloor = idleNoiseFloor * 0.97f + cleanRms * 0.03f;
+                            idleNoiseFloor = idleNoiseFloor * 0.96f + cleanRms * 0.04f;
                             if (idleNoiseFloor < 0.0015f) idleNoiseFloor = 0.0015f;
-                            if (idleNoiseFloor > 0.025f) idleNoiseFloor = 0.025f;
+                            if (idleNoiseFloor > 0.030f) idleNoiseFloor = 0.030f;
                         }
                     } else {
                         int copy = Math.min(FRAME_16K, uttBuf.length - uttLen);
@@ -743,22 +746,22 @@ public final class FullDuplexAec3Engine {
                             trailingSilenceFrames++;
                         }
 
-                        int endSilenceFrames = uttFromBargeIn ? 44 : 48; // 440ms barge-in / 480ms normal
+                        int endSilenceFrames = uttFromBargeIn ? 26 : 30; // 260ms barge-in / 300ms snappy normal
                         if (trailingSilenceFrames >= endSilenceFrames || uttLen >= uttBuf.length) {
                             boolean wasBarge = uttFromBargeIn;
                             inUtterance = false;
                             uttFromBargeIn = false;
                             eventExecutor.execute(() -> listener.onSpeechActivity(false));
 
-                            int trimTail = Math.max(0, (trailingSilenceFrames - 14) * FRAME_16K);
+                            int trimTail = Math.max(0, (trailingSilenceFrames - 8) * FRAME_16K);
                             int finalLen = Math.max(0, uttLen - trimTail);
                             float peak = uttPeakRms;
                             uttLen = 0;
                             uttPeakRms = 0f;
                             trailingSilenceFrames = 0;
 
-                            float minPeak = strictStandby ? 0.018f : 0.012f;
-                            if (finalLen >= 3840 && peak >= minPeak) { // >= 240ms of real speech
+                            float minPeak = strictStandby ? 0.020f : 0.012f;
+                            if (finalLen >= 3520 && peak >= minPeak) { // >= 220ms of real speech
                                 final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                 eventExecutor.execute(() -> listener.onSpeechSegment(clip, wasBarge));
                             } else if (wasBarge) {
