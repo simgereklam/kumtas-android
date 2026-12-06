@@ -2,6 +2,9 @@ package tr.com.kumtas.yakut.voice;
 
 import org.junit.Test;
 
+import tr.com.kumtas.yakut.ConversationController;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -29,27 +32,28 @@ public class BargeInDetectorTest {
     }
 
     @Test
-    public void unconvergedEchoBurstDoesNotFalseTrigger() {
+    public void delayedWordEndEchoAtLowErleDoesNotSelfStop() {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(1000L);
 
-        // Initial grace (500ms)
-        for (int f = 0; f < 55; f++) {
-            assertFalse(det.processFrame(0.015f, 0.14f, 0.18f, 0.14f, 1.0, true, 1000L + f * 10L));
+        // 800ms of Emel speech at ERLE=5dB (Redmi Note 10 Pro initial phase)
+        for (int f = 0; f < 80; f++) {
+            assertFalse(det.processFrame(0.032f, 0.140f, 0.180f, 0.14f, 5.0, true, 1000L + f * 10L));
         }
 
-        // Sudden phone movement -> ERLE drops to 2 dB, residual leaks to 0.038f (still < 0.52 * rawRms)
-        for (int f = 55; f < 100; f++) {
+        // Emel pauses between words (renderRms drops to 0), while 180ms delayed acoustic echo
+        // is STILL arriving at the microphone for 18 frames (180ms)!
+        for (int f = 80; f < 98; f++) {
             boolean triggered = det.processFrame(
-                    0.038f,
-                    0.150f,
-                    0.200f,
+                    0.035f, // leaked echo at ERLE=5dB
+                    0.110f,
+                    0.000f, // speaker currently between words!
                     0.15f,
-                    2.0,
+                    5.0,
                     true,
                     1000L + f * 10L
             );
-            assertFalse("Unconverged echo leakage should be shielded", triggered);
+            assertFalse("Delayed 180ms word-end echo must never self-stop at frame " + f, triggered);
         }
     }
 
@@ -60,7 +64,7 @@ public class BargeInDetectorTest {
 
         // 800ms of clean AEC3 playback
         for (int f = 0; f < 80; f++) {
-            assertFalse(det.processFrame(0.005f, 0.16f, 0.20f, 0.14f, 24.0, true, 1000L + f * 10L));
+            assertFalse(det.processFrame(0.005f, 0.16f, 0.20f, 0.14f, 22.0, true, 1000L + f * 10L));
         }
 
         // User starts speaking ("dur" / "peki kira yardımı...") -> post-AEC jumps to 0.065f
@@ -75,8 +79,7 @@ public class BargeInDetectorTest {
             }
         }
         assertTrue("Sustained human voice over AEC3 must trigger barge-in", fired);
-        assertTrue("Should trigger right around 140ms (14 frames), got " + fireFrame,
-                fireFrame == BargeInDetector.REQUIRED_VOICED_FRAMES);
+        assertEquals(BargeInDetector.REQUIRED_VOICED_FRAMES, fireFrame);
     }
 
     @Test
@@ -99,9 +102,21 @@ public class BargeInDetectorTest {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(5000L);
 
-        // Loud transient during first 450ms grace window
-        for (int f = 0; f < 45; f++) {
-            assertFalse(det.processFrame(0.12f, 0.22f, 0.20f, 0.14f, 18.0, true, 5000L + f * 10L));
+        // Loud transient during first 650ms unconverged grace window
+        for (int f = 0; f < 65; f++) {
+            assertFalse(det.processFrame(0.12f, 0.22f, 0.20f, 0.14f, 5.0, true, 5000L + f * 10L));
         }
+    }
+
+    @Test
+    public void repairsWhisperKumtasMishearings() {
+        assertEquals(
+                "Kumtaş inşaat hakkında bilgi ver.",
+                ConversationController.repairKumtasTranscript("Komutaj inşaat hakkında bilgi var.")
+        );
+        assertEquals(
+                "Kumtaş projeleri neler?",
+                ConversationController.repairKumtasTranscript("Kumtas projeleri neler?")
+        );
     }
 }

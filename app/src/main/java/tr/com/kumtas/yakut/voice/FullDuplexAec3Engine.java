@@ -133,7 +133,6 @@ public final class FullDuplexAec3Engine {
     private long generation = 0L;
     private PlaybackJob activeJob = null;
     private boolean paused = false;
-    private boolean pauseFlushPending = false;
     private boolean pendingRewindOnPause = false;
     private int fadeInRemaining = 0;
     private volatile String currentSpokenText = "";
@@ -231,7 +230,6 @@ public final class FullDuplexAec3Engine {
             }
             activeJob = new PlaybackJob(token, clean, futures);
             paused = false;
-            pauseFlushPending = true; // flush any old track tail immediately
             pendingRewindOnPause = false;
             fadeInRemaining = FADE_SAMPLES_16K;
             currentSpokenText = clean.get(0);
@@ -251,7 +249,6 @@ public final class FullDuplexAec3Engine {
             changed = !paused;
             paused = true;
             if (changed) {
-                pauseFlushPending = true;
                 pendingRewindOnPause = true;
             }
         }
@@ -284,7 +281,6 @@ public final class FullDuplexAec3Engine {
             }
             generation++;
             paused = false;
-            pauseFlushPending = true;
             pendingRewindOnPause = false;
             currentSpokenText = "";
         }
@@ -356,19 +352,20 @@ public final class FullDuplexAec3Engine {
 
             try {
                 // 1. Initialize Google WebRTC C++ AEC3 (16 kHz, mono, 10ms = 160 samples)
+                // Default delay = 45 blocks (180ms) matching real Android USAGE_MEDIA speakerphone latency;
+                // let AEC3's internal matched-filter delay estimator track freely without forcing 65ms resets.
                 try {
                     aecConfig = Aec3_jvmKt.createAec3Config();
-                    aecConfig.setDelayDefaultDelay(16); // 16 * 4ms = 64ms typical Android speakerphone delay
+                    aecConfig.setDelayDefaultDelay(45);
                     aecConfig.setFilterInitialStateSeconds(0.5f);
                     aecConfig.setFilterConservativeInitialPhase(false);
                     aecEnv = Aec3_jvmKt.createAec3Environment();
                     aecFactory = Aec3_jvmKt.createAec3FactoryWithConfig(aecConfig);
                     aecControl = Aec3_jvmKt.createAec3EchoControl(aecFactory, aecEnv, CAPTURE_RATE, 1, 1);
-                    aecControl.setAudioBufferDelay(65);
                     aecRenderBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
                     aecCaptureBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
                     aec3Ready = true;
-                    Log.i(TAG, "Google WebRTC C++ AEC3 initialized cleanly @ 16 kHz mono");
+                    Log.i(TAG, "Google WebRTC C++ AEC3 initialized cleanly @ 16 kHz mono (defaultDelay=180ms)");
                 } catch (Throwable t) {
                     aec3Ready = false;
                     aecNote = t.getClass().getSimpleName() + ": " + t.getMessage();
@@ -390,10 +387,10 @@ public final class FullDuplexAec3Engine {
                     throw new IllegalStateException("Mikrofon başlatılamadı");
                 }
 
-                // 3. Initialize continuous low-latency 48 kHz USAGE_MEDIA AudioTrack
+                // 3. Initialize ONE unbroken continuous low-latency 48 kHz USAGE_MEDIA AudioTrack
                 int minTrackBuf = AudioTrack.getMinBufferSize(
                         PLAYBACK_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int trackBufBytes = Math.max(minTrackBuf, FRAME_48K * 2 * 14); // ~140ms ring
+                int trackBufBytes = Math.max(minTrackBuf, FRAME_48K * 2 * 16); // ~160ms ring
                 AudioTrack.Builder tb = new AudioTrack.Builder()
                         .setAudioAttributes(new AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -418,7 +415,7 @@ public final class FullDuplexAec3Engine {
                     customKws.resetState();
                 }
 
-                // Pre-fill 40ms of silence and start speaker + mic back-to-back
+                // Pre-fill 40ms of silence ONCE and start speaker + mic back-to-back (never flushed again!)
                 short[] silencePrefill = new short[FRAME_48K * PREFILL_FRAMES];
                 long totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
                 speaker.play();
@@ -436,7 +433,6 @@ public final class FullDuplexAec3Engine {
                 short[] micRaw16k = new short[FRAME_16K];
                 short[] render16k = new short[FRAME_16K];
                 short[] play48k = new short[FRAME_48K];
-                short[] pad240 = new short[240];
                 float[] renderFloat = new float[FRAME_16K];
                 float[] capFloat = new float[FRAME_16K];
                 float[] cleanNorm = new float[FRAME_16K];
@@ -460,7 +456,6 @@ public final class FullDuplexAec3Engine {
                 short prevRenderSample = 0;
 
                 boolean prevAudioPlaying = false;
-                int lastDelayHintMs = 65;
                 double aecErleDb = 0.0;
                 double aecErlDb = 0.0;
                 int aecDelayMs = 0;
@@ -489,52 +484,32 @@ public final class FullDuplexAec3Engine {
                     long queued48k = Math.max(0L, totalWritten48k - head48k);
                     int queued16k = (int) (queued48k / 3L);
 
-                    boolean doFlush;
-                    boolean rewindOnFlush;
                     synchronized (playLock) {
-                        doFlush = pauseFlushPending;
-                        rewindOnFlush = pendingRewindOnPause;
-                        pauseFlushPending = false;
-                        pendingRewindOnPause = false;
-                        if (doFlush && rewindOnFlush && activeJob != null && activeJob.currentPcm != null) {
-                            int rewindSamples = queued16k + 1600; // unplayed track buffer + 100ms word onset
-                            activeJob.samplePos16k = Math.max(0, activeJob.samplePos16k - rewindSamples);
+                        if (pendingRewindOnPause) {
+                            pendingRewindOnPause = false;
+                            if (activeJob != null && activeJob.currentPcm != null) {
+                                int rewindSamples = queued16k + 1600; // unplayed track buffer + 100ms word onset
+                                activeJob.samplePos16k = Math.max(0, activeJob.samplePos16k - rewindSamples);
+                            }
                         }
-                    }
-
-                    if (doFlush) {
-                        try {
-                            speaker.pause();
-                            speaker.flush();
-                            totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
-                            speaker.play();
-                            prevRenderSample = 0;
-                            head48k = 0L;
-                            queued48k = totalWritten48k;
-                        } catch (Exception ignored) {}
                     }
 
                     boolean audioPlayingNow = pullRenderFrame16k(render16k);
 
-                    // Upsample 160 @ 16 kHz -> 480 @ 48 kHz (smooth 3x linear interpolation)
-                    prevRenderSample = upsample3x(render16k, play48k, prevRenderSample);
-
-                    // Write 480 samples to low-latency AudioTrack (non-blocking so ADC clock never stalls).
-                    // If silent and buffer drifted above 70ms, write 240 samples to gently re-center at ~40ms.
-                    int toWrite = (!audioPlayingNow && queued48k > 3360L) ? 240 : FRAME_48K;
-                    int w = speaker.write(play48k, 0, toWrite, AudioTrack.WRITE_NON_BLOCKING);
-                    if (w > 0) {
-                        totalWritten48k += w;
+                    // Smooth 4ms click-free fade-out when transitioning from audio to silence without flushing AudioTrack
+                    if (!audioPlayingNow && prevRenderSample != 0) {
+                        for (int i = 0; i < 64; i++) {
+                            float w = (float) (64 - i) / 64.0f;
+                            render16k[i] = (short) Math.round(prevRenderSample * w);
+                        }
                     }
 
-                    // Gentle clock-drift & underrun guard (keeps buffer glued near 40ms)
-                    head48k = speaker.getPlaybackHeadPosition() & 0xFFFFFFFFL;
-                    queued48k = Math.max(0L, totalWritten48k - head48k);
-                    if (queued48k < 960L) { // < 20ms: pad 5ms so speaker never underruns/clicks
-                        Arrays.fill(pad240, audioPlayingNow ? prevRenderSample : (short) 0);
-                        int pw = speaker.write(pad240, 0, pad240.length, AudioTrack.WRITE_NON_BLOCKING);
-                        if (pw > 0) totalWritten48k += pw;
-                        queued48k += Math.max(0, pw);
+                    // Upsample exact 160 @ 16 kHz -> exact 480 @ 48 kHz (zero phase jumps -> rock-solid AEC3 lock!)
+                    prevRenderSample = upsample3x(render16k, play48k, prevRenderSample);
+
+                    int w = speaker.write(play48k, 0, FRAME_48K, AudioTrack.WRITE_NON_BLOCKING);
+                    if (w > 0) {
+                        totalWritten48k += w;
                     }
 
                     // ---- B. Run Google WebRTC C++ AEC3 (160 samples @ 16 kHz, PCM16 float scale) ----
@@ -552,11 +527,6 @@ public final class FullDuplexAec3Engine {
                     float rawRms = (float) Math.sqrt(sumSqRaw / FRAME_16K);
 
                     if (aec3Ready && aecControl != null) {
-                        int delayHintMs = Math.max(25, Math.min(180, (int) (queued48k / 48L) + 25));
-                        if (Math.abs(delayHintMs - lastDelayHintMs) >= 5 || (frameCounter % 20 == 0)) {
-                            lastDelayHintMs = delayHintMs;
-                            aecControl.setAudioBufferDelay(delayHintMs);
-                        }
                         aecRenderBuf.writeChannel(0, renderFloat);
                         aecControl.analyzeRender(aecRenderBuf);
 
@@ -635,19 +605,30 @@ public final class FullDuplexAec3Engine {
                             bargeIn.onPlaybackStopped();
                             // Preserve active barge-in utterance capture when barge-in itself paused playback!
                             if (!uttFromBargeIn) {
-                                suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 180L);
+                                suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 220L);
                             }
                         }
                     }
 
                     // ---- C1. Instant Local Turkish KWS CNN on Post-AEC Clean Audio (every 80ms) ----
-                    boolean needInstantKws = audioPlayingNow || pausedNow;
+                    boolean allowPlaybackKws = audioPlayingNow && bargeIn.isPastGrace(now, aecErleDb);
+                    boolean needInstantKws = allowPlaybackKws || pausedNow;
                     if (needInstantKws && (frameCounter % 8 == 0)
                             && customKws != null && customKws.isReady() && customKws.hasFullWindow()
                             && (now - lastKwsFireMs) >= 600L) {
-                        float kwsMinRms = audioPlayingNow
-                                ? Math.max(0.014f, bargeIn.getCleanEchoFloor() * 2.2f)
-                                : Math.max(0.006f, idleNoiseFloor * 2.0f);
+                        float kwsMinRms;
+                        if (audioPlayingNow) {
+                            if (aecErleDb >= BargeInDetector.CONVERGED_ERLE_DB) {
+                                kwsMinRms = Math.max(0.032f, bargeIn.getCleanEchoFloor() * 3.0f);
+                            } else {
+                                kwsMinRms = Math.max(
+                                        0.055f,
+                                        Math.max(bargeIn.getCleanEchoFloor() * 3.8f, bargeIn.getRecentRawPeakRms() * 0.68f)
+                                );
+                            }
+                        } else {
+                            kwsMinRms = Math.max(0.006f, idleNoiseFloor * 2.0f);
+                        }
                         if (recentCleanPeakRms >= kwsMinRms) {
                             String cmd = customKws.detectCurrentWindow(
                                     audioPlayingNow, pausedNow, recentCleanPeakRms, kwsMinRms);

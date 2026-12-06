@@ -319,15 +319,16 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        // SUS (2) / DUR (1) — instant KWS active while Yakut is speaking (hardware AEC cleans speaker echo)
+        // SUS (2) / DUR (1) — require sustained confirmation during playback so Emel's own
+        // Turkish syllables ("dönüşüm", "durum", "sunuyoruz") never trigger a single-frame self-stop.
         if (!assistantSpeaking) {
             streakClass = 0;
             streakCount = 0;
             return "";
         }
 
-        float strongThresh = (best == 2) ? 0.78f : 0.78f;
-        float streakThresh = (best == 2) ? 0.64f : 0.64f;
+        float strongThresh = 0.95f;
+        float streakThresh = 0.80f;
         if (scores[best] >= strongThresh) {
             resetState();
             Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));

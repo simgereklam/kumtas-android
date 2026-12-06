@@ -298,7 +298,12 @@ public final class ConversationController {
             if (cur != State.SPEAKING && cur != State.THINKING && !duplexEngine.isPaused()) return false;
             if (isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) return true;
             Log.i(TAG, "Instant KWS stop: " + rawKeyword);
-            triggerPauseStop();
+            synchronized (lock) {
+                pendingBargeInVerify = false;
+                duplexEngine.pausePlayback();
+                setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
+            }
+            ui.onCommandTriggered("Sus / Dur (KWS)");
             return true;
         }
         if (kw.equals("devam et")) {
@@ -341,7 +346,7 @@ public final class ConversationController {
         sttExecutor.execute(() -> {
             try {
                 String text = YakutApiClient.transcribeWhisper(samples16k);
-                String clean = text == null ? "" : text.trim();
+                String clean = repairKumtasTranscript(text == null ? "" : text.trim());
                 if (sttInFlight.decrementAndGet() == 0) {
                     ui.onPartialHeard(clean);
                 }
@@ -385,7 +390,7 @@ public final class ConversationController {
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
                 if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
                     setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
-                    ui.onCommandTriggered("Sus / Dur");
+                    ui.onCommandTriggered("Sus / Dur (Ses)");
                 }
                 return;
             }
@@ -460,8 +465,28 @@ public final class ConversationController {
         }
 
         String norm = CommandParser.normalize(rawText);
-        if (norm.length() < 2) return;
+        if (norm.length() < 4 && !norm.equals("sss") && !norm.equals("alo")) return;
         submitUserQuestion(rawText);
+    }
+
+    /**
+     * Repairs common Whisper Turkish phonetic misspellings of the proper noun "Kumtaş"
+     * (e.g. "Komutaj inşaat" -> "Kumtaş İnşaat") so local 0ms knowledge matching and /chat
+     * recognize the company reliably.
+     */
+    public static String repairKumtasTranscript(String rawText) {
+        if (rawText == null || rawText.isEmpty()) return "";
+        String fixed = rawText.replaceAll(
+                "(?iu)\\b(?:komutaj|komuta[sş]|kumtaj|kumtas|kum\\s+ta[sş]|kunta[sş]|gumta[sş]|gümta[sş]|kumta[cç]|komta[cç]|komta[sş])\\b",
+                "Kumtaş"
+        );
+        fixed = fixed.replaceAll("(?iu)\\bbilgi\\s+var\\b", "bilgi ver");
+        return fixed.trim();
+    }
+
+    private static String stripAssistantPrefix(String answer) {
+        if (answer == null) return "";
+        return answer.replaceFirst("(?iu)^(?:yakut|asistan)\\s*:\\s*", "").trim();
     }
 
     private boolean isDuplicateCommand(CommandParser.Action action) {
@@ -521,7 +546,7 @@ public final class ConversationController {
         chatExecutor.execute(() -> {
             try {
                 if (ticket != turnSeq.get()) return;
-                String answer = YakutApiClient.chat(question, SYSTEM_REFERENCE, false, historySnapshot);
+                String answer = stripAssistantPrefix(YakutApiClient.chat(question, SYSTEM_REFERENCE, false, historySnapshot));
                 if (ticket != turnSeq.get()) return;
 
                 if (answer.isEmpty() || "WEB_ARAMASI_GEREKLI".equalsIgnoreCase(answer.trim())) {
