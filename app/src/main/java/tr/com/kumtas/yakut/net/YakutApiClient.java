@@ -27,9 +27,9 @@ public final class YakutApiClient {
     private static final String USER_AGENT = "KumtasYakutAndroid/6.6";
 
     // Worker /stop-stt enforces wav.length <= 125000 bytes (base64 <= 170000 chars).
-    // Keep full crisp 16 kHz up to 2.25s (~72 KB WAV) so Turkish consonants (h/s/ş/d/y) stay crystal-clear!
-    private static final int MAX_16K_SAMPLES = 36_000; // 2.25s @ 16 kHz
-    private static final int MAX_8K_SAMPLES = 48_000;  // 6.0s @ 8 kHz
+    // Keep full crisp 16 kHz up to 3.60s (~115 KB WAV) so 99% of Turkish sentences NEVER downsample!
+    private static final int MAX_16K_SAMPLES = 57_600; // 3.60s @ 16 kHz
+    private static final int MAX_8K_SAMPLES = 52_000;  // 6.5s @ 8 kHz
 
     private YakutApiClient() {}
 

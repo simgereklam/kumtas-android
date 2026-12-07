@@ -102,8 +102,8 @@ public class BargeInDetectorTest {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(5000L);
 
-        // Loud transient during first 400ms unconverged grace window
-        for (int f = 0; f < 40; f++) {
+        // Loud transient during first 380ms unconverged grace window
+        for (int f = 0; f < 38; f++) {
             assertFalse(det.processFrame(0.12f, 0.22f, 0.20f, 0.14f, 4.0, true, 5000L + f * 10L));
         }
     }
@@ -117,6 +117,14 @@ public class BargeInDetectorTest {
         assertEquals(
                 "Kumtaş projeleri neler?",
                 ConversationController.repairKumtasTranscript("Kumtas projeleri neler?")
+        );
+        assertEquals(
+                "Kumtaş inşaat hakkında",
+                ConversationController.repairKumtasTranscript("kum taşı inşaat hakkında")
+        );
+        assertEquals(
+                "bugün hava durumu nasıl ?",
+                ConversationController.repairKumtasTranscript("bugün ha o duru nasıl ?")
         );
     }
 

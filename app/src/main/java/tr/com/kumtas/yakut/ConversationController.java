@@ -652,10 +652,11 @@ public final class ConversationController {
     public static String repairKumtasTranscript(String rawText) {
         if (rawText == null || rawText.isEmpty()) return "";
         String fixed = rawText.replaceAll(
-                "(?iu)\\b(?:komutaj|komuta[sş]|kumtaj|kumtas|kum\\s+ta[sş]|kunta[sş]|gumta[sş]|gümta[sş]|kumta[cç]|komta[cç]|komta[sş])\\b",
+                "(?iU)\\b(?:komutaj|komuta[sş]|kumtaj|kumtas|kum\\s+ta[sş][ıi]?|kunta[sş]|gumta[sş]|gümta[sş]|kumta[cç]|komta[cç]|komta[sş])\\b",
                 "Kumtaş"
         );
-        fixed = fixed.replaceAll("(?iu)\\bbilgi\\s+var\\b", "bilgi ver");
+        fixed = fixed.replaceAll("(?iU)\\bbilgi\\s+var\\b", "bilgi ver");
+        fixed = fixed.replaceAll("(?iU)\\bha\\s+o\\s+duru\\b", "hava durumu");
         return fixed.trim();
     }
 

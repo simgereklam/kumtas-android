@@ -337,12 +337,12 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 streakCount = 0;
                 return "";
             }
-            if (scores[best] >= 0.72f) {
+            if (scores[best] >= 0.64f) {
                 resetState();
                 Log.i(TAG, "Detected strong [devam_et] score=" + String.format("%.2f", scores[best]));
                 return LABELS[best];
             }
-            if (scores[best] >= 0.58f) {
+            if (scores[best] >= 0.50f) {
                 if (streakClass == best) {
                     streakCount++;
                 } else {
@@ -361,16 +361,15 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        // SUS (2) / DUR (1) — require sustained confirmation during playback so Emel's own
-        // Turkish syllables ("dönüşüm", "durum", "sunuyoruz") never trigger a single-frame self-stop.
+        // SUS (2) / DUR (1) — responsive single-try stop on post-AEC clean signal
         if (!assistantSpeaking) {
             streakClass = 0;
             streakCount = 0;
             return "";
         }
 
-        float strongThresh = 0.85f;
-        float streakThresh = 0.68f;
+        float strongThresh = 0.78f;
+        float streakThresh = 0.58f;
         if (scores[best] >= strongThresh) {
             resetState();
             Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
