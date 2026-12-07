@@ -354,6 +354,7 @@ public final class ConversationController {
                 duplexEngine.pausePlayback();
                 setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
             }
+            ui.onPartialHeard("Komut: " + rawKeyword + " (Vosk)");
             ui.onCommandTriggered("Sus / Dur (Vosk)");
             return true;
         }

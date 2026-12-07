@@ -144,6 +144,38 @@ public final class VoskCommandRecognizer implements AutoCloseable {
         }
     }
 
+    private static final java.util.Set<String> PLAYBACK_STOP_WORDS = java.util.Collections.unmodifiableSet(
+            new java.util.HashSet<>(Arrays.asList(
+                    "dur", "durun", "durdur", "dursana", "sus", "susun", "sussana", "bekle", "konusma", "yeter"
+            ))
+    );
+
+    /**
+     * Checks whether a Vosk playback hypothesis contains an unambiguous Turkish stop command
+     * that is not part of Emel's currently spoken sentence.
+     */
+    static String matchPlaybackStopWord(String cleanedVoskText, String ownSpokenText) {
+        if (cleanedVoskText == null || cleanedVoskText.trim().isEmpty()) return "";
+        CommandParser.ParsedCommand cmd = CommandParser.parse(cleanedVoskText, false, true, false, ownSpokenText);
+        if (cmd.action == CommandParser.Action.PAUSE_STOP) {
+            return cmd.matchedPhrase.isEmpty() ? "dur" : cmd.matchedPhrase;
+        }
+        String norm = CommandParser.normalize(cleanedVoskText);
+        if (norm.isEmpty()) return "";
+        String ownNorm = CommandParser.normalize(ownSpokenText);
+        java.util.Set<String> ownWords = ownNorm.isEmpty()
+                ? java.util.Collections.emptySet()
+                : new java.util.HashSet<>(Arrays.asList(ownNorm.split(" ")));
+        String[] tokens = norm.split(" ");
+        for (int i = tokens.length - 1; i >= 0; i--) {
+            String tok = tokens[i];
+            if (PLAYBACK_STOP_WORDS.contains(tok) && !ownWords.contains(tok)) {
+                return tok;
+            }
+        }
+        return "";
+    }
+
     private void initAndRunLoop() {
         try {
             status = "açılıyor";
@@ -185,7 +217,6 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             return;
         }
 
-        int partialStopStreak = 0;
         while (!closed.get()) {
             try {
                 AudioPacket pkt = queue.take();
@@ -195,50 +226,39 @@ public final class VoskCommandRecognizer implements AutoCloseable {
 
                 if (pendingReset.compareAndSet(true, false)) {
                     rec.reset();
-                    partialStopStreak = 0;
                 }
 
                 boolean isFinal = rec.acceptWaveForm(pkt.pcm, pkt.pcm.length);
                 String jsonStr = isFinal ? rec.getResult() : rec.getPartialResult();
                 String heard = extractText(jsonStr, isFinal);
                 if (heard.isEmpty() || "[unk]".equals(heard)) {
-                    if (isFinal) partialStopStreak = 0;
                     continue;
                 }
 
                 // Strip [unk] tokens produced by grammar mode
                 String cleaned = heard.replace("[unk]", " ").replaceAll("\\s+", " ").trim();
                 if (cleaned.isEmpty()) {
-                    if (isFinal) partialStopStreak = 0;
                     continue;
                 }
                 lastHeard = cleaned;
 
-                CommandParser.ParsedCommand cmd = CommandParser.parse(
-                        cleaned,
-                        !isFinal,
-                        pkt.playing,
-                        pkt.paused,
-                        pkt.ownSpokenText
-                );
-                if (pkt.playing && cmd.action == CommandParser.Action.PAUSE_STOP) {
-                    if (isFinal) {
-                        partialStopStreak = 2;
-                    } else {
-                        partialStopStreak++;
-                    }
-                    if (partialStopStreak >= 2) {
-                        Log.i(TAG, "Vosk PLAYBACK STOP matched [" + cmd.matchedPhrase + "] from '" + cleaned + "' (final=" + isFinal + ")");
-                        partialStopStreak = 0;
+                if (pkt.playing) {
+                    String matchedStop = matchPlaybackStopWord(cleaned, pkt.ownSpokenText);
+                    if (!matchedStop.isEmpty()) {
+                        Log.i(TAG, "Vosk PLAYBACK STOP matched [" + matchedStop + "] from '" + cleaned + "' (final=" + isFinal + ")");
                         rec.reset();
                         queue.clear();
                         callback.onCommandDetected("dur", cleaned);
                     }
-                } else {
-                    partialStopStreak = 0;
-                    if (pkt.paused && !pkt.playing
-                            && (cmd.action == CommandParser.Action.RESUME || cmd.action == CommandParser.Action.SPEAK)) {
-                        // Require final or clear "devam"/"konus" while paused
+                } else if (pkt.paused) {
+                    CommandParser.ParsedCommand cmd = CommandParser.parse(
+                            cleaned,
+                            !isFinal,
+                            false,
+                            true,
+                            ""
+                    );
+                    if (cmd.action == CommandParser.Action.RESUME || cmd.action == CommandParser.Action.SPEAK) {
                         if (isFinal || cleaned.contains("devam") || cleaned.contains("konuş") || cleaned.contains("konus")) {
                             Log.i(TAG, "Vosk PAUSED RESUME matched [" + cmd.matchedPhrase + "] from '" + cleaned + "' (final=" + isFinal + ")");
                             rec.reset();

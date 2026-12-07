@@ -477,6 +477,15 @@ public final class FullDuplexAec3Engine {
                 float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
                 int preRollWrite = 0;
 
+                // Vosk playback voice-gate + 140ms pre-roll + adaptive AGC buffers (zero per-frame allocations)
+                float[] voskPreBuf = new float[FRAME_16K * 14];
+                float[] voskBoostBuf = new float[FRAME_16K];
+                float[] voskZeroFrame = new float[FRAME_16K];
+                boolean voskGateOpen = false;
+                int voskGateHoldFrames = 0;
+                int voskSilenceResetFrames = 0;
+                float voskAgcGain = 4.5f;
+
                 // Utterance buffer (up to 4.5s for full Turkish questions with snappy turn-taking)
                 float[] uttBuf = new float[CAPTURE_RATE * 4 + CAPTURE_RATE / 2];
                 int uttLen = 0;
@@ -645,6 +654,10 @@ public final class FullDuplexAec3Engine {
                     if (audioPlayingNow != prevAudioPlaying) {
                         prevAudioPlaying = audioPlayingNow;
                         pendingVoskCommand = null;
+                        voskGateOpen = false;
+                        voskGateHoldFrames = 0;
+                        voskSilenceResetFrames = 0;
+                        voskAgcGain = 4.5f;
                         if (sileroVad != null) sileroVad.resetState();
                         if (voskRecognizer != null) voskRecognizer.requestReset();
                         if (audioPlayingNow) {
@@ -678,6 +691,9 @@ public final class FullDuplexAec3Engine {
                             lastVoskFireMs = now;
                             pauseInternal(false);
                             pausedAtMs = now;
+                            voskGateOpen = false;
+                            voskGateHoldFrames = 0;
+                            voskSilenceResetFrames = 0;
                             inUtterance = false;
                             uttFromBargeIn = false;
                             uttLen = 0;
@@ -693,6 +709,9 @@ public final class FullDuplexAec3Engine {
                         } else if ("devam et".equals(voskCmd) && pausedNow && !audioPlayingNow
                                 && (now - pausedAtMs) >= 550L && (now - lastVoskFireMs) >= 600L) {
                             lastVoskFireMs = now;
+                            voskGateOpen = false;
+                            voskGateHoldFrames = 0;
+                            voskSilenceResetFrames = 0;
                             inUtterance = false;
                             uttFromBargeIn = false;
                             uttLen = 0;
@@ -709,13 +728,56 @@ public final class FullDuplexAec3Engine {
                     }
 
                     // Stream clean audio to Vosk off-thread:
-                    // - During playback (after AEC3 lock + grace): post-AEC3 audio with 2.8x linear gain for instant "dur"/"sus"
-                    // - While paused (after 550ms echo tail): raw untouched mic for instant "devam et"/"konuş"
+                    // - During playback (after AEC3 lock + grace): AEC3 voice-gated 140ms pre-roll + adaptive tanh AGC
+                    //   so quiet post-AEC3 double-talk ("dur"/"sus") reaches Vosk at studio level on 1st try,
+                    //   while pure Emel residual echo stays gated to zeros (zero accumulated garbage, auto-reset!).
+                    // - While paused (after 550ms echo tail): untouched raw mic with gentle 1.6x boost for "devam et"/"konuş".
                     if (voskRecognizer != null && voskRecognizer.isReady()) {
                         if (audioPlayingNow && aecLockedNow && bargeIn.isPastGrace(now, aecErleDb)) {
-                            voskRecognizer.feedSamples(activeSig, FRAME_16K, 2.8f, true, false, currentSpokenText);
+                            float gateOpenThresh = Math.max(0.0065f, bargeIn.getCleanEchoFloor() * 2.0f);
+                            float gateKeepThresh = Math.max(0.0045f, bargeIn.getCleanEchoFloor() * 1.4f);
+
+                            if (!voskGateOpen) {
+                                if (cleanRms >= gateOpenThresh) {
+                                    voskGateOpen = true;
+                                    voskGateHoldFrames = 32; // 320ms hangover
+                                    voskSilenceResetFrames = 0;
+                                    float targetGain = 0.25f / Math.max(0.012f, cleanRms);
+                                    voskAgcGain = Math.max(3.0f, Math.min(10.0f, targetGain));
+                                    // Flush 140ms pre-roll (includes current frame at the end) so /d/ and /s/ never clip
+                                    copyFromRing(preRoll, preRollWrite, voskPreBuf.length, voskPreBuf);
+                                    for (int i = 0; i < voskPreBuf.length; i++) {
+                                        voskPreBuf[i] = (float) Math.tanh(voskPreBuf[i] * voskAgcGain);
+                                    }
+                                    voskRecognizer.feedSamples(voskPreBuf, voskPreBuf.length, 1.0f, true, false, currentSpokenText);
+                                } else if (voskSilenceResetFrames > 0) {
+                                    // Feed 280ms of clean zeros so Kaldi finalizes any just-spoken word, then reset cleanly
+                                    voskRecognizer.feedSamples(voskZeroFrame, FRAME_16K, 1.0f, true, false, currentSpokenText);
+                                    voskSilenceResetFrames++;
+                                    if (voskSilenceResetFrames > 28) {
+                                        voskSilenceResetFrames = 0;
+                                        voskRecognizer.requestReset();
+                                    }
+                                }
+                            } else {
+                                if (cleanRms >= gateKeepThresh) {
+                                    voskGateHoldFrames = 32;
+                                    float targetGain = Math.max(3.0f, Math.min(10.0f, 0.25f / Math.max(0.012f, cleanRms)));
+                                    voskAgcGain = voskAgcGain * 0.80f + targetGain * 0.20f;
+                                } else {
+                                    voskGateHoldFrames--;
+                                }
+                                for (int i = 0; i < FRAME_16K; i++) {
+                                    voskBoostBuf[i] = (float) Math.tanh(activeSig[i] * voskAgcGain);
+                                }
+                                voskRecognizer.feedSamples(voskBoostBuf, FRAME_16K, 1.0f, true, false, currentSpokenText);
+                                if (voskGateHoldFrames <= 0) {
+                                    voskGateOpen = false;
+                                    voskSilenceResetFrames = 1;
+                                }
+                            }
                         } else if (pausedNow && !audioPlayingNow && (now - pausedAtMs) >= 550L) {
-                            voskRecognizer.feedSamples(activeSig, FRAME_16K, 1.0f, false, true, "");
+                            voskRecognizer.feedSamples(activeSig, FRAME_16K, 1.6f, false, true, "");
                         }
                     }
 
@@ -730,12 +792,13 @@ public final class FullDuplexAec3Engine {
                         lastDiagMs = now;
                         String vadSt = (sileroVad != null) ? sileroVad.getStatus() : "OFF";
                         String voskSt = (voskRecognizer != null) ? voskRecognizer.getStatus() : "OFF";
+                        String gateTag = voskGateOpen ? "*" : "";
                         final String diag = aec3Ready
                                 ? String.format(Locale.US,
-                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | VAD:%s Vosk:%s",
-                                aecErleDb, aecDelayMs, rawRms, cleanRms, vadSt, voskSt)
+                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | VAD:%s Vosk:%s%s",
+                                aecErleDb, aecDelayMs, rawRms, cleanRms, vadSt, voskSt, gateTag)
                                 : String.format(Locale.US,
-                                "AEC3:OFF (%s) | Mic:%.3f | VAD:%s Vosk:%s", aecNote, cleanRms, vadSt, voskSt);
+                                "AEC3:OFF (%s) | Mic:%.3f | VAD:%s Vosk:%s%s", aecNote, cleanRms, vadSt, voskSt, gateTag);
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
