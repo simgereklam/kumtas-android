@@ -8,10 +8,10 @@ android {
 
     defaultConfig {
         applicationId 'tr.com.kumtas.yakut'
-        minSdk 23
+        minSdk 24
         targetSdk 35
-        versionCode 41
-        versionName '7.5-ducking-instant-stop'
+        versionCode 42
+        versionName '8.0-vosk-silero'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -23,6 +23,12 @@ android {
         targetCompatibility JavaVersion.VERSION_21
     }
 
+    sourceSets {
+        main {
+            assets.srcDirs += "$buildDir/generated/vosk-assets"
+        }
+    }
+
     androidResources {
         noCompress += [
             'json',
@@ -30,21 +36,140 @@ android {
             'wav',
             'mp3',
             'tflite',
-            'webp'
+            'webp',
+            'onnx',
+            'mdl',
+            'fst',
+            'mat',
+            'stats',
+            'dubm',
+            'ie',
+            'conf',
+            'int'
         ]
+    }
+
+    packaging {
+        jniLibs {
+            pickFirsts += ['**/libc++_shared.so']
+        }
     }
 }
 
 dependencies {
     implementation 'com.google.ai.edge.litert:litert:2.1.0'
     implementation 'cn.enaium.webrtc:webrtc-aec3-kmp-android:1.0.4-rolling.pRJneQThJ'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    implementation 'com.github.gkonovalov.android-vad:silero:2.0.10'
     testImplementation 'junit:junit:4.13.2'
 }
 
-// webrtc-aec3-kmp-android ships minSdk 23 JNI (.so) with zero API 37 calls,
-// but its Gradle metadata tags minCompileSdk=37 from the publisher's build environment.
+def voskModelVersion = 'vosk-model-small-tr-0.3'
+def voskAssetsRoot = file("$buildDir/generated/vosk-assets")
+def voskModelDir = file("$voskAssetsRoot/vosk-model-tr")
+def voskZipFile = file("$buildDir/vosk-cache/${voskModelVersion}.zip")
+
+tasks.register('bundleVoskTurkishModel') {
+    doLast {
+        def marker = file("$voskModelDir/model.version")
+        def filesList = file("$voskModelDir/files.txt")
+        if (marker.exists() && filesList.exists() && marker.text.trim() == voskModelVersion) {
+            logger.lifecycle("Vosk Turkish model already bundled: ${voskModelDir}")
+            return
+        }
+        voskZipFile.parentFile.mkdirs()
+        if (!voskZipFile.exists() || voskZipFile.length() < 20_000_000L) {
+            def urls = [
+                "https://alphacephei.com/vosk/models/${voskModelVersion}.zip",
+                "https://github.com/kercre123/vosk-models/raw/main/${voskModelVersion}.zip"
+            ]
+            Exception lastErr = null
+            for (String u : urls) {
+                try {
+                    logger.lifecycle("Downloading Vosk Turkish model from ${u} ...")
+                    def conn = (HttpURLConnection) new URL(u).openConnection()
+                    conn.setInstanceFollowRedirects(true)
+                    conn.setConnectTimeout(15000)
+                    conn.setReadTimeout(120000)
+                    conn.setRequestProperty('User-Agent', 'KumtasYakutBuild/8.0')
+                    if (conn.responseCode >= 300 && conn.responseCode < 400) {
+                        String loc = conn.getHeaderField('Location')
+                        if (loc != null) {
+                            conn = (HttpURLConnection) new URL(loc).openConnection()
+                            conn.setConnectTimeout(15000)
+                            conn.setReadTimeout(120000)
+                        }
+                    }
+                    if (conn.responseCode == 200) {
+                        def tmp = file("${voskZipFile.absolutePath}.part")
+                        conn.inputStream.withCloseable { ins ->
+                            tmp.withOutputStream { outs ->
+                                outs << ins
+                            }
+                        }
+                        if (tmp.length() >= 20_000_000L) {
+                            tmp.renameTo(voskZipFile)
+                            lastErr = null
+                            break
+                        } else {
+                            tmp.delete()
+                            lastErr = new RuntimeException("Downloaded zip too small: ${tmp.length()} bytes")
+                        }
+                    } else {
+                        lastErr = new RuntimeException("HTTP ${conn.responseCode} from ${u}")
+                    }
+                } catch (Exception e) {
+                    lastErr = e
+                    logger.warn("Vosk download failed from ${u}: ${e.message}")
+                }
+            }
+            if (lastErr != null) {
+                throw new GradleException("Failed to download ${voskModelVersion}.zip: ${lastErr.message}", lastErr)
+            }
+        }
+        if (voskModelDir.exists()) {
+            voskModelDir.deleteDir()
+        }
+        voskModelDir.mkdirs()
+        def tmpUnzip = file("$buildDir/vosk-cache/unzipped")
+        if (tmpUnzip.exists()) tmpUnzip.deleteDir()
+        copy {
+            from zipTree(voskZipFile)
+            into tmpUnzip
+        }
+        def srcDir = file("$tmpUnzip/$voskModelVersion")
+        if (!srcDir.exists()) {
+            srcDir = tmpUnzip
+        }
+        copy {
+            from srcDir
+            into voskModelDir
+        }
+        tmpUnzip.deleteDir()
+
+        def relPaths = []
+        voskModelDir.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+            String rel = voskModelDir.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+            if (rel != 'files.txt' && rel != 'model.version') {
+                relPaths << rel
+            }
+        }
+        relPaths.sort()
+        if (relPaths.isEmpty()) {
+            throw new GradleException("Unpacked Vosk model directory is empty!")
+        }
+        filesList.setText(relPaths.join('\n') + '\n', 'UTF-8')
+        marker.setText(voskModelVersion + '\n', 'UTF-8')
+        logger.lifecycle("Bundled Vosk Turkish model (${relPaths.size()} files) into ${voskModelDir}")
+    }
+}
+
 tasks.configureEach { task ->
     if (task.name.endsWith('AarMetadata')) {
         task.enabled = false
+    }
+    if (task.name == 'mergeDebugAssets' || task.name == 'mergeReleaseAssets' || task.name == 'generateDebugAssets' || task.name == 'generateReleaseAssets') {
+        task.dependsOn('bundleVoskTurkishModel')
     }
 }

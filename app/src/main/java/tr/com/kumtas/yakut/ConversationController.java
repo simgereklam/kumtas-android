@@ -98,7 +98,7 @@ public final class ConversationController {
             @Override
             public void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote) {
                 ui.onDiagnostics("AEC3:" + (aec3Ready ? "ON" : "OFF (" + statusNote + ")")
-                        + " | KWS:" + (kwsReady ? "OK" : "HATA"));
+                        + " | Vosk+VAD:" + (kwsReady ? "Hazır" : "Yükleniyor"));
                 // Speak welcome IMMEDIATELY on high-priority fetchExecutor; warm TLS & prefetch AFTER!
                 if (!greeted) {
                     greeted = true;
@@ -338,7 +338,7 @@ public final class ConversationController {
         speakPhrasesDirectly(Collections.singletonList(phrase), false);
     }
 
-    // ---- Instant Local Custom KWS (kws_tr_commands.tflite) ----
+    // ---- Instant Local Vosk Turkish Streaming Commands ----
 
     private boolean handleInstantKeyword(String rawKeyword) {
         String kw = CommandParser.normalize(rawKeyword);
@@ -347,26 +347,26 @@ public final class ConversationController {
         if (kw.equals("sus") || kw.equals("dur")) {
             if (cur != State.SPEAKING && cur != State.THINKING && !duplexEngine.isPaused()) return false;
             if (isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) return true;
-            Log.i(TAG, "Instant KWS stop: " + rawKeyword);
+            Log.i(TAG, "Instant Vosk stop: " + rawKeyword);
             synchronized (lock) {
                 pendingBargeInVerify = false;
                 activeListenUntilMs = 0L;
                 duplexEngine.pausePlayback();
                 setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
             }
-            ui.onCommandTriggered("Sus / Dur (KWS)");
+            ui.onCommandTriggered("Sus / Dur (Vosk)");
             return true;
         }
         if (kw.equals("devam et")) {
             if (cur != State.PAUSED_MUTED) return false;
             if (isDuplicateCommand(CommandParser.Action.RESUME)) return true;
-            Log.i(TAG, "Instant KWS resume: " + rawKeyword);
+            Log.i(TAG, "Instant Vosk resume: " + rawKeyword);
             triggerResume();
             return true;
         }
         if (kw.equals("yakut")) {
             if (cur != State.IDLE_LISTENING || isActiveListenWindowOpen()) return false;
-            Log.i(TAG, "Instant KWS wake-word [yakut]");
+            Log.i(TAG, "Instant Vosk wake-word [yakut]");
             openActiveListenTurn(true);
             return true;
         }
