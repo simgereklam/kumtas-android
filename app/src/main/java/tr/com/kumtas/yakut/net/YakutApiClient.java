@@ -122,7 +122,7 @@ public final class YakutApiClient {
         int trimmedLen = end - start + 1;
         if (trimmedLen < 1280) return "";
 
-        float normGain = (peak < 0.85f) ? Math.min(18.0f, 0.85f / peak) : 1.0f;
+        float normGain = (peak < 0.85f) ? Math.min(24.0f, 0.85f / peak) : 1.0f;
 
         final short[] pcm;
         final int sampleRate;

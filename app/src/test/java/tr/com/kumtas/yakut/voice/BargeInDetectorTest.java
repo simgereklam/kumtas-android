@@ -107,10 +107,10 @@ public class BargeInDetectorTest {
             assertFalse(det.processFrame(0.002f, 0.14f, 0.16f, 0.14f, 10.0, true, 1000L + f * 10L));
         }
 
-        // Crisp sibilant "sus" (ZCR 0.78, RMS 0.012 over Tmz 0.002) must trigger in 50ms!
+        // Crisp sibilant "sus" (ZCR 0.78, RMS 0.0095 over Tmz 0.002) must trigger in 40ms!
         boolean susFired = false;
         for (int f = 50; f < 58; f++) {
-            if (det.processFrame(0.012f, 0.14f, 0.16f, 0.78f, 10.0, true, 1000L + f * 10L)) {
+            if (det.processFrame(0.0095f, 0.14f, 0.16f, 0.78f, 10.0, true, 1000L + f * 10L)) {
                 susFired = true;
                 break;
             }

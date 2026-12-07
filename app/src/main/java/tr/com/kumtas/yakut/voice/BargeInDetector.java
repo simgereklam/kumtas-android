@@ -13,11 +13,11 @@ package tr.com.kumtas.yakut.voice;
  */
 public final class BargeInDetector {
     public static final long INITIAL_GRACE_UNCONVERGED_MS = 600L;
-    public static final long INITIAL_GRACE_CONVERGED_MS = 280L;
-    public static final int REQUIRED_VOICED_FRAMES = 5; // 50ms catches crisp "sus" & "dur" without micro echo blips
+    public static final long INITIAL_GRACE_CONVERGED_MS = 260L;
+    public static final int REQUIRED_VOICED_FRAMES = 4; // 40ms catches crisp "sus" & "dur" on 1st try
     public static final double CONVERGED_ERLE_DB = 7.0;
 
-    private static final float MIN_CLEAN_RMS_CONVERGED = 0.011f;
+    private static final float MIN_CLEAN_RMS_CONVERGED = 0.0085f;
     private static final float MIN_CLEAN_RMS_UNCONVERGED = 0.042f;
     private static final float MAX_HUMAN_ZCR = 0.85f; // preserves high-freq /s/ sibilants in "sus"
 
@@ -117,9 +117,10 @@ public final class BargeInDetector {
             }
         }
 
+        float floorMax = aecSessionLocked ? 0.012f : 0.040f;
         if (!isPastGrace(nowMs, aecErleDb)) {
             if (cleanRms >= 0.001f) {
-                cleanEchoFloor = clamp(cleanEchoFloor * 0.82f + cleanRms * 0.18f, 0.002f, 0.040f);
+                cleanEchoFloor = clamp(cleanEchoFloor * 0.82f + cleanRms * 0.18f, 0.002f, floorMax);
             }
             voicedStreak = 0;
             gapAllowance = 0;
@@ -131,7 +132,7 @@ public final class BargeInDetector {
 
         float threshold;
         if (aecConverged) {
-            threshold = Math.max(MIN_CLEAN_RMS_CONVERGED, cleanEchoFloor * 2.8f);
+            threshold = Math.max(MIN_CLEAN_RMS_CONVERGED, cleanEchoFloor * 2.5f);
         } else {
             threshold = Math.max(
                     MIN_CLEAN_RMS_UNCONVERGED,
@@ -159,9 +160,9 @@ public final class BargeInDetector {
         voicedStreak = 0;
         if (cleanZcr <= MAX_HUMAN_ZCR) {
             if (cleanRms > cleanEchoFloor) {
-                cleanEchoFloor = clamp(cleanEchoFloor * 0.91f + cleanRms * 0.09f, 0.002f, 0.040f);
+                cleanEchoFloor = clamp(cleanEchoFloor * 0.91f + cleanRms * 0.09f, 0.002f, floorMax);
             } else if (cleanRms >= 0.001f) {
-                cleanEchoFloor = clamp(cleanEchoFloor * 0.985f + cleanRms * 0.015f, 0.002f, 0.040f);
+                cleanEchoFloor = clamp(cleanEchoFloor * 0.985f + cleanRms * 0.015f, 0.002f, floorMax);
             }
         }
         return false;

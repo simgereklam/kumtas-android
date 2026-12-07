@@ -401,14 +401,16 @@ public final class ConversationController {
                 String text = YakutApiClient.transcribeWhisper(samples16k);
                 long sttMs = SystemClock.elapsedRealtime() - sttStartMs;
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
-                boolean showHeard = (!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED));
-                if (sttInFlight.decrementAndGet() == 0 && showHeard) {
+                boolean showHeard = (!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED))
+                        || (triggeredByBargeIn && !clean.isEmpty() && !CommandParser.isWhisperHallucination(clean)
+                        && (ownAtCapture.isEmpty() || !CommandParser.isLikelySelfEcho(clean, ownAtCapture)));
+                if (showHeard) {
                     ui.onPartialHeard(clean.isEmpty() ? "" : (clean + " (" + sttMs + "ms)"));
                 }
                 Log.i(TAG, "Whisper heard in " + sttMs + "ms (duringPlayback=" + triggeredByBargeIn + "): " + clean);
                 handleWhisperText(clean, triggeredByBargeIn, ownAtCapture);
             } catch (Exception e) {
-                if (sttInFlight.decrementAndGet() == 0 && !triggeredByBargeIn) {
+                if (!triggeredByBargeIn) {
                     ui.onPartialHeard("");
                 }
                 String msg = e.getMessage() == null ? "" : e.getMessage();
@@ -419,6 +421,8 @@ public final class ConversationController {
                 } else {
                     ui.onDiagnostics("STT hata: " + msg);
                 }
+            } finally {
+                sttInFlight.decrementAndGet();
             }
         });
     }

@@ -483,6 +483,9 @@ public final class FullDuplexAec3Engine {
                 boolean prevAecLocked = false;
                 long lastAudioActiveMs = 0L;
                 long pausedAtMs = 0L;
+                long lastPlaybackSttMs = 0L;
+                int playbackClipsSent = 0;
+                float duckGain = 1.0f;
                 double aecErleDb = 0.0;
                 double aecErlDb = 0.0;
                 int aecDelayMs = 0;
@@ -524,6 +527,26 @@ public final class FullDuplexAec3Engine {
                     boolean audioPlayingNow = pullRenderFrame16k(render16k);
                     if (audioPlayingNow) {
                         lastAudioActiveMs = now;
+                    }
+
+                    // Smooth voice-activated audio ducking (1.00 -> 0.15 while user speaks over Emel):
+                    // applied BEFORE both speaker output AND AEC3 analyzeRender so AEC3 stays 100% locked
+                    // while releasing its nonlinear suppressor on the user's "dur"/"sus"/"Yakut, ..."!
+                    float targetDuck = (audioPlayingNow && inUtterance) ? 0.15f : 1.0f;
+                    if (duckGain != targetDuck) {
+                        float step = (targetDuck < duckGain) ? -0.45f : 0.12f; // fast ~20ms dip, smooth ~70ms restore
+                        for (int i = 0; i < FRAME_16K; i++) {
+                            if (step < 0f) {
+                                duckGain = Math.max(targetDuck, duckGain + step / FRAME_16K);
+                            } else {
+                                duckGain = Math.min(targetDuck, duckGain + step / FRAME_16K);
+                            }
+                            render16k[i] = (short) Math.round(render16k[i] * duckGain);
+                        }
+                    } else if (duckGain < 0.999f) {
+                        for (int i = 0; i < FRAME_16K; i++) {
+                            render16k[i] = (short) Math.round(render16k[i] * duckGain);
+                        }
                     }
 
                     // Smooth 4ms click-free fade-out when transitioning from audio to silence without flushing AudioTrack
@@ -657,7 +680,7 @@ public final class FullDuplexAec3Engine {
                     // ---- Live WebRTC AEC3 Telemetry ----
                     if (now - lastDiagMs >= 260L) {
                         lastDiagMs = now;
-                        String capMode = inUtterance ? "STT:kayıt" : (aecLockedNow ? "AEC:Kilitli" : "AEC:Ayar");
+                        String capMode = inUtterance ? "STT:kayıt" : (aecLockedNow ? ("Kyt:" + playbackClipsSent) : "AEC:Ayar");
                         final String diag = aec3Ready
                                 ? String.format(Locale.US,
                                 "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | %s",
@@ -669,7 +692,7 @@ public final class FullDuplexAec3Engine {
 
                     // ---- C2. During PLAYBACK: Zero-Stutter Background Post-AEC3 Capture -> Whisper ----
                     // NEVER blind-pause Yakut on raw energy or small CNN scores!
-                    // Keep Emel speaking smoothly while silently capturing post-AEC3 speech for Whisper;
+                    // Smoothly ducks Emel to 15% volume while capturing post-AEC3 speech for Whisper;
                     // ONLY verified Whisper "dur"/"sus"/"Yakut, <soru>" can pause or interrupt playback.
                     if (audioPlayingNow) {
                         if (!inUtterance) {
@@ -692,14 +715,17 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
 
-                            float pbKeepThresh = Math.max(0.007f, bargeIn.getCleanEchoFloor() * 2.2f);
+                            // Peak-relative keep threshold so short "dur"/"sus" ends promptly in 180ms
+                            // instead of dragging to 3.5s on residual echo!
+                            float pbPeakKeep = Math.min(0.016f, uttPeakRms * 0.20f);
+                            float pbKeepThresh = Math.max(Math.max(0.0065f, bargeIn.getCleanEchoFloor() * 2.2f), pbPeakKeep);
                             if (cleanRms >= pbKeepThresh) {
                                 trailingSilenceFrames = 0;
                             } else {
                                 trailingSilenceFrames++;
                             }
 
-                            if (trailingSilenceFrames >= 20 || uttLen >= maxPlaybackSamples) {
+                            if (trailingSilenceFrames >= 18 || uttLen >= maxPlaybackSamples) {
                                 inUtterance = false;
                                 uttFromBargeIn = false;
                                 int trimTail = Math.max(0, (trailingSilenceFrames - 8) * FRAME_16K);
@@ -709,7 +735,9 @@ public final class FullDuplexAec3Engine {
                                 uttPeakRms = 0f;
                                 trailingSilenceFrames = 0;
 
-                                if (finalLen >= 2560 && peak >= 0.011f) {
+                                if (finalLen >= 2560 && peak >= 0.0085f && (now - lastPlaybackSttMs) >= 650L) {
+                                    lastPlaybackSttMs = now;
+                                    playbackClipsSent++;
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
                                 }

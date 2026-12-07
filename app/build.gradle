@@ -10,8 +10,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 23
         targetSdk 35
-        versionCode 40
-        versionName '7.4-clean-whisper-control'
+        versionCode 41
+        versionName '7.5-ducking-instant-stop'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
