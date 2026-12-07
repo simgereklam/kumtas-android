@@ -109,7 +109,7 @@ public final class BargeInDetector {
                     || (rawRms >= 0.035f && cleanRms <= 0.015f && cleanRms <= rawRms * 0.25f);
             if (strongSuppression) {
                 lockConfirmFrames++;
-                if (lockConfirmFrames >= 5) { // 50ms of confirmed >= 4x echo cancellation
+                if (lockConfirmFrames >= 12) { // 120ms of solid >= 4x echo cancellation
                     aecSessionLocked = true;
                 }
             } else if (rawRms >= 0.035f && cleanRms > rawRms * 0.45f) {

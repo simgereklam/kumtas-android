@@ -301,12 +301,12 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 streakCount = 0;
                 return "";
             }
-            if (score >= 0.76f) {
+            if (score >= 0.84f) {
                 resetState();
                 Log.i(TAG, "Detected playback strong [" + LABELS[bestStop] + "] score=" + String.format("%.2f", score));
                 return LABELS[bestStop];
             }
-            if (score >= 0.56f) {
+            if (score >= 0.66f) {
                 if (streakClass == bestStop) {
                     streakCount++;
                 } else {

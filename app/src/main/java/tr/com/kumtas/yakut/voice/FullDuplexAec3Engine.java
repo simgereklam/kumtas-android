@@ -480,6 +480,7 @@ public final class FullDuplexAec3Engine {
                 short prevRenderSample = 0;
 
                 boolean prevAudioPlaying = false;
+                boolean prevAecLocked = false;
                 long lastAudioActiveMs = 0L;
                 long pausedAtMs = 0L;
                 double aecErleDb = 0.0;
@@ -611,9 +612,26 @@ public final class FullDuplexAec3Engine {
                     }
                     float cleanRms = (float) Math.sqrt(sumSqClean / FRAME_16K);
                     float cleanZcr = (float) zeroCrossings / (float) FRAME_16K;
-                    // Slow 0.985 decay (~450ms half-life) keeps short "sus"/"dur" peaks alive
-                    // while the word slides through the sweet spot of the 1-second KWS CNN window!
-                    recentCleanPeakRms = Math.max(cleanRms, recentCleanPeakRms * 0.985f);
+
+                    boolean aecLockedNow = bargeIn.isAecSessionLocked();
+                    if (aecLockedNow && !prevAecLocked) {
+                        // First time AEC3 locks onto speakerphone echo: wipe any pre-lock startup echo from KWS!
+                        prevAecLocked = true;
+                        recentCleanPeakRms = 0f;
+                        if (customKws != null) {
+                            customKws.resetState();
+                        }
+                    }
+
+                    // Never accumulate pre-lock uncancelled startup greeting echo into KWS or peak tracker!
+                    boolean feedKwsNow = !audioPlayingNow || aecLockedNow;
+                    if (feedKwsNow) {
+                        // Slow 0.985 decay (~450ms half-life) keeps short "sus"/"dur" peaks alive
+                        // while the word slides through the sweet spot of the 1-second KWS CNN window!
+                        recentCleanPeakRms = Math.max(cleanRms, recentCleanPeakRms * 0.985f);
+                    } else {
+                        recentCleanPeakRms = 0f;
+                    }
 
                     if (now - lastMeterMs >= 90L) {
                         lastMeterMs = now;
@@ -621,8 +639,8 @@ public final class FullDuplexAec3Engine {
                         eventExecutor.execute(() -> listener.onMicLevel(lvl));
                     }
 
-                    // Always feed cleanest audio (post-AEC during speech + echo tail, pure raw during silence) to KWS
-                    if (customKws != null && customKws.isReady()) {
+                    // Always feed cleanest audio (post-AEC once locked, pure raw during silence) to KWS
+                    if (feedKwsNow && customKws != null && customKws.isReady()) {
                         customKws.feedSamples(activeSig, FRAME_16K);
                     }
 
@@ -631,6 +649,7 @@ public final class FullDuplexAec3Engine {
                     if (audioPlayingNow != prevAudioPlaying) {
                         prevAudioPlaying = audioPlayingNow;
                         if (audioPlayingNow) {
+                            recentCleanPeakRms = 0f;
                             if (customKws != null) {
                                 customKws.clearStreak();
                             }
@@ -688,7 +707,7 @@ public final class FullDuplexAec3Engine {
                     // Block playback KWS until AEC3 has genuinely locked onto speaker echo (zero startup self-stop!);
                     // block paused KWS for 650ms past pause so 312ms echo tail never self-resumes!
                     boolean allowPlaybackKws = audioPlayingNow
-                            && bargeIn.isAecSessionLocked()
+                            && aecLockedNow
                             && bargeIn.isPastGrace(now, aecErleDb);
                     boolean allowPausedKws = pausedNow && !audioPlayingNow && (now - pausedAtMs) >= 650L;
                     boolean needInstantKws = allowPlaybackKws || allowPausedKws;
@@ -697,7 +716,7 @@ public final class FullDuplexAec3Engine {
                             && (now - lastKwsFireMs) >= 600L && kwsBusy.compareAndSet(false, true)) {
                         final float kwsMinRms;
                         if (audioPlayingNow) {
-                            kwsMinRms = Math.max(0.008f, bargeIn.getCleanEchoFloor() * 2.2f);
+                            kwsMinRms = Math.max(0.011f, bargeIn.getCleanEchoFloor() * 2.8f);
                         } else {
                             kwsMinRms = Math.max(0.012f, idleNoiseFloor * 2.6f);
                         }
