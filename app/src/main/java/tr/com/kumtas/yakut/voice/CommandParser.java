@@ -46,35 +46,34 @@ public final class CommandParser {
     )));
 
     private static final Pattern EXPLICIT_STOP_EXACT = Pattern.compile(
-            "^(?:sus+|susun|sussana|susar misin|susabilir misin|sessiz ol|konusma|konusmayi kes|konusmayi durdur|kes|yeter|bu kadar yeter|dur+|durun|dursana|durur musun|durabilir misin|bekle|bi saniye|bir saniye|bi dakika|bir dakika)$"
+            "^(?:sus+|susun|sussana|susar misin|susabilir misin|sessiz ol|konusma|konusmayi kes|konusmayi durdur|yeter|bu kadar yeter|dur+|durun|dursana|durur musun|durabilir misin|durdur|bekle|bi saniye|bir saniye|bi dakika|bir dakika)$"
     );
 
     private static final Pattern EXPLICIT_STOP_TAIL = Pattern.compile(
-            "(?:^|\\s)(sus+|susun|sussana|susar misin|susabilir misin|sessiz ol|konusma|konusmayi kes|konusmayi durdur|dur+|durun|dursana|durur musun|bekle|bi saniye|bir saniye|bi dakika|bir dakika)(?:\\s+(?:lutfen|yakut|artik|ya|bi))?$"
+            "(?:^|\\s)(sus+|susun|sussana|susar misin|susabilir misin|sessiz ol|konusma|konusmayi kes|konusmayi durdur|dur+|durun|dursana|durur musun|durdur|bekle|bi saniye|bir saniye|bi dakika|bir dakika)(?:\\s+(?:lutfen|yakut|artik|ya|bi))?$"
     );
 
-    // Acoustic twins produced by Whisper when user says short "sus" or "dur" over speakerphone.
+    // Strictly unambiguous stop variants only — never accept 2-letter echo fragments like "su", "du", "bur"!
     private static final Set<String> PLAYBACK_STOP_TWINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "su", "suz", "susu", "suss", "ss", "sss", "durr", "dos", "dus", "dor",
-            "du", "bur", "gur", "durdur", "yeter"
+            "suss", "durr", "durdur", "yeter"
     )));
 
     private static final Pattern EXPLICIT_RESUME_EXACT = Pattern.compile(
-            "^(?:devam|devam et|devam edin|devam edebilirsin|devam edebilir misin|devam edelim|devamet|de vam et|deva et|kaldigin yerden devam et|kaldigin yerden devam|kaldigin yerden)$"
+            "^(?:devam|devam et|devam edin|devam edebilirsin|devam edebilir misin|devam edelim|devamet|de vam et|kaldigin yerden devam et|kaldigin yerden devam|kaldigin yerden)$"
     );
 
     private static final Pattern EXPLICIT_RESUME_TAIL = Pattern.compile(
-            "(?:^|\\s)(devam et|devam edin|devam edebilirsin|devam edebilir misin|devam edelim|devamet|de vam et|deva et|kaldigin yerden devam et|kaldigin yerden devam)(?:\\s+(?:lutfen|yakut|artik|ya))?$"
+            "(?:^|\\s)(devam et|devam edin|devam edebilirsin|devam edebilir misin|devam edelim|devamet|de vam et|kaldigin yerden devam et|kaldigin yerden devam)(?:\\s+(?:lutfen|yakut|artik|ya))?$"
     );
 
     private static final Set<String> PAUSED_RESUME_TWINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "devam", "deva", "devan", "devam e", "devamet", "deva met", "demet", "devam eti",
-            "devam etti", "devam ettir", "devam etsene", "devam ed", "tamam et", "devam ediyorum",
+            "devam", "devam et", "devam e", "devamet", "devam eti",
+            "devam etti", "devam ettir", "devam etsene", "devam ed", "devam ediyorum",
             "devam ediyor", "devam edebilir", "devam etmek", "devam edelim"
     )));
 
     private static final Pattern EXPLICIT_SPEAK_EXACT = Pattern.compile(
-            "^(?:konus|konusun|konussana|konusabilirsin|konusabilir misin|anlat|anlat bakalim|soyle|basla)$"
+            "^(?:konus|konusun|konussana|konusabilirsin|konusabilir misin|anlat|anlat bakalim)$"
     );
 
     private static final Pattern SPEAK_PREFIX_WITH_QUESTION = Pattern.compile(
@@ -82,7 +81,7 @@ public final class CommandParser {
     );
 
     private static final Set<String> PAUSED_SPEAK_TWINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "konus", "konis", "konu", "kous", "konusabilir", "konusmaya basla"
+            "konus", "konusabilir", "konusmaya basla"
     )));
 
     private static final Set<String> WHISPER_HALLUCINATIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(

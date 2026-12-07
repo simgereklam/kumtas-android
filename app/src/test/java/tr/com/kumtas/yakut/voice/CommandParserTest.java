@@ -24,24 +24,16 @@ public class CommandParserTest {
     }
 
     @Test
-    public void recognizesPhoneticTwinsOnlyDuringPlayback() {
-        CommandParser.ParsedCommand whileSpeaking = CommandParser.parse(
-                "su", true, true, false, "Kentsel dönüşüm projeleri devam ediyor.");
-        assertEquals(CommandParser.Action.PAUSE_STOP, whileSpeaking.action);
-
-        CommandParser.ParsedCommand whileIdle = CommandParser.parse(
-                "su", false, false, false, "");
-        assertEquals(CommandParser.Action.NONE, whileIdle.action);
-
-        CommandParser.ParsedCommand inQuestion = CommandParser.parse(
-                "su tesisatı yenileniyor mu", false, false, false, "");
-        assertEquals(CommandParser.Action.NONE, inQuestion.action);
-
-        for (String falseEcho : new String[]{"ses", "tur", "nur", "duru", "sos"}) {
+    public void rejectsShortEchoFragmentsDuringPlayback() {
+        for (String falseEcho : new String[]{"su", "du", "bur", "gur", "dor", "ss", "ses", "tur", "nur", "duru", "sos"}) {
             CommandParser.ParsedCommand echoCmd = CommandParser.parse(
                     falseEcho, false, true, false, "Kumtaş İnşaat projeleri hakkında bilgi veriyorum.");
             assertEquals("Echo fragment must not stop playback: " + falseEcho, CommandParser.Action.NONE, echoCmd.action);
         }
+
+        CommandParser.ParsedCommand inQuestion = CommandParser.parse(
+                "su tesisatı yenileniyor mu", false, false, false, "");
+        assertEquals(CommandParser.Action.NONE, inQuestion.action);
     }
 
     @Test
@@ -61,11 +53,16 @@ public class CommandParserTest {
         String[] resumes = {
                 "devam et", "Devam et.", "yakut devam et", "tamam devam et",
                 "devam edin", "kaldığın yerden devam et", "devam",
-                "devam etsene", "devam ettir", "devam eti", "deva met", "demet", "devam ediyor"
+                "devam etsene", "devam ettir", "devam eti", "devam ediyor"
         };
         for (String phrase : resumes) {
             CommandParser.ParsedCommand cmd = CommandParser.parse(phrase, true, false, true, "");
             assertEquals("Expected RESUME for: " + phrase, CommandParser.Action.RESUME, cmd.action);
+        }
+        // Ambiguous non-commands must NEVER auto-resume while paused
+        for (String noise : new String[]{"demet", "deva", "konu", "tamam"}) {
+            CommandParser.ParsedCommand cmd = CommandParser.parse(noise, false, false, true, "");
+            assertEquals("Noise must not auto-resume: " + noise, CommandParser.Action.NONE, cmd.action);
         }
     }
 
@@ -113,8 +110,6 @@ public class CommandParserTest {
         assertEquals("devam et", CommandParser.normalize("devam_et"));
         assertEquals("sus playback", CommandParser.normalize("sus_playback"));
         assertEquals("konus", CommandParser.normalize("konus"));
-        assertEquals(CommandParser.Action.PAUSE_STOP,
-                CommandParser.parse("şşş", false, true, false, "Merhaba size yardımcı olayım.").action);
         assertEquals(CommandParser.Action.PAUSE_STOP,
                 CommandParser.parse("Sus kentsel dönüşüm projeleri", false, true, false, "Kentsel dönüşüm projeleri hakkında bilgi veriyorum.").action);
         assertEquals(CommandParser.Action.PAUSE_STOP,

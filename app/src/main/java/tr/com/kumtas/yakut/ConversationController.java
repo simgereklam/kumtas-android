@@ -377,24 +377,13 @@ public final class ConversationController {
 
     private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
+        if (samples16k == null || samples16k.length == 0) return;
 
-        // Accidental micro-bump during barge-in: auto-resume cleanly so Yakut never self-stops!
-        if (samples16k == null || samples16k.length == 0) {
-            if (triggeredByBargeIn && pendingBargeInVerify && state == State.PAUSED_MUTED) {
-                pendingBargeInVerify = false;
-                duplexEngine.resumePlayback();
-            }
-            return;
-        }
         boolean isStandbyCheck = !triggeredByBargeIn && !isActiveListenWindowOpen() && state == State.IDLE_LISTENING;
         if (isStandbyCheck && SystemClock.elapsedRealtime() < standbySttBackoffUntilMs) {
             return;
         }
         if (sttInFlight.get() >= 3) {
-            if (triggeredByBargeIn && pendingBargeInVerify && state == State.PAUSED_MUTED) {
-                pendingBargeInVerify = false;
-                setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
-            }
             return;
         }
 
@@ -453,8 +442,8 @@ public final class ConversationController {
 
     private void handleWhisperText(String rawText, boolean triggeredByBargeIn, String ownText) {
         // 1. Zero-Stutter Playback Speech Verification (Yakut was NEVER blind-paused!):
-        //    Only pause/interrupt when Whisper confirms a real user command ("dur"/"sus"/"Yakut, ...").
-        //    Self-echo, hallucinations, and TV chatter are silently ignored with ZERO stutter!
+        //    ONLY explicit Whisper-verified commands ("dur"/"sus"/"Yakut, <yeni soru>") can stop playback.
+        //    Self-echo, greeting's own "Yakut", hallucinations, and TV chatter are ignored with ZERO stutter!
         if (triggeredByBargeIn) {
             pendingBargeInVerify = false;
             if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
@@ -465,13 +454,14 @@ public final class ConversationController {
             CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, state == State.PAUSED_MUTED, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
                 if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
-                    ui.onPartialHeard(rawText);
+                    ui.onPartialHeard("Komut: " + rawText);
                     triggerPauseStop();
                 }
                 return;
             }
             if (cmd.action == CommandParser.Action.RESUME) {
                 if (state == State.PAUSED_MUTED && !isDuplicateCommand(CommandParser.Action.RESUME)) {
+                    ui.onPartialHeard("Komut: " + rawText);
                     triggerResume();
                 }
                 return;
@@ -490,11 +480,16 @@ public final class ConversationController {
 
             CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
             if (wake.matched) {
-                ui.onPartialHeard(rawText);
+                // Never pause the greeting when Emel herself says "...dijital asistanınız Yakut..."!
+                boolean ownMentionsYakut = CommandParser.normalize(ownText).contains("yakut");
                 if (wake.remainder.isEmpty()) {
-                    duplexEngine.pausePlayback();
-                    openActiveListenTurn(false);
-                } else {
+                    if (!ownMentionsYakut) {
+                        ui.onPartialHeard(rawText);
+                        duplexEngine.pausePlayback();
+                        openActiveListenTurn(false);
+                    }
+                } else if (ownText.isEmpty() || !CommandParser.isLikelySelfEcho(wake.remainder, ownText)) {
+                    ui.onPartialHeard(rawText);
                     ui.onCommandTriggered("Araya girildi");
                     submitUserQuestion(wake.remainder);
                 }
@@ -528,6 +523,7 @@ public final class ConversationController {
         }
         if (cmd.action == CommandParser.Action.RESUME) {
             if (paused && !isDuplicateCommand(CommandParser.Action.RESUME)) {
+                ui.onPartialHeard("Komut: " + rawText);
                 triggerResume();
             }
             return;

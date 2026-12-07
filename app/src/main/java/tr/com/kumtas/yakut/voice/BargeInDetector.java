@@ -14,12 +14,12 @@ package tr.com.kumtas.yakut.voice;
 public final class BargeInDetector {
     public static final long INITIAL_GRACE_UNCONVERGED_MS = 600L;
     public static final long INITIAL_GRACE_CONVERGED_MS = 280L;
-    public static final int REQUIRED_VOICED_FRAMES = 4; // 40ms catches crisp "sus" & "dur" on 1st try (non-disruptive!)
+    public static final int REQUIRED_VOICED_FRAMES = 5; // 50ms catches crisp "sus" & "dur" without micro echo blips
     public static final double CONVERGED_ERLE_DB = 7.0;
 
-    private static final float MIN_CLEAN_RMS_CONVERGED = 0.008f;
+    private static final float MIN_CLEAN_RMS_CONVERGED = 0.011f;
     private static final float MIN_CLEAN_RMS_UNCONVERGED = 0.042f;
-    private static final float MAX_HUMAN_ZCR = 0.88f; // preserves high-freq /s/ sibilants in "sus"
+    private static final float MAX_HUMAN_ZCR = 0.85f; // preserves high-freq /s/ sibilants in "sus"
 
     private float cleanEchoFloor = 0.005f;
     private float recentRenderPeakRms = 0f;

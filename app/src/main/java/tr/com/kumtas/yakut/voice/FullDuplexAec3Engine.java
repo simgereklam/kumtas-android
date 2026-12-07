@@ -590,10 +590,9 @@ public final class FullDuplexAec3Engine {
                         System.arraycopy(rawNorm, 0, cleanNorm, 0, FRAME_16K);
                     }
 
-                    // Use post-AEC3 audio during active playback + dynamic acoustic echo tail (covers real Dly:312ms!);
-                    // when Yakut is completely silent, use PURE untouched raw mic PCM so Whisper & KWS
-                    // never suffer spectral-suppression distortion!
-                    long echoTailMs = Math.max(450L, aecDelayMs + 150L);
+                    // Use post-AEC3 audio during active playback + dynamic acoustic echo tail (covers real Dly:316ms!);
+                    // when Yakut is completely silent, use PURE untouched raw mic PCM so Whisper never suffers AEC distortion!
+                    long echoTailMs = Math.max(500L, aecDelayMs + 180L);
                     boolean useAecSignal = audioPlayingNow || (now - lastAudioActiveMs) < echoTailMs;
                     float[] activeSig = useAecSignal ? cleanNorm : rawNorm;
 
@@ -615,21 +614,7 @@ public final class FullDuplexAec3Engine {
 
                     boolean aecLockedNow = bargeIn.isAecSessionLocked();
                     if (aecLockedNow && !prevAecLocked) {
-                        // First time AEC3 locks onto speakerphone echo: wipe any pre-lock startup echo from KWS!
                         prevAecLocked = true;
-                        recentCleanPeakRms = 0f;
-                        if (customKws != null) {
-                            customKws.resetState();
-                        }
-                    }
-
-                    // Never accumulate pre-lock uncancelled startup greeting echo into KWS or peak tracker!
-                    boolean feedKwsNow = !audioPlayingNow || aecLockedNow;
-                    if (feedKwsNow) {
-                        // Slow 0.985 decay (~450ms half-life) keeps short "sus"/"dur" peaks alive
-                        // while the word slides through the sweet spot of the 1-second KWS CNN window!
-                        recentCleanPeakRms = Math.max(cleanRms, recentCleanPeakRms * 0.985f);
-                    } else {
                         recentCleanPeakRms = 0f;
                     }
 
@@ -639,20 +624,12 @@ public final class FullDuplexAec3Engine {
                         eventExecutor.execute(() -> listener.onMicLevel(lvl));
                     }
 
-                    // Always feed cleanest audio (post-AEC once locked, pure raw during silence) to KWS
-                    if (feedKwsNow && customKws != null && customKws.isReady()) {
-                        customKws.feedSamples(activeSig, FRAME_16K);
-                    }
-
                     // Track playback start/stop transitions
                     boolean pausedNow = isPaused() || externalPausedFlag;
                     if (audioPlayingNow != prevAudioPlaying) {
                         prevAudioPlaying = audioPlayingNow;
                         if (audioPlayingNow) {
                             recentCleanPeakRms = 0f;
-                            if (customKws != null) {
-                                customKws.clearStreak();
-                            }
                             bargeIn.onPlaybackStarted(now);
                             if (inUtterance) {
                                 inUtterance = false;
@@ -666,10 +643,6 @@ public final class FullDuplexAec3Engine {
                         } else {
                             pausedAtMs = now;
                             recentCleanPeakRms = 0f;
-                            // Wipe Emel's voice from KWS ring buffer on pause/stop so residual echo NEVER fakes devam_et!
-                            if (customKws != null) {
-                                customKws.resetState();
-                            }
                             bargeIn.onPlaybackStopped();
                             if (!uttFromBargeIn) {
                                 suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
@@ -677,90 +650,27 @@ public final class FullDuplexAec3Engine {
                         }
                     }
 
-                    // ---- C1. Async Local Turkish KWS CNN (off the 10ms audio thread!) ----
-                    String spottedAsync = pendingKwsCommand;
-                    if (spottedAsync != null) {
-                        pendingKwsCommand = null;
-                        if ((now - lastKwsFireMs) >= 600L) {
-                            lastKwsFireMs = now;
-                            if ("dur".equals(spottedAsync) || "sus".equals(spottedAsync)) {
-                                pauseInternal(false);
-                                pausedAtMs = now;
-                                recentCleanPeakRms = 0f;
-                            }
-                            if (inUtterance) {
-                                inUtterance = false;
-                                uttFromBargeIn = false;
-                                eventExecutor.execute(() -> listener.onSpeechActivity(false));
-                            }
-                            uttLen = 0;
-                            uttPeakRms = 0f;
-                            speechStartFrames = 0;
-                            trailingSilenceFrames = 0;
-                            suppressSpeechUntilMs = now + 500L;
-                            final String fCmd = spottedAsync;
-                            eventExecutor.execute(() -> listener.onKeywordSpotted(fCmd));
-                            continue;
-                        }
-                    }
-
-                    // Block playback KWS until AEC3 has genuinely locked onto speaker echo (zero startup self-stop!);
-                    // block paused KWS for 650ms past pause so 312ms echo tail never self-resumes!
-                    boolean allowPlaybackKws = audioPlayingNow
-                            && aecLockedNow
-                            && bargeIn.isPastGrace(now, aecErleDb);
-                    boolean allowPausedKws = pausedNow && !audioPlayingNow && (now - pausedAtMs) >= 650L;
-                    boolean needInstantKws = allowPlaybackKws || allowPausedKws;
-                    if (needInstantKws && (frameCounter % 4 == 0)
-                            && customKws != null && customKws.isReady() && customKws.hasFullWindow()
-                            && (now - lastKwsFireMs) >= 600L && kwsBusy.compareAndSet(false, true)) {
-                        final float kwsMinRms;
-                        if (audioPlayingNow) {
-                            kwsMinRms = Math.max(0.011f, bargeIn.getCleanEchoFloor() * 2.8f);
-                        } else {
-                            kwsMinRms = Math.max(0.012f, idleNoiseFloor * 2.6f);
-                        }
-                        final boolean fPlaying = audioPlayingNow;
-                        final boolean fPaused = allowPausedKws;
-                        final float fPeak = recentCleanPeakRms;
-                        if (fPeak >= kwsMinRms) {
-                            kwsExecutor.execute(() -> {
-                                try {
-                                    CustomKwsRecognizer kws = customKws;
-                                    if (kws != null && kws.isReady()) {
-                                        String cmd = kws.detectCurrentWindow(fPlaying, fPaused, false, fPeak, kwsMinRms);
-                                        if (!cmd.isEmpty()) {
-                                            kws.resetState();
-                                            pendingKwsCommand = cmd;
-                                        }
-                                    }
-                                } catch (Throwable ignored) {
-                                } finally {
-                                    kwsBusy.set(false);
-                                }
-                            });
-                        } else {
-                            kwsBusy.set(false);
-                        }
-                    }
+                    // NOTE: Local 33KB synthetic KWS CNN auto-triggers are intentionally disabled because
+                    // the small CNN falsely fired dur/dvm on Emel's voice & room noise (causing self-stop/self-resume).
+                    // Whisper Large v3 Turbo (/stop-stt) is the single verified authority for dur/sus/devam et!
 
                     // ---- Live WebRTC AEC3 Telemetry ----
                     if (now - lastDiagMs >= 260L) {
                         lastDiagMs = now;
-                        String kwsInfo = customKws != null ? customKws.getLastScoreSummary() : "KWS:off";
+                        String capMode = inUtterance ? "STT:kayıt" : (aecLockedNow ? "AEC:Kilitli" : "AEC:Ayar");
                         final String diag = aec3Ready
                                 ? String.format(Locale.US,
                                 "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | %s",
-                                aecErleDb, aecDelayMs, rawRms, cleanRms, kwsInfo)
+                                aecErleDb, aecDelayMs, rawRms, cleanRms, capMode)
                                 : String.format(Locale.US,
-                                "AEC3:OFF (%s) | Mic:%.3f | %s", aecNote, cleanRms, kwsInfo);
+                                "AEC3:OFF (%s) | Mic:%.3f | %s", aecNote, cleanRms, capMode);
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
-                    // ---- C2. During PLAYBACK: Zero-Stutter Background Post-AEC3 Capture ----
-                    // NEVER blind-pause Yakut on raw energy (which causes echo stop-and-restart stutter!).
+                    // ---- C2. During PLAYBACK: Zero-Stutter Background Post-AEC3 Capture -> Whisper ----
+                    // NEVER blind-pause Yakut on raw energy or small CNN scores!
                     // Keep Emel speaking smoothly while silently capturing post-AEC3 speech for Whisper;
-                    // local KWS handles instant ~80-120ms "dur"/"sus", and Whisper confirms backup "dur"/"sus"/"Yakut, ...".
+                    // ONLY verified Whisper "dur"/"sus"/"Yakut, <soru>" can pause or interrupt playback.
                     if (audioPlayingNow) {
                         if (!inUtterance) {
                             if (bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now)) {
@@ -782,7 +692,7 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
 
-                            float pbKeepThresh = Math.max(0.006f, bargeIn.getCleanEchoFloor() * 2.0f);
+                            float pbKeepThresh = Math.max(0.007f, bargeIn.getCleanEchoFloor() * 2.2f);
                             if (cleanRms >= pbKeepThresh) {
                                 trailingSilenceFrames = 0;
                             } else {
@@ -799,7 +709,7 @@ public final class FullDuplexAec3Engine {
                                 uttPeakRms = 0f;
                                 trailingSilenceFrames = 0;
 
-                                if (finalLen >= 2560 && peak >= 0.008f) {
+                                if (finalLen >= 2560 && peak >= 0.011f) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
                                 }
