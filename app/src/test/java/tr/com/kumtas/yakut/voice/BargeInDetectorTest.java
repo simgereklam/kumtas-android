@@ -91,10 +91,31 @@ public class BargeInDetectorTest {
             assertFalse(det.processFrame(0.004f, 0.12f, 0.16f, 0.12f, 12.0, true, 1000L + f * 10L));
         }
 
-        // Extreme high-ZCR static / scratch (ZCR 0.80 > MAX_HUMAN_ZCR 0.68)
+        // Extreme Nyquist static / scratch (ZCR 0.94 > MAX_HUMAN_ZCR 0.88)
         for (int f = 50; f < 90; f++) {
-            assertFalse(det.processFrame(0.080f, 0.18f, 0.16f, 0.80f, 12.0, true, 1000L + f * 10L));
+            assertFalse(det.processFrame(0.080f, 0.18f, 0.16f, 0.94f, 12.0, true, 1000L + f * 10L));
         }
+    }
+
+    @Test
+    public void sibilantSusTriggersIn40MsOverAec3() {
+        BargeInDetector det = new BargeInDetector();
+        det.onPlaybackStarted(1000L);
+
+        // Normal converged AEC3 playback (Ham 0.14 -> Tmz 0.002)
+        for (int f = 0; f < 50; f++) {
+            assertFalse(det.processFrame(0.002f, 0.14f, 0.16f, 0.14f, 10.0, true, 1000L + f * 10L));
+        }
+
+        // Crisp sibilant "sus" (ZCR 0.78, RMS 0.009 over Tmz 0.002) must trigger in 40ms!
+        boolean susFired = false;
+        for (int f = 50; f < 58; f++) {
+            if (det.processFrame(0.009f, 0.14f, 0.16f, 0.78f, 10.0, true, 1000L + f * 10L)) {
+                susFired = true;
+                break;
+            }
+        }
+        assertTrue("Sibilant 'sus' over AEC3 must trigger capture cleanly", susFired);
     }
 
     @Test

@@ -611,7 +611,9 @@ public final class FullDuplexAec3Engine {
                     }
                     float cleanRms = (float) Math.sqrt(sumSqClean / FRAME_16K);
                     float cleanZcr = (float) zeroCrossings / (float) FRAME_16K;
-                    recentCleanPeakRms = Math.max(cleanRms, recentCleanPeakRms * 0.92f);
+                    // Slow 0.985 decay (~450ms half-life) keeps short "sus"/"dur" peaks alive
+                    // while the word slides through the sweet spot of the 1-second KWS CNN window!
+                    recentCleanPeakRms = Math.max(cleanRms, recentCleanPeakRms * 0.985f);
 
                     if (now - lastMeterMs >= 90L) {
                         lastMeterMs = now;
@@ -644,6 +646,7 @@ public final class FullDuplexAec3Engine {
                             trailingSilenceFrames = 0;
                         } else {
                             pausedAtMs = now;
+                            recentCleanPeakRms = 0f;
                             // Wipe Emel's voice from KWS ring buffer on pause/stop so residual echo NEVER fakes devam_et!
                             if (customKws != null) {
                                 customKws.resetState();
@@ -664,6 +667,7 @@ public final class FullDuplexAec3Engine {
                             if ("dur".equals(spottedAsync) || "sus".equals(spottedAsync)) {
                                 pauseInternal(false);
                                 pausedAtMs = now;
+                                recentCleanPeakRms = 0f;
                             }
                             if (inUtterance) {
                                 inUtterance = false;
@@ -688,12 +692,12 @@ public final class FullDuplexAec3Engine {
                             && bargeIn.isPastGrace(now, aecErleDb);
                     boolean allowPausedKws = pausedNow && !audioPlayingNow && (now - pausedAtMs) >= 650L;
                     boolean needInstantKws = allowPlaybackKws || allowPausedKws;
-                    if (needInstantKws && (frameCounter % 6 == 0)
+                    if (needInstantKws && (frameCounter % 4 == 0)
                             && customKws != null && customKws.isReady() && customKws.hasFullWindow()
                             && (now - lastKwsFireMs) >= 600L && kwsBusy.compareAndSet(false, true)) {
                         final float kwsMinRms;
                         if (audioPlayingNow) {
-                            kwsMinRms = Math.max(0.014f, bargeIn.getCleanEchoFloor() * 2.5f);
+                            kwsMinRms = Math.max(0.008f, bargeIn.getCleanEchoFloor() * 2.2f);
                         } else {
                             kwsMinRms = Math.max(0.012f, idleNoiseFloor * 2.6f);
                         }
@@ -737,7 +741,7 @@ public final class FullDuplexAec3Engine {
                     // ---- C2. During PLAYBACK: Zero-Stutter Background Post-AEC3 Capture ----
                     // NEVER blind-pause Yakut on raw energy (which causes echo stop-and-restart stutter!).
                     // Keep Emel speaking smoothly while silently capturing post-AEC3 speech for Whisper;
-                    // local KWS handles instant ~120ms "dur"/"sus", and Whisper confirms backup "dur"/"sus"/"Yakut, ...".
+                    // local KWS handles instant ~80-120ms "dur"/"sus", and Whisper confirms backup "dur"/"sus"/"Yakut, ...".
                     if (audioPlayingNow) {
                         if (!inUtterance) {
                             if (bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now)) {
@@ -759,14 +763,14 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
 
-                            float pbKeepThresh = Math.max(0.009f, bargeIn.getCleanEchoFloor() * 2.2f);
+                            float pbKeepThresh = Math.max(0.006f, bargeIn.getCleanEchoFloor() * 2.0f);
                             if (cleanRms >= pbKeepThresh) {
                                 trailingSilenceFrames = 0;
                             } else {
                                 trailingSilenceFrames++;
                             }
 
-                            if (trailingSilenceFrames >= 24 || uttLen >= maxPlaybackSamples) {
+                            if (trailingSilenceFrames >= 20 || uttLen >= maxPlaybackSamples) {
                                 inUtterance = false;
                                 uttFromBargeIn = false;
                                 int trimTail = Math.max(0, (trailingSilenceFrames - 8) * FRAME_16K);
@@ -776,7 +780,7 @@ public final class FullDuplexAec3Engine {
                                 uttPeakRms = 0f;
                                 trailingSilenceFrames = 0;
 
-                                if (finalLen >= 3520 && peak >= 0.011f) {
+                                if (finalLen >= 2560 && peak >= 0.008f) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
                                 }

@@ -76,7 +76,7 @@ public final class YakutApiClient {
         if (answer.isEmpty()) {
             throw new IOException("Boş sohbet yanıtı");
         }
-        return answer.replace("**", "").replace("*", "").trim();
+        return answer.replace("**", "").replace("*", "").replaceAll("(?m)^>\\s*", "").trim();
     }
 
     public static byte[] synthesizeEmel(String text) throws Exception {
@@ -98,7 +98,8 @@ public final class YakutApiClient {
 
     /**
      * Gently trims only dead silence (keeping 180ms padding so initial Turkish consonants are never clipped),
-     * peak-normalizes cleanly, keeps full 16 kHz up to 2.25s, and transcribes via /stop-stt.
+     * peak-normalizes cleanly (up to 35x for soft post-AEC3 "sus"/"dur"), keeps full 16 kHz up to 3.60s,
+     * and transcribes via /stop-stt.
      */
     public static String transcribeWhisper(float[] samples16k) throws Exception {
         if (samples16k == null || samples16k.length < 1280) return "";
@@ -111,7 +112,7 @@ public final class YakutApiClient {
         if (peak < 0.004f) return "";
 
         // Gentle silence trim with 180ms (2880 samples) safety margin so soft Turkish consonants survive intact
-        float trimThresh = Math.max(0.0025f, peak * 0.03f);
+        float trimThresh = Math.max(0.0020f, peak * 0.03f);
         int start = 0;
         while (start < samples16k.length && Math.abs(samples16k[start]) < trimThresh) start++;
         int end = samples16k.length - 1;
@@ -121,7 +122,7 @@ public final class YakutApiClient {
         int trimmedLen = end - start + 1;
         if (trimmedLen < 1280) return "";
 
-        float normGain = (peak < 0.85f) ? Math.min(8.0f, 0.85f / peak) : 1.0f;
+        float normGain = (peak < 0.85f) ? Math.min(35.0f, 0.85f / peak) : 1.0f;
 
         final short[] pcm;
         final int sampleRate;
