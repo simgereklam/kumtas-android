@@ -55,7 +55,8 @@ public final class CommandParser {
 
     // Acoustic twins produced by Whisper when user says short "sus" or "dur" over speakerphone.
     private static final Set<String> PLAYBACK_STOP_TWINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "su", "suz", "susu", "suss", "ss", "sss", "durr", "dos", "dus", "dor"
+            "su", "suz", "susu", "suss", "ss", "sss", "durr", "dos", "dus", "dor",
+            "du", "bur", "gur", "durdur", "yeter"
     )));
 
     private static final Pattern EXPLICIT_RESUME_EXACT = Pattern.compile(

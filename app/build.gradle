@@ -10,8 +10,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 23
         targetSdk 35
-        versionCode 32
-        versionName '6.6-weather-and-stt'
+        versionCode 33
+        versionName '6.7-smooth-pause'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'

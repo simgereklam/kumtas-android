@@ -458,20 +458,32 @@ public final class ConversationController {
                 || (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText));
 
         // 1. Conversational Barge-In Verification:
-        //    - Noise/hallucination/echo -> auto-resume seamlessly from paused word!
-        //    - "dur"/"sus"/"bekle" -> lock PAUSED_MUTED (no wake word needed to stop!).
+        //    - Exact multi-word self-echo OR multi-word (>=3 words) unrelated TV sentence -> auto-resume!
+        //    - "dur"/"sus"/"bekle" OR short 1-2 word / empty clipped "dur" -> STAY PAUSED (never self-resume!).
         //    - "devam et" -> resume immediately.
-        //    - "Yakut, <yeni soru>" or explicit Kumtaş question -> answer immediately!
-        //    - Outside TV/room chatter without "Yakut" or Kumtaş topic -> ignore & auto-resume!
+        //    - "Yakut, <yeni soru>" -> cancel old paused reply and answer immediately!
         if (triggeredByBargeIn) {
             boolean wasPending = pendingBargeInVerify;
             pendingBargeInVerify = false;
 
-            if (isNoiseOrEcho) {
+            String normBarge = CommandParser.normalize(rawText);
+            String[] words = normBarge.isEmpty() ? new String[0] : normBarge.split(" ");
+            boolean multiWordSelfEcho = words.length >= 2 && !ownText.isEmpty()
+                    && CommandParser.isLikelySelfEcho(rawText, ownText);
+
+            if (multiWordSelfEcho) {
                 if (wasPending && state == State.PAUSED_MUTED) {
-                    Log.i(TAG, "Barge-in was noise/echo (" + rawText + ") -> auto-resuming smoothly");
+                    Log.i(TAG, "Barge-in was multi-word self-echo (" + rawText + ") -> auto-resuming");
                     duplexEngine.resumePlayback();
                 }
+                return;
+            }
+
+            // If user said a short "dur"/"sus" that Whisper clipped to empty or hallucination,
+            // RESPECT THE PAUSE instead of resuming by itself!
+            if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
+                setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
+                ui.onCommandTriggered("Sus / Dur");
                 return;
             }
 
@@ -501,7 +513,6 @@ public final class ConversationController {
             CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
             if (wake.matched) {
                 if (wake.remainder.isEmpty()) {
-                    // User said only "Yakut" to interrupt -> pause cleanly & acknowledge without leaving TV window open
                     setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"Yakut, ...\" deyin");
                     ui.onCommandTriggered("Yakut duraklattı");
                 } else {
@@ -511,16 +522,18 @@ public final class ConversationController {
                 return;
             }
 
-            // Strict Wake-Word Rule: when wakeWordOnly is ON, NEVER answer any interruption without "Yakut"!
-            // Treat unaddressed room/TV speech during playback as background noise and auto-resume smoothly.
-            String norm = CommandParser.normalize(rawText);
-            if (!wakeWordOnly && norm.length() >= 4) {
+            // Short 1-2 word user interruption (e.g. slightly misheard "dur" / "sus") -> stay paused cleanly!
+            // Multi-word (>=3 words) unaddressed TV/room speech while wakeWordOnly is ON -> auto-resume.
+            if (!wakeWordOnly && normBarge.length() >= 4) {
                 Log.i(TAG, "Conversational barge-in question: " + rawText);
                 ui.onCommandTriggered("Araya girildi");
                 submitUserQuestion(rawText);
-            } else if (wasPending && state == State.PAUSED_MUTED) {
-                Log.i(TAG, "Barge-in ignored outside TV/room speech without 'Yakut': " + rawText);
+            } else if (words.length >= 3 && wasPending && state == State.PAUSED_MUTED) {
+                Log.i(TAG, "Barge-in ignored multi-word TV/room speech without 'Yakut': " + rawText);
                 duplexEngine.resumePlayback();
+            } else {
+                setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
+                ui.onCommandTriggered("Sus / Dur");
             }
             return;
         }
@@ -764,7 +777,9 @@ public final class ConversationController {
                 }
 
                 appendHistory(question, answer);
-                List<String> sentences = splitIntoNaturalSentences(answer);
+                List<String> sentences = answer.length() <= 160
+                        ? Collections.singletonList(answer)
+                        : splitIntoNaturalSentences(answer);
 
                 if (state == State.PAUSED_MUTED) {
                     synchronized (lock) {

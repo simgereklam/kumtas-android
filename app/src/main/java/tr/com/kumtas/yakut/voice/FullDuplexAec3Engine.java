@@ -55,7 +55,7 @@ public final class FullDuplexAec3Engine {
     private static final int PLAYBACK_RATE = 48000;
     private static final int FRAME_16K = 160;   // 10.0 ms @ 16 kHz
     private static final int FRAME_48K = 480;   // 10.0 ms @ 48 kHz
-    private static final int PREFILL_FRAMES = 4; // 40 ms tight low-latency AudioTrack buffer
+    private static final int PREFILL_FRAMES = 8; // 80 ms rock-solid cushion -> zero AudioTrack underruns!
     private static final int PRE_ROLL_FRAMES = 32; // 320 ms rolling clean pre-roll
     private static final int BARGE_PREROLL_FRAMES = 28; // 280 ms pre-roll for barge-in onset
     private static final int FADE_SAMPLES_16K = 80; // 5 ms click-free fade-in
@@ -116,6 +116,9 @@ public final class FullDuplexAec3Engine {
 
     private final ExecutorService fetchExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-TTSFetch"));
     private final ExecutorService eventExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Events"));
+    private final ExecutorService kwsExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-KWS"));
+    private final AtomicBoolean kwsBusy = new AtomicBoolean(false);
+    private volatile String pendingKwsCommand = null;
 
     private final Map<String, Mp3Decoder.DecodedAudio> audioCache =
             Collections.synchronizedMap(new LinkedHashMap<String, Mp3Decoder.DecodedAudio>(36, 0.75f, true) {
@@ -199,6 +202,7 @@ public final class FullDuplexAec3Engine {
         audioThread.shutdown();
         fetchExecutor.shutdownNow();
         eventExecutor.shutdownNow();
+        kwsExecutor.shutdownNow();
     }
 
     public void prefetchPhrase(String phrase, AudioFetcher fetcher) {
@@ -392,10 +396,10 @@ public final class FullDuplexAec3Engine {
                     throw new IllegalStateException("Mikrofon başlatılamadı");
                 }
 
-                // 3. Initialize ONE unbroken continuous low-latency 48 kHz USAGE_MEDIA AudioTrack
+                // 3. Initialize ONE unbroken continuous low-latency 48 kHz USAGE_MEDIA AudioTrack (200ms ring)
                 int minTrackBuf = AudioTrack.getMinBufferSize(
                         PLAYBACK_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int trackBufBytes = Math.max(minTrackBuf, FRAME_48K * 2 * 16); // ~160ms ring
+                int trackBufBytes = Math.max(minTrackBuf, FRAME_48K * 2 * 20); // ~200ms ring
                 AudioTrack.Builder tb = new AudioTrack.Builder()
                         .setAudioAttributes(new AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -420,14 +424,19 @@ public final class FullDuplexAec3Engine {
                     customKws.resetState();
                 }
 
-                // Pre-fill 40ms of silence ONCE and start speaker + mic back-to-back (never flushed again!)
-                short[] silencePrefill = new short[FRAME_48K * PREFILL_FRAMES];
-                long totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
-                speaker.play();
+                // Start microphone FIRST and discard 3 warm-up frames (~30ms) so ADC DMA is streaming steadily,
+                // THEN pre-fill 80ms silence and start speaker — prevents cold-start AudioTrack underrun stutters!
                 mic.startRecording();
                 if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                     throw new IllegalStateException("Mikrofon kaydı başlatılamadı");
                 }
+                short[] warmupMic = new short[FRAME_16K];
+                for (int wIdx = 0; wIdx < 3 && running.get(); wIdx++) {
+                    mic.read(warmupMic, 0, FRAME_16K);
+                }
+                short[] silencePrefill = new short[FRAME_48K * PREFILL_FRAMES];
+                long totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
+                speaker.play();
 
                 final boolean fAecReady = aec3Ready;
                 final boolean fKwsReady = customKws != null && customKws.isReady();
@@ -615,17 +624,40 @@ public final class FullDuplexAec3Engine {
                         }
                     }
 
-                    // ---- C1. Instant Local Turkish KWS CNN on Post-AEC Clean Audio (every 80ms) ----
-                    // Active ONLY for playback "dur"/"sus" and paused "devam et" (never wakes on TV standby noise).
+                    // ---- C1. Async Local Turkish KWS CNN on Post-AEC Clean Audio (off the 10ms audio thread!) ----
+                    String spottedAsync = pendingKwsCommand;
+                    if (spottedAsync != null) {
+                        pendingKwsCommand = null;
+                        if ((now - lastKwsFireMs) >= 600L) {
+                            lastKwsFireMs = now;
+                            if ("dur".equals(spottedAsync) || "sus".equals(spottedAsync)) {
+                                pauseInternal(false);
+                            }
+                            if (inUtterance) {
+                                inUtterance = false;
+                                uttFromBargeIn = false;
+                                eventExecutor.execute(() -> listener.onSpeechActivity(false));
+                            }
+                            uttLen = 0;
+                            uttPeakRms = 0f;
+                            speechStartFrames = 0;
+                            trailingSilenceFrames = 0;
+                            suppressSpeechUntilMs = now + 380L;
+                            final String fCmd = spottedAsync;
+                            eventExecutor.execute(() -> listener.onKeywordSpotted(fCmd));
+                            continue;
+                        }
+                    }
+
                     boolean allowPlaybackKws = audioPlayingNow && bargeIn.isPastGrace(now, aecErleDb);
                     boolean needInstantKws = allowPlaybackKws || pausedNow;
                     if (needInstantKws && (frameCounter % 8 == 0)
                             && customKws != null && customKws.isReady() && customKws.hasFullWindow()
-                            && (now - lastKwsFireMs) >= 600L) {
-                        float kwsMinRms;
+                            && (now - lastKwsFireMs) >= 600L && kwsBusy.compareAndSet(false, true)) {
+                        final float kwsMinRms;
                         if (audioPlayingNow) {
                             if (bargeIn.isAecEffectivelyConverged(aec3Ready, aecErleDb)) {
-                                kwsMinRms = Math.max(0.016f, bargeIn.getCleanEchoFloor() * 2.5f);
+                                kwsMinRms = Math.max(0.018f, bargeIn.getCleanEchoFloor() * 2.6f);
                             } else {
                                 kwsMinRms = Math.max(
                                         0.040f,
@@ -635,29 +667,27 @@ public final class FullDuplexAec3Engine {
                         } else {
                             kwsMinRms = Math.max(0.006f, idleNoiseFloor * 2.0f);
                         }
-                        if (recentCleanPeakRms >= kwsMinRms) {
-                            String cmd = customKws.detectCurrentWindow(
-                                    audioPlayingNow, pausedNow, false, recentCleanPeakRms, kwsMinRms);
-                            if (!cmd.isEmpty()) {
-                                lastKwsFireMs = now;
-                                if ("dur".equals(cmd) || "sus".equals(cmd)) {
-                                    pauseInternal(false);
+                        final boolean fPlaying = audioPlayingNow;
+                        final boolean fPaused = pausedNow;
+                        final float fPeak = recentCleanPeakRms;
+                        if (fPeak >= kwsMinRms) {
+                            kwsExecutor.execute(() -> {
+                                try {
+                                    CustomKwsRecognizer kws = customKws;
+                                    if (kws != null && kws.isReady()) {
+                                        String cmd = kws.detectCurrentWindow(fPlaying, fPaused, false, fPeak, kwsMinRms);
+                                        if (!cmd.isEmpty()) {
+                                            kws.resetState();
+                                            pendingKwsCommand = cmd;
+                                        }
+                                    }
+                                } catch (Throwable ignored) {
+                                } finally {
+                                    kwsBusy.set(false);
                                 }
-                                customKws.resetState();
-                                if (inUtterance) {
-                                    inUtterance = false;
-                                    uttFromBargeIn = false;
-                                    eventExecutor.execute(() -> listener.onSpeechActivity(false));
-                                }
-                                uttLen = 0;
-                                uttPeakRms = 0f;
-                                speechStartFrames = 0;
-                                trailingSilenceFrames = 0;
-                                suppressSpeechUntilMs = now + 380L;
-                                final String fCmd = cmd;
-                                eventExecutor.execute(() -> listener.onKeywordSpotted(fCmd));
-                                continue;
-                            }
+                            });
+                        } else {
+                            kwsBusy.set(false);
                         }
                     }
 
