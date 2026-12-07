@@ -114,7 +114,12 @@ public final class FullDuplexAec3Engine {
         r.run();
     }, "Yakut-DuplexAudio"));
 
-    private final ExecutorService fetchExecutor = Executors.newFixedThreadPool(2, r -> new Thread(r, "Yakut-TTSFetch"));
+    private final ExecutorService fetchExecutor = Executors.newFixedThreadPool(3, r -> new Thread(r, "Yakut-TTSFetch"));
+    private final ExecutorService prefetchExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Yakut-Prefetch");
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
     private final ExecutorService eventExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Events"));
     private final ExecutorService kwsExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-KWS"));
     private final AtomicBoolean kwsBusy = new AtomicBoolean(false);
@@ -201,13 +206,15 @@ public final class FullDuplexAec3Engine {
         });
         audioThread.shutdown();
         fetchExecutor.shutdownNow();
+        prefetchExecutor.shutdownNow();
         eventExecutor.shutdownNow();
         kwsExecutor.shutdownNow();
     }
 
     public void prefetchPhrase(String phrase, AudioFetcher fetcher) {
         if (phrase == null || phrase.trim().isEmpty() || audioCache.containsKey(phrase) || fetcher == null) return;
-        fetchExecutor.execute(() -> {
+        prefetchExecutor.execute(() -> {
+            if (released.get() || audioCache.containsKey(phrase)) return;
             try {
                 byte[] mp3 = fetcher.fetchMp3(phrase);
                 Mp3Decoder.DecodedAudio decoded = Mp3Decoder.decode(mp3);
@@ -456,8 +463,8 @@ public final class FullDuplexAec3Engine {
                 float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
                 int preRollWrite = 0;
 
-                // Utterance buffer (up to 5.5s so full sentences are never chopped)
-                float[] uttBuf = new float[CAPTURE_RATE * 5 + CAPTURE_RATE / 2];
+                // Utterance buffer (up to 4.5s for full Turkish questions with snappy turn-taking)
+                float[] uttBuf = new float[CAPTURE_RATE * 4 + CAPTURE_RATE / 2];
                 int uttLen = 0;
                 boolean inUtterance = false;
                 boolean uttFromBargeIn = false;
@@ -675,11 +682,11 @@ public final class FullDuplexAec3Engine {
                         final float kwsMinRms;
                         if (audioPlayingNow) {
                             if (bargeIn.isAecEffectivelyConverged(aec3Ready, aecErleDb)) {
-                                kwsMinRms = Math.max(0.014f, bargeIn.getCleanEchoFloor() * 2.3f);
+                                kwsMinRms = Math.max(0.018f, bargeIn.getCleanEchoFloor() * 2.6f);
                             } else {
                                 kwsMinRms = Math.max(
-                                        0.036f,
-                                        Math.max(bargeIn.getCleanEchoFloor() * 3.0f, bargeIn.getRecentRawPeakRms() * 0.45f)
+                                        0.040f,
+                                        Math.max(bargeIn.getCleanEchoFloor() * 3.4f, bargeIn.getRecentRawPeakRms() * 0.48f)
                                 );
                             }
                         } else {
@@ -722,24 +729,53 @@ public final class FullDuplexAec3Engine {
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
-                    // ---- C2. During PLAYBACK: Post-AEC3 Conversational Barge-In Detector ----
+                    // ---- C2. During PLAYBACK: Zero-Stutter Background Post-AEC3 Capture ----
+                    // NEVER blind-pause Yakut on raw energy (which causes echo stop-and-restart stutter!).
+                    // Keep Emel speaking smoothly while silently capturing post-AEC3 speech for Whisper;
+                    // local KWS handles instant ~120ms "dur"/"sus", and Whisper confirms backup "dur"/"sus"/"Yakut, ...".
                     if (audioPlayingNow) {
-                        if (bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now)) {
-                            // User spoke over Yakut! Cut speaker immediately, save paused cursor,
-                            // and seamlessly capture the user's full utterance starting with 280ms pre-roll.
-                            pauseInternal(true);
-                            prevAudioPlaying = false;
-                            bargeIn.onPlaybackStopped();
+                        if (!inUtterance) {
+                            if (bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now)) {
+                                int preSamples = FRAME_16K * BARGE_PREROLL_FRAMES;
+                                copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
+                                uttLen = preSamples;
+                                uttPeakRms = cleanRms;
+                                inUtterance = true;
+                                uttFromBargeIn = true;
+                                speechStartFrames = 0;
+                                trailingSilenceFrames = 0;
+                            }
+                        } else {
+                            int maxPlaybackSamples = CAPTURE_RATE * 3 + CAPTURE_RATE / 2; // 3.5s
+                            int copy = Math.min(FRAME_16K, Math.min(uttBuf.length, maxPlaybackSamples) - uttLen);
+                            if (copy > 0) {
+                                System.arraycopy(activeSig, 0, uttBuf, uttLen, copy);
+                                uttLen += copy;
+                            }
+                            if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
 
-                            int preSamples = FRAME_16K * BARGE_PREROLL_FRAMES;
-                            copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
-                            uttLen = preSamples;
-                            uttPeakRms = cleanRms;
-                            inUtterance = true;
-                            uttFromBargeIn = true;
-                            speechStartFrames = 0;
-                            trailingSilenceFrames = 0;
-                            eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                            float pbKeepThresh = Math.max(0.015f, bargeIn.getCleanEchoFloor() * 2.2f);
+                            if (cleanRms >= pbKeepThresh) {
+                                trailingSilenceFrames = 0;
+                            } else {
+                                trailingSilenceFrames++;
+                            }
+
+                            if (trailingSilenceFrames >= 26 || uttLen >= maxPlaybackSamples) {
+                                inUtterance = false;
+                                uttFromBargeIn = false;
+                                int trimTail = Math.max(0, (trailingSilenceFrames - 8) * FRAME_16K);
+                                int finalLen = Math.max(0, uttLen - trimTail);
+                                float peak = uttPeakRms;
+                                uttLen = 0;
+                                uttPeakRms = 0f;
+                                trailingSilenceFrames = 0;
+
+                                if (finalLen >= 3520 && peak >= 0.016f) {
+                                    final float[] clip = Arrays.copyOf(uttBuf, finalLen);
+                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
+                                }
+                            }
                         }
                         continue;
                     }
@@ -748,14 +784,14 @@ public final class FullDuplexAec3Engine {
                         continue;
                     }
 
-                    // ---- C3. Silent / Paused / Post-Barge-In Clean Speech Segmenter -> Whisper ----
+                    // ---- C3. Silent / Paused Clean Speech Segmenter -> Whisper ----
                     boolean strictStandby = !pausedNow && wakeWordStandby;
                     float startThresh = strictStandby
                             ? Math.max(0.014f, idleNoiseFloor * 2.8f)
                             : Math.max(0.009f, idleNoiseFloor * 2.4f);
-                    // Gentle keepThresh so soft sentence endings ("...hakkında bilgi ver") are NEVER chopped!
-                    float peakKeep = Math.min(0.012f, uttPeakRms * 0.08f);
-                    float keepThresh = Math.max(Math.max(0.006f, idleNoiseFloor * 1.8f), peakKeep);
+                    // Balanced keepThresh: preserves soft Turkish endings while ending promptly in noisy rooms
+                    float peakKeep = Math.min(0.018f, uttPeakRms * 0.12f);
+                    float keepThresh = Math.max(Math.max(0.009f, idleNoiseFloor * 2.1f), peakKeep);
 
                     if (!inUtterance) {
                         if (cleanRms >= startThresh && cleanZcr <= 0.60f) {
@@ -793,14 +829,14 @@ public final class FullDuplexAec3Engine {
                             trailingSilenceFrames++;
                         }
 
-                        int endSilenceFrames = uttFromBargeIn ? 30 : 46; // 300ms barge-in / 460ms full sentence
+                        int endSilenceFrames = uttFromBargeIn ? 26 : 32; // snappy 260ms / 320ms turn-taking
                         if (trailingSilenceFrames >= endSilenceFrames || uttLen >= uttBuf.length) {
                             boolean wasBarge = uttFromBargeIn;
                             inUtterance = false;
                             uttFromBargeIn = false;
                             eventExecutor.execute(() -> listener.onSpeechActivity(false));
 
-                            int trimTail = Math.max(0, (trailingSilenceFrames - 12) * FRAME_16K);
+                            int trimTail = Math.max(0, (trailingSilenceFrames - 10) * FRAME_16K);
                             int finalLen = Math.max(0, uttLen - trimTail);
                             float peak = uttPeakRms;
                             uttLen = 0;
@@ -811,8 +847,6 @@ public final class FullDuplexAec3Engine {
                             if (finalLen >= 3520 && peak >= minPeak) { // >= 220ms of real speech
                                 final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                 eventExecutor.execute(() -> listener.onSpeechSegment(clip, wasBarge));
-                            } else if (wasBarge) {
-                                eventExecutor.execute(() -> listener.onSpeechSegment(new float[0], true));
                             }
                         }
                     }

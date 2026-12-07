@@ -12,13 +12,13 @@ package tr.com.kumtas.yakut.voice;
  * - Tracks 300ms delayed render echo tail so word-end pauses never cause self-stopping.
  */
 public final class BargeInDetector {
-    public static final long INITIAL_GRACE_UNCONVERGED_MS = 400L;
-    public static final long INITIAL_GRACE_CONVERGED_MS = 200L;
-    public static final int REQUIRED_VOICED_FRAMES = 7; // 70ms catches single-try "dur"/"sus" reliably
+    public static final long INITIAL_GRACE_UNCONVERGED_MS = 500L;
+    public static final long INITIAL_GRACE_CONVERGED_MS = 300L;
+    public static final int REQUIRED_VOICED_FRAMES = 8; // 80ms catches human speech without echo blips
     public static final double CONVERGED_ERLE_DB = 7.0;
 
-    private static final float MIN_CLEAN_RMS_CONVERGED = 0.015f;
-    private static final float MIN_CLEAN_RMS_UNCONVERGED = 0.038f;
+    private static final float MIN_CLEAN_RMS_CONVERGED = 0.018f;
+    private static final float MIN_CLEAN_RMS_UNCONVERGED = 0.042f;
     private static final float MAX_HUMAN_ZCR = 0.68f; // preserves /s/ fricatives in "sus"
 
     private float cleanEchoFloor = 0.005f;

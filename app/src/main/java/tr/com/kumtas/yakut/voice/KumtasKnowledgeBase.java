@@ -175,8 +175,9 @@ public final class KumtasKnowledgeBase {
 
         // ---- Company profile & pages ----
         if (n.contains("kurumsal") || n.contains("hakkinizda") || n.contains("hakkimizda")
+                || n.equals("kumtas") || n.equals("kumtas insaat")
                 || ((n.contains("kumtas") || n.contains("sirket") || n.contains("firma"))
-                && (n.contains("bilgi") || n.contains("anlat") || n.contains("tanit") || n.contains("ne is")))) {
+                && (n.contains("bilgi") || n.contains("hakkinda") || n.contains("anlat") || n.contains("tanit") || n.contains("ne is")))) {
             return single("kurumsal", "bilgi-14");
         }
         if (n.contains("kentsel donusum") || n.contains("kentsel donusme")) {

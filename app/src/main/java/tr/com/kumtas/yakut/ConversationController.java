@@ -99,9 +99,7 @@ public final class ConversationController {
             public void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote) {
                 ui.onDiagnostics("AEC3:" + (aec3Ready ? "ON" : "OFF (" + statusNote + ")")
                         + " | KWS:" + (kwsReady ? "OK" : "HATA"));
-                // Pre-warm TLS connection & pre-decode top bundled Emel recordings for 0ms response!
-                sttExecutor.execute(YakutApiClient::warmUp);
-                prefetchPopularBundledClips();
+                // Speak welcome IMMEDIATELY on high-priority fetchExecutor; warm TLS & prefetch AFTER!
                 if (!greeted) {
                     greeted = true;
                     String welcome = knowledgeBase.getPhrase("welcome", DEFAULT_GREETING);
@@ -109,6 +107,8 @@ public final class ConversationController {
                 } else if (state == State.INITIALIZING || state == State.STOPPED) {
                     enterIdleState();
                 }
+                sttExecutor.execute(YakutApiClient::warmUp);
+                prefetchPopularBundledClips();
             }
 
             @Override
@@ -399,7 +399,7 @@ public final class ConversationController {
         }
 
         sttInFlight.incrementAndGet();
-        if (triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED) {
+        if ((!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED))) {
             ui.onPartialHeard("Anlaşılıyor...");
         }
         final String ownAtCapture = triggeredByBargeIn
@@ -412,14 +412,14 @@ public final class ConversationController {
                 String text = YakutApiClient.transcribeWhisper(samples16k);
                 long sttMs = SystemClock.elapsedRealtime() - sttStartMs;
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
-                boolean showHeard = triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED;
+                boolean showHeard = (!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED));
                 if (sttInFlight.decrementAndGet() == 0 && showHeard) {
                     ui.onPartialHeard(clean.isEmpty() ? "" : (clean + " (" + sttMs + "ms)"));
                 }
-                Log.i(TAG, "Whisper heard in " + sttMs + "ms (bargeIn=" + triggeredByBargeIn + "): " + clean);
+                Log.i(TAG, "Whisper heard in " + sttMs + "ms (duringPlayback=" + triggeredByBargeIn + "): " + clean);
                 handleWhisperText(clean, triggeredByBargeIn, ownAtCapture);
             } catch (Exception e) {
-                if (sttInFlight.decrementAndGet() == 0) {
+                if (sttInFlight.decrementAndGet() == 0 && !triggeredByBargeIn) {
                     ui.onPartialHeard("");
                 }
                 String msg = e.getMessage() == null ? "" : e.getMessage();
@@ -429,10 +429,6 @@ public final class ConversationController {
                     ui.onDiagnostics("STT kısa bekleme (ortam sesi yoğun)");
                 } else {
                     ui.onDiagnostics("STT hata: " + msg);
-                }
-                if (triggeredByBargeIn && pendingBargeInVerify && state == State.PAUSED_MUTED) {
-                    pendingBargeInVerify = false;
-                    setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
                 }
             }
         });
@@ -456,68 +452,46 @@ public final class ConversationController {
     }
 
     private void handleWhisperText(String rawText, boolean triggeredByBargeIn, String ownText) {
-        boolean isNoiseOrEcho = rawText.isEmpty()
-                || CommandParser.isWhisperHallucination(rawText)
-                || (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText));
-
-        // 1. Conversational Barge-In Verification:
-        //    - Exact multi-word self-echo OR multi-word (>=3 words) unrelated TV sentence -> auto-resume!
-        //    - "dur"/"sus"/"bekle" OR short 1-2 word / empty clipped "dur" -> STAY PAUSED (never self-resume!).
-        //    - "devam et" -> resume immediately.
-        //    - "Yakut, <yeni soru>" -> cancel old paused reply and answer immediately!
+        // 1. Zero-Stutter Playback Speech Verification (Yakut was NEVER blind-paused!):
+        //    Only pause/interrupt when Whisper confirms a real user command ("dur"/"sus"/"Yakut, ...").
+        //    Self-echo, hallucinations, and TV chatter are silently ignored with ZERO stutter!
         if (triggeredByBargeIn) {
-            boolean wasPending = pendingBargeInVerify;
             pendingBargeInVerify = false;
-
-            String normBarge = CommandParser.normalize(rawText);
-            String[] words = normBarge.isEmpty() ? new String[0] : normBarge.split(" ");
-            boolean multiWordSelfEcho = words.length >= 2 && !ownText.isEmpty()
-                    && CommandParser.isLikelySelfEcho(rawText, ownText);
-
-            if (multiWordSelfEcho) {
-                if (wasPending && state == State.PAUSED_MUTED) {
-                    Log.i(TAG, "Barge-in was multi-word self-echo (" + rawText + ") -> auto-resuming");
-                    duplexEngine.resumePlayback();
-                }
+            if (rawText.isEmpty()
+                    || CommandParser.isWhisperHallucination(rawText)
+                    || (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText))) {
                 return;
             }
 
-            // If user said a short "dur"/"sus" that Whisper clipped to empty or hallucination,
-            // RESPECT THE PAUSE instead of resuming by itself!
-            if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
-                setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
-                ui.onCommandTriggered("Sus / Dur");
-                return;
-            }
-
-            CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, true, ownText);
+            CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, state == State.PAUSED_MUTED, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
                 if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
-                    setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
-                    ui.onCommandTriggered("Sus / Dur (Ses)");
+                    ui.onPartialHeard(rawText);
+                    triggerPauseStop();
                 }
                 return;
             }
             if (cmd.action == CommandParser.Action.RESUME) {
-                if (!isDuplicateCommand(CommandParser.Action.RESUME)) {
+                if (state == State.PAUSED_MUTED && !isDuplicateCommand(CommandParser.Action.RESUME)) {
                     triggerResume();
                 }
                 return;
             }
-            if (cmd.action == CommandParser.Action.SPEAK) {
-                if (!cmd.remainder.isEmpty()) {
-                    triggerSpeak(cmd.remainder);
-                } else {
-                    triggerResume();
+            if (cmd.action == CommandParser.Action.SPEAK && !cmd.remainder.isEmpty()) {
+                if (!wakeWordOnly || CommandParser.extractWakeWord(rawText).matched) {
+                    if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
+                        triggerSpeak(cmd.remainder);
+                    }
                 }
                 return;
             }
 
             CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
             if (wake.matched) {
+                ui.onPartialHeard(rawText);
                 if (wake.remainder.isEmpty()) {
-                    setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"Yakut, ...\" deyin");
-                    ui.onCommandTriggered("Yakut duraklattı");
+                    duplexEngine.pausePlayback();
+                    openActiveListenTurn(false);
                 } else {
                     ui.onCommandTriggered("Araya girildi");
                     submitUserQuestion(wake.remainder);
@@ -525,18 +499,14 @@ public final class ConversationController {
                 return;
             }
 
-            // Short 1-2 word user interruption (e.g. slightly misheard "dur" / "sus") -> stay paused cleanly!
-            // Multi-word (>=3 words) unaddressed TV/room speech while wakeWordOnly is ON -> auto-resume.
+            String normBarge = CommandParser.normalize(rawText);
             if (!wakeWordOnly && normBarge.length() >= 4) {
                 Log.i(TAG, "Conversational barge-in question: " + rawText);
+                ui.onPartialHeard(rawText);
                 ui.onCommandTriggered("Araya girildi");
                 submitUserQuestion(rawText);
-            } else if (words.length >= 3 && wasPending && state == State.PAUSED_MUTED) {
-                Log.i(TAG, "Barge-in ignored multi-word TV/room speech without 'Yakut': " + rawText);
-                duplexEngine.resumePlayback();
             } else {
-                setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
-                ui.onCommandTriggered("Sus / Dur");
+                Log.i(TAG, "Playback — ignored unaddressed voice without 'Yakut': " + rawText);
             }
             return;
         }
@@ -798,7 +768,7 @@ public final class ConversationController {
                 }
 
                 appendHistory(question, answer);
-                List<String> sentences = answer.length() <= 160
+                List<String> sentences = answer.length() <= 95
                         ? Collections.singletonList(answer)
                         : splitIntoNaturalSentences(answer);
 
