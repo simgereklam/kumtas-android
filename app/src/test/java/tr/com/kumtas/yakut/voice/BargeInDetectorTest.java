@@ -126,6 +126,14 @@ public class BargeInDetectorTest {
                 "bugün hava durumu nasıl ?",
                 ConversationController.repairKumtasTranscript("bugün ha o duru nasıl ?")
         );
+        assertEquals(
+                "Kumtaş inşaat",
+                ConversationController.repairKumtasTranscript("KUM TAŞI inşaat")
+        );
+        assertEquals(
+                "Kumtaş hakkında bilgi ver",
+                ConversationController.repairKumtasTranscript("Gümtaş hakkında bilgi var")
+        );
     }
 
     @Test

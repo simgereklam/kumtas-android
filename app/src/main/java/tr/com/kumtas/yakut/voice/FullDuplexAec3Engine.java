@@ -468,6 +468,8 @@ public final class FullDuplexAec3Engine {
                 BargeInDetector bargeIn = new BargeInDetector();
                 float idleNoiseFloor = 0.004f;
                 float recentCleanPeakRms = 0f;
+                float dcPrevX = 0f;
+                float dcPrevY = 0f;
                 short prevRenderSample = 0;
 
                 boolean prevAudioPlaying = false;
@@ -539,10 +541,16 @@ public final class FullDuplexAec3Engine {
                         float c = micRaw16k[i];
                         renderFloat[i] = r;
                         capFloat[i] = c;
+                        // 1-pole DC blocker (~12 Hz) keeps raw mic zero-mean with zero distortion to human voice
                         float rn = c / 32768f;
-                        rawNorm[i] = rn;
+                        float hp = rn - dcPrevX + 0.995f * dcPrevY;
+                        dcPrevX = rn;
+                        dcPrevY = hp;
+                        if (hp > 1f) hp = 1f;
+                        else if (hp < -1f) hp = -1f;
+                        rawNorm[i] = hp;
                         sumSqRender += (r / 32768.0) * (r / 32768.0);
-                        sumSqRaw += rn * rn;
+                        sumSqRaw += hp * hp;
                     }
                     float renderRms = (float) Math.sqrt(sumSqRender / FRAME_16K);
                     float rawRms = (float) Math.sqrt(sumSqRaw / FRAME_16K);

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
 import tr.com.kumtas.yakut.voice.CommandParser;
@@ -418,7 +419,9 @@ public final class ConversationController {
                 Log.i(TAG, "Whisper heard in " + sttMs + "ms (bargeIn=" + triggeredByBargeIn + "): " + clean);
                 handleWhisperText(clean, triggeredByBargeIn, ownAtCapture);
             } catch (Exception e) {
-                sttInFlight.decrementAndGet();
+                if (sttInFlight.decrementAndGet() == 0) {
+                    ui.onPartialHeard("");
+                }
                 String msg = e.getMessage() == null ? "" : e.getMessage();
                 Log.w(TAG, "Whisper /stop-stt error: " + msg);
                 if (msg.contains("429")) {
@@ -644,6 +647,22 @@ public final class ConversationController {
         submitUserQuestion(question);
     }
 
+    // Android ICU regex rejects Java's (?U) inline flag with PatternSyntaxException!
+    // Use standard CASE_INSENSITIVE | UNICODE_CASE with explicit Unicode letter/digit boundaries.
+    private static final int ANDROID_UNICODE_CI = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final Pattern KUMTAS_MISHEAR_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])(?:komutaj|komuta[sş]|kumtaj|kumtas|kum\\s+ta[sş][ıi]?|kunta[sş]|gumta[sş]|gümta[sş]|kumta[cç]|komta[cç]|komta[sş])(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
+    private static final Pattern BILGI_VAR_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])bilgi\\s+var(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
+    private static final Pattern HAVA_DURUMU_MISHEAR_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])ha\\s+o\\s+duru(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
+
     /**
      * Repairs common Whisper Turkish phonetic misspellings of the proper noun "Kumtaş"
      * (e.g. "Komutaj inşaat" -> "Kumtaş İnşaat") so local 0ms knowledge matching and /chat
@@ -651,13 +670,14 @@ public final class ConversationController {
      */
     public static String repairKumtasTranscript(String rawText) {
         if (rawText == null || rawText.isEmpty()) return "";
-        String fixed = rawText.replaceAll(
-                "(?iU)\\b(?:komutaj|komuta[sş]|kumtaj|kumtas|kum\\s+ta[sş][ıi]?|kunta[sş]|gumta[sş]|gümta[sş]|kumta[cç]|komta[cç]|komta[sş])\\b",
-                "Kumtaş"
-        );
-        fixed = fixed.replaceAll("(?iU)\\bbilgi\\s+var\\b", "bilgi ver");
-        fixed = fixed.replaceAll("(?iU)\\bha\\s+o\\s+duru\\b", "hava durumu");
-        return fixed.trim();
+        try {
+            String fixed = KUMTAS_MISHEAR_PATTERN.matcher(rawText).replaceAll("Kumtaş");
+            fixed = BILGI_VAR_PATTERN.matcher(fixed).replaceAll("bilgi ver");
+            fixed = HAVA_DURUMU_MISHEAR_PATTERN.matcher(fixed).replaceAll("hava durumu");
+            return fixed.trim();
+        } catch (Throwable ignored) {
+            return rawText.trim();
+        }
     }
 
     public static boolean needsLiveWebResearch(String rawQuestion) {
