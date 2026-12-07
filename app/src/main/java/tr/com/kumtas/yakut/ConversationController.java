@@ -54,10 +54,9 @@ public final class ConversationController {
     }
 
     private static final String SYSTEM_REFERENCE =
-            "Sen yalnızca Kumtaş İnşaat'ın resmi sesli asistanı Yakut'sun (2004 kuruluş, merkez Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A Bahçelievler İstanbul, tel 0212 955 55 99, WhatsApp 0543 181 34 85). "
-                    + "SADECE Kumtaş İnşaat, kentsel dönüşüm, 6306 sayılı kanun, Yarısı Bizden, kira/taşınma yardımı, kat karşılığı inşaat, imar/TAKS/KAKS, malzeme listesi, projeler, hizmet bölgeleri, keşif/iletişim ve kısa selamlaşma konularında cevap ver. "
-                    + "Site ve Kumtaş İnşaat dışı (spor, hava durumu, borsa, siyaset, magazin, alakasız genel konular) sorulursa dışarıdan bilgi verme; tek kısa cümleyle sadece Kumtaş İnşaat ve kentsel dönüşüm konularında yardımcı olabildiğini söyle. "
-                    + "Çok doğal, akıcı ve kısa yanıt ver (en fazla 1-2 kısa cümle). Madde işareti veya yıldız kullanma.";
+            "Kumtaş İnşaat resmi bilgileri: 2004 yılında kuruldu, merkez ofis Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A Bahçelievler İstanbul, ofis telefonu 0212 955 55 99, WhatsApp 0543 181 34 85. "
+                    + "Faaliyet alanları: kentsel dönüşüm, 6306 sayılı kanun, Yarısı Bizden destekleri, kat karşılığı inşaat, konut ve sanayi yapıları (Bahçelievler, Bağcılar, Bakırköy, Avcılar, Esenler, Güngören, Küçükçekmece, Yenibosna, Zeytinburnu ve Bursa Şişecam). "
+                    + "Kullanıcı Kumtaş İnşaat sorarsa bu bilgilerle, hava durumu/döviz/haber/genel sohbet sorarsa da doğal, samimi ve kısa (1-2 cümle) cevap ver. Güncel internet verisi gerekiyorsa WEB_ARAMASI_GEREKLI yaz.";
 
     private static final String DEFAULT_GREETING =
             "Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?";
@@ -79,6 +78,8 @@ public final class ConversationController {
     private volatile boolean pendingBargeInVerify = false;
     private volatile boolean wakeWordOnly = true;
     private volatile long activeListenUntilMs = 0L;
+    private volatile long standbySttBackoffUntilMs = 0L;
+    private volatile int consecutiveRejectedStandby = 0;
     private volatile long lastPlaybackEndedMs = 0L;
     private volatile String lastSpokenSentence = "";
     private volatile long lastCommandAtMs = 0L;
@@ -384,6 +385,10 @@ public final class ConversationController {
             }
             return;
         }
+        boolean isStandbyCheck = !triggeredByBargeIn && !isActiveListenWindowOpen() && state == State.IDLE_LISTENING;
+        if (isStandbyCheck && SystemClock.elapsedRealtime() < standbySttBackoffUntilMs) {
+            return;
+        }
         if (sttInFlight.get() >= 3) {
             if (triggeredByBargeIn && pendingBargeInVerify && state == State.PAUSED_MUTED) {
                 pendingBargeInVerify = false;
@@ -414,8 +419,14 @@ public final class ConversationController {
                 handleWhisperText(clean, triggeredByBargeIn, ownAtCapture);
             } catch (Exception e) {
                 sttInFlight.decrementAndGet();
-                Log.w(TAG, "Whisper /stop-stt error: " + e.getMessage());
-                ui.onDiagnostics("STT hata: " + e.getMessage());
+                String msg = e.getMessage() == null ? "" : e.getMessage();
+                Log.w(TAG, "Whisper /stop-stt error: " + msg);
+                if (msg.contains("429")) {
+                    standbySttBackoffUntilMs = SystemClock.elapsedRealtime() + 8_000L;
+                    ui.onDiagnostics("STT kısa bekleme (ortam sesi yoğun)");
+                } else {
+                    ui.onDiagnostics("STT hata: " + msg);
+                }
                 if (triggeredByBargeIn && pendingBargeInVerify && state == State.PAUSED_MUTED) {
                     pendingBargeInVerify = false;
                     setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
@@ -568,19 +579,24 @@ public final class ConversationController {
             }
         }
 
-        // 100% Strict Wake-Word Gate: ignore ALL outside / TV speech unless "Yakut" is spoken
-        // (or user physically tapped the "Konuş" button).
+        // Strict Wake-Word Gate: ignore ALL outside / TV speech unless "Yakut" is spoken
+        // (or user just called "Yakut" / tapped "Konuş" for a single question turn).
         if (!isActiveListenWindowOpen()) {
             if (!wake.matched) {
+                consecutiveRejectedStandby++;
+                if (consecutiveRejectedStandby >= 3) {
+                    standbySttBackoffUntilMs = SystemClock.elapsedRealtime() + 2_200L;
+                }
                 Log.i(TAG, "Standby — ignored outside voice without 'Yakut': " + rawText);
                 ui.onPartialHeard("Dış ses yoksayıldı — \"Yakut, ...\" deyin");
                 return;
             }
+            consecutiveRejectedStandby = 0;
+            standbySttBackoffUntilMs = 0L;
             ui.onPartialHeard(rawText);
             if (wake.remainder.isEmpty()) {
-                // User said only "Yakut" -> acknowledge concisely without leaving TV open forever
-                String ack = knowledgeBase.getPhrase("social-merhaba", "Merhaba, sizi dinliyorum.");
-                speakPhrasesDirectly(Collections.singletonList(ack), true);
+                // User explicitly called "Yakut" (Whisper-verified) -> greet & listen for their 1 question!
+                openActiveListenTurn(true);
                 return;
             }
             // Check if the remainder after "Yakut" is itself a command (e.g. "Yakut konuş ...")
@@ -601,11 +617,13 @@ public final class ConversationController {
             return;
         }
 
-        // Manual "Konuş" button active turn (or wakeWordOnly == false): strip optional "Yakut" prefix and answer
+        consecutiveRejectedStandby = 0;
+        standbySttBackoffUntilMs = 0L;
+
+        // Active 1-turn window (after calling "Yakut" or tapping "Konuş"): strip optional "Yakut" prefix and answer
         String question = wake.matched ? wake.remainder : rawText;
         if (wake.matched && question.isEmpty()) {
-            String ack = knowledgeBase.getPhrase("social-merhaba", "Merhaba, sizi dinliyorum.");
-            speakPhrasesDirectly(Collections.singletonList(ack), true);
+            openActiveListenTurn(true);
             return;
         }
         String norm = CommandParser.normalize(question);
@@ -628,6 +646,40 @@ public final class ConversationController {
         return fixed.trim();
     }
 
+    public static boolean needsLiveWebResearch(String rawQuestion) {
+        String n = CommandParser.normalize(rawQuestion);
+        return n.contains("hava durumu") || n.contains("hava nasil") || n.contains("kac derece")
+                || n.contains("yagmur") || n.contains("kar yag")
+                || n.contains("dolar") || n.contains("euro") || n.contains("altin")
+                || n.contains("borsa") || n.contains("haber") || n.contains("mac") || n.contains("skor")
+                || n.contains("saat kac") || n.contains("bugun gunlerden");
+    }
+
+    public static JSONObject extractWeatherPayload(String rawQuestion) {
+        String n = CommandParser.normalize(rawQuestion);
+        if (!n.contains("hava") && !n.contains("derece") && !n.contains("yagmur")) return null;
+        String city = "İstanbul";
+        String[][] cities = {
+                {"ankara", "Ankara"}, {"izmir", "İzmir"}, {"bursa", "Bursa"}, {"antalya", "Antalya"},
+                {"adana", "Adana"}, {"konya", "Konya"}, {"trabzon", "Trabzon"}, {"gaziantep", "Gaziantep"},
+                {"kayseri", "Kayseri"}, {"eskisehir", "Eskişehir"}, {"kocaeli", "Kocaeli"}, {"mersin", "Mersin"},
+                {"bahcelievler", "Bahçelievler İstanbul"}, {"bakirkoy", "Bakırköy İstanbul"},
+                {"bagcilar", "Bağcılar İstanbul"}, {"istanbul", "İstanbul"}
+        };
+        for (String[] pair : cities) {
+            if (n.contains(pair[0])) {
+                city = pair[1];
+                break;
+            }
+        }
+        String period = n.contains("yarin") ? "tomorrow" : (n.contains("bugun") ? "today" : "now");
+        try {
+            return new JSONObject().put("city", city).put("period", period);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     private static String stripAssistantPrefix(String answer) {
         if (answer == null) return "";
         return answer.replaceFirst("(?iu)^(?:yakut|asistan)\\s*:\\s*", "").trim();
@@ -643,7 +695,7 @@ public final class ConversationController {
         return false;
     }
 
-    // ---- Question Answering (0ms Bundled Emel MP3s -> Site-Scoped /chat + /live Emel) ----
+    // ---- Question Answering (0ms Bundled Emel MP3s -> /chat + Live Web Research + /live Emel) ----
 
     public void submitUserQuestion(String question) {
         final int ticket = turnSeq.incrementAndGet();
@@ -685,18 +737,30 @@ public final class ConversationController {
             }
         }
 
-        // 2. Site-scoped conversational answer -> /chat (no external web search) + live Emel TTS
-        setState(State.THINKING, "Yanıt hazırlanıyor...");
+        // 2. Conversational answer -> /chat (with live web/weather research when needed!) + live Emel TTS
+        final boolean directResearch = needsLiveWebResearch(question);
+        final JSONObject weatherPayload = extractWeatherPayload(question);
+        setState(State.THINKING, directResearch ? "Güncel bilgi araştırılıyor..." : "Yanıt hazırlanıyor...");
         final JSONArray historySnapshot = snapshotHistory();
 
         chatExecutor.execute(() -> {
             try {
                 if (ticket != turnSeq.get()) return;
-                String answer = stripAssistantPrefix(YakutApiClient.chat(question, SYSTEM_REFERENCE, false, historySnapshot));
+                String answer = stripAssistantPrefix(
+                        YakutApiClient.chat(question, SYSTEM_REFERENCE, directResearch, historySnapshot, weatherPayload)
+                );
                 if (ticket != turnSeq.get()) return;
 
+                if (!directResearch && (answer.isEmpty() || "WEB_ARAMASI_GEREKLI".equalsIgnoreCase(answer.trim()))) {
+                    setState(State.THINKING, "Güncel bilgi araştırılıyor...");
+                    answer = stripAssistantPrefix(
+                            YakutApiClient.chat(question, SYSTEM_REFERENCE, true, historySnapshot, weatherPayload)
+                    );
+                    if (ticket != turnSeq.get()) return;
+                }
+
                 if (answer.isEmpty() || "WEB_ARAMASI_GEREKLI".equalsIgnoreCase(answer.trim())) {
-                    answer = "Ben yalnızca Kumtaş İnşaat ve kentsel dönüşüm konularında yardımcı olabiliyorum. Binanız, projelerimiz veya destekler hakkında sorabilirsiniz.";
+                    answer = "Bu konuda şu anda güncel bilgiye ulaşamadım, tekrar sorabilir misiniz?";
                 }
 
                 appendHistory(question, answer);

@@ -119,4 +119,12 @@ public class BargeInDetectorTest {
                 ConversationController.repairKumtasTranscript("Kumtas projeleri neler?")
         );
     }
+
+    @Test
+    public void detectsLiveWeatherAndWebResearch() {
+        assertTrue(ConversationController.needsLiveWebResearch("Hava durumu nasıl?"));
+        assertTrue(ConversationController.needsLiveWebResearch("İstanbul'da bugün hava nasıl?"));
+        assertTrue(ConversationController.needsLiveWebResearch("Dolar kaç lira?"));
+        assertFalse(ConversationController.needsLiveWebResearch("Kumtaş inşaat hakkında bilgi ver."));
+    }
 }

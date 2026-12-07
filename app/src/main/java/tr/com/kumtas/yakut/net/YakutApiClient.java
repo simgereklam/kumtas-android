@@ -17,54 +17,58 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Low-latency HTTP/Keep-Alive client for the Kumtaş Yakut Cloudflare Worker endpoints:
- * - /chat     : Conversational Turkish LLM
+ * - /chat     : Conversational Turkish LLM + live web/weather research (research=true)
  * - /live     : Emel Turkish TTS (audio/mpeg)
  * - /stop-stt : OpenAI whisper-large-v3-turbo Turkish STT (Cloudflare AI + Groq)
- *
- * Keeps pooled TLS connections warm (never tears down sockets via disconnect() on healthy 200s)
- * and trims dead silence before WAV encoding to cut end-to-end latency by ~600-1000ms per turn.
  */
 public final class YakutApiClient {
     public static final String SITE_ORIGIN = "https://xn--kentseldnm-lcb7ea99k.com.tr";
     private static final String WORKER_BASE = "https://kumtas-yakut-chat.simgereklam.workers.dev";
-    private static final String USER_AGENT = "KumtasYakutAndroid/6.4";
+    private static final String USER_AGENT = "KumtasYakutAndroid/6.6";
 
-    // Clips <= 1.2s (short commands like "dur"/"sus"/"devam et") upload at crisp 16 kHz;
-    // longer questions downsample cleanly to 8 kHz for 2x smaller & faster upload.
-    private static final int MAX_16K_SAMPLES = 19_200; // 1.2s @ 16 kHz (~38 KB WAV)
-    private static final int MAX_8K_SAMPLES = 40_000;  // 5.0s @ 8 kHz (~80 KB WAV)
+    // Worker /stop-stt enforces wav.length <= 125000 bytes (base64 <= 170000 chars).
+    // Keep full crisp 16 kHz up to 2.25s (~72 KB WAV) so Turkish consonants (h/s/ş/d/y) stay crystal-clear!
+    private static final int MAX_16K_SAMPLES = 36_000; // 2.25s @ 16 kHz
+    private static final int MAX_8K_SAMPLES = 48_000;  // 6.0s @ 8 kHz
 
     private YakutApiClient() {}
 
     /**
-     * Pre-warms DNS + TCP + TLS 1.3 connection pool to the Cloudflare Worker at app startup
-     * so the very first voice turn incurs 0ms handshake latency.
+     * Pre-warms DNS + TCP + TLS 1.3 connection pool to the Cloudflare Worker at app startup.
      */
     public static void warmUp() {
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(WORKER_BASE + "/").openConnection();
-            conn.setRequestMethod("HEAD");
+            HttpURLConnection conn = (HttpURLConnection) new URL(WORKER_BASE + "/health").openConnection();
+            conn.setRequestMethod("GET");
             conn.setConnectTimeout(3000);
             conn.setReadTimeout(3000);
             conn.setRequestProperty("Connection", "keep-alive");
             conn.setRequestProperty("User-Agent", USER_AGENT);
             int code = conn.getResponseCode();
             InputStream s = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            if (s != null) {
-                try (InputStream in = s) {
-                    byte[] drain = new byte[256];
-                    while (in.read(drain) != -1) { /* drain so socket returns to keep-alive pool */ }
-                }
-            }
+            drainQuietly(s);
         } catch (Exception ignored) {}
     }
 
     public static String chat(String question, String reference, boolean research, JSONArray history) throws Exception {
+        return chat(question, reference, research, history, null);
+    }
+
+    public static String chat(
+            String question,
+            String reference,
+            boolean research,
+            JSONArray history,
+            JSONObject weather
+    ) throws Exception {
         JSONObject body = new JSONObject()
                 .put("question", question)
                 .put("reference", reference)
                 .put("research", research)
                 .put("history", history == null ? new JSONArray() : history);
+        if (weather != null) {
+            body.put("weather", weather);
+        }
 
         byte[] response = postJson(WORKER_BASE + "/chat", body.toString(), 4500, research ? 22000 : 12000);
         JSONObject json = new JSONObject(new String(response, StandardCharsets.UTF_8));
@@ -93,8 +97,8 @@ public final class YakutApiClient {
     }
 
     /**
-     * Trims leading/trailing dead silence, peak-normalizes cleanly, encodes minimal WAV,
-     * and transcribes via /stop-stt (whisper-large-v3-turbo) over the warm keep-alive socket.
+     * Gently trims only dead silence (keeping 180ms padding so initial Turkish consonants are never clipped),
+     * peak-normalizes cleanly, keeps full 16 kHz up to 2.25s, and transcribes via /stop-stt.
      */
     public static String transcribeWhisper(float[] samples16k) throws Exception {
         if (samples16k == null || samples16k.length < 1280) return "";
@@ -104,16 +108,16 @@ public final class YakutApiClient {
             float a = Math.abs(s);
             if (a > peak) peak = a;
         }
-        if (peak < 0.005f) return "";
+        if (peak < 0.004f) return "";
 
-        // Trim dead silence margins while keeping 90ms (1440 samples) onset/tail padding
-        float trimThresh = Math.max(0.004f, peak * 0.06f);
+        // Gentle silence trim with 180ms (2880 samples) safety margin so soft Turkish consonants survive intact
+        float trimThresh = Math.max(0.0025f, peak * 0.03f);
         int start = 0;
         while (start < samples16k.length && Math.abs(samples16k[start]) < trimThresh) start++;
         int end = samples16k.length - 1;
         while (end > start && Math.abs(samples16k[end]) < trimThresh) end--;
-        start = Math.max(0, start - 1440);
-        end = Math.min(samples16k.length - 1, end + 1440);
+        start = Math.max(0, start - 2880);
+        end = Math.min(samples16k.length - 1, end + 2880);
         int trimmedLen = end - start + 1;
         if (trimmedLen < 1280) return "";
 
@@ -140,7 +144,7 @@ public final class YakutApiClient {
         byte[] wav = encodeWavMono(pcm, sampleRate);
         String b64 = Base64.encodeToString(wav, Base64.NO_WRAP);
         JSONObject body = new JSONObject().put("audio", b64);
-        byte[] response = postJson(WORKER_BASE + "/stop-stt", body.toString(), 3000, 6000);
+        byte[] response = postJson(WORKER_BASE + "/stop-stt", body.toString(), 3000, 6500);
         JSONObject json = new JSONObject(new String(response, StandardCharsets.UTF_8));
         return json.optString("text", "").trim();
     }
@@ -159,7 +163,6 @@ public final class YakutApiClient {
             drainQuietly(stream);
             throw new IOException("API HTTP " + code);
         }
-        // Closing the stream cleanly (without conn.disconnect()) returns the warm TLS socket to the pool!
         return readAll(stream, 1024 * 1024);
     }
 
@@ -189,7 +192,7 @@ public final class YakutApiClient {
         if (in == null) return;
         try (InputStream s = in) {
             byte[] buf = new byte[512];
-            while (s.read(buf) != -1) { /* drain */ }
+            while (s.read(buf) != -1) { /* drain so warm socket returns to pool */ }
         } catch (Exception ignored) {}
     }
 
