@@ -1,27 +1,27 @@
 package tr.com.kumtas.yakut.voice;
 
 /**
- * Pure-Java post-AEC3 double-talk / conversational barge-in detector.
+ * Pure-Java post-AEC3 double-talk / conversational barge-in detector tuned for real-world
+ * Android speakerphone full-duplex ("dur" / "sus" / "Yakut, ...") interruption.
  *
- * Key properties engineered from real Xiaomi Redmi Note 10 Pro telemetry (Dly ~180ms):
- * - Tracks {@code recentRenderPeakRms} across the full ~300ms acoustic echo tail (decay 0.95/10ms)
- *   so word-end silence gaps never trick the detector into thinking the speaker is silent while
- *   delayed echo is still arriving at the microphone.
- * - Uses WebRTC AEC3's live {@code aecErleDb} (>= 10 dB) to distinguish converged vs unconverged
- *   echo cancellation without double-talk corrupting the convergence check.
- * - Rejects sharp non-speech clicks/rustles via zero-crossing rate (ZCR).
+ * Key calibrations verified against Redmi Note 10 Pro live telemetry (Ham ~0.22 -> Tmz ~0.001-0.005):
+ * - 80ms (8 frames) onset catches short Turkish commands ("dur", "sus") effortlessly while Emel talks.
+ * - Accepts /s/ sibilants (ZCR <= 0.68) so "sus" is never rejected as high-frequency noise.
+ * - Detects active AEC3 suppression via EITHER reported ERLE >= 7 dB OR live >= 3.5x echo reduction
+ *   (cleanEchoFloor <= recentRawPeakRms * 0.28) so normal-volume speech interrupts immediately.
+ * - Tracks 300ms delayed render echo tail so word-end pauses never cause self-stopping.
  */
 public final class BargeInDetector {
-    public static final long INITIAL_GRACE_UNCONVERGED_MS = 700L;
-    public static final long INITIAL_GRACE_CONVERGED_MS = 300L;
-    public static final int REQUIRED_VOICED_FRAMES = 14; // 140ms of sustained human speech
-    public static final double CONVERGED_ERLE_DB = 10.0;
+    public static final long INITIAL_GRACE_UNCONVERGED_MS = 450L;
+    public static final long INITIAL_GRACE_CONVERGED_MS = 220L;
+    public static final int REQUIRED_VOICED_FRAMES = 8; // 80ms catches short "dur" / "sus" cleanly
+    public static final double CONVERGED_ERLE_DB = 7.0;
 
-    private static final float MIN_CLEAN_RMS_CONVERGED = 0.030f;
-    private static final float MIN_CLEAN_RMS_UNCONVERGED = 0.055f;
-    private static final float MAX_HUMAN_ZCR = 0.36f;
+    private static final float MIN_CLEAN_RMS_CONVERGED = 0.017f;
+    private static final float MIN_CLEAN_RMS_UNCONVERGED = 0.040f;
+    private static final float MAX_HUMAN_ZCR = 0.68f; // preserves /s/ fricatives in "sus"
 
-    private float cleanEchoFloor = 0.006f;
+    private float cleanEchoFloor = 0.005f;
     private float recentRenderPeakRms = 0f;
     private float recentRawPeakRms = 0f;
     private int voicedStreak = 0;
@@ -34,7 +34,7 @@ public final class BargeInDetector {
         playbackStartMs = nowMs;
         voicedStreak = 0;
         gapAllowance = 0;
-        cleanEchoFloor = 0.006f;
+        cleanEchoFloor = 0.005f;
         recentRenderPeakRms = 0f;
         recentRawPeakRms = 0f;
     }
@@ -55,9 +55,17 @@ public final class BargeInDetector {
         return recentRawPeakRms;
     }
 
+    public boolean isAecEffectivelyConverged(boolean aecActive, double aecErleDb) {
+        if (!aecActive) return false;
+        if (aecErleDb >= CONVERGED_ERLE_DB) return true;
+        return cleanEchoFloor <= 0.015f
+                && recentRawPeakRms >= 0.060f
+                && cleanEchoFloor <= recentRawPeakRms * 0.25f;
+    }
+
     public boolean isPastGrace(long nowMs, double aecErleDb) {
         if (!active) return false;
-        long grace = (aecErleDb >= CONVERGED_ERLE_DB)
+        long grace = isAecEffectivelyConverged(true, aecErleDb)
                 ? INITIAL_GRACE_CONVERGED_MS
                 : INITIAL_GRACE_UNCONVERGED_MS;
         return (nowMs - playbackStartMs) >= grace;
@@ -66,13 +74,6 @@ public final class BargeInDetector {
     /**
      * Feeds one 10ms frame of synchronized render/raw/post-AEC3 metrics.
      *
-     * @param cleanRms   post-AEC3 output RMS in [0..1]
-     * @param rawRms     pre-AEC3 microphone RMS in [0..1]
-     * @param renderRms  loudspeaker reference RMS in [0..1]
-     * @param cleanZcr   post-AEC3 zero-crossing rate in [0..1]
-     * @param aecErleDb  WebRTC AEC3 reported ERLE in dB
-     * @param aecActive  true if WebRTC AEC3 C++ engine is active
-     * @param nowMs      monotonic timestamp in ms
      * @return true on the exact frame where confirmed human barge-in should pause playback
      */
     public boolean processFrame(
@@ -91,8 +92,8 @@ public final class BargeInDetector {
         recentRawPeakRms = Math.max(rawRms, recentRawPeakRms * 0.94f);
 
         if (!isPastGrace(nowMs, aecErleDb)) {
-            if (cleanRms >= 0.0015f) {
-                cleanEchoFloor = clamp(cleanEchoFloor * 0.82f + cleanRms * 0.18f, 0.004f, 0.045f);
+            if (cleanRms >= 0.001f) {
+                cleanEchoFloor = clamp(cleanEchoFloor * 0.82f + cleanRms * 0.18f, 0.003f, 0.040f);
             }
             voicedStreak = 0;
             gapAllowance = 0;
@@ -100,17 +101,15 @@ public final class BargeInDetector {
         }
 
         boolean echoInAir = recentRenderPeakRms >= 0.020f;
-        boolean aecConverged = aecActive && (!echoInAir || aecErleDb >= CONVERGED_ERLE_DB);
+        boolean aecConverged = !echoInAir || isAecEffectivelyConverged(aecActive, aecErleDb);
 
         float threshold;
         if (aecConverged) {
-            threshold = Math.max(MIN_CLEAN_RMS_CONVERGED, cleanEchoFloor * 3.2f);
+            threshold = Math.max(MIN_CLEAN_RMS_CONVERGED, cleanEchoFloor * 2.8f);
         } else {
-            // Unconverged echo shield (e.g. first second or sudden phone movement):
-            // require strong near-field user speech clearly dominating residual echo.
             threshold = Math.max(
                     MIN_CLEAN_RMS_UNCONVERGED,
-                    Math.max(cleanEchoFloor * 3.8f, recentRawPeakRms * 0.68f)
+                    Math.max(cleanEchoFloor * 3.4f, recentRawPeakRms * 0.48f)
             );
         }
 
@@ -133,9 +132,9 @@ public final class BargeInDetector {
 
         voicedStreak = 0;
         if (cleanRms > cleanEchoFloor) {
-            cleanEchoFloor = clamp(cleanEchoFloor * 0.90f + cleanRms * 0.10f, 0.004f, 0.045f);
+            cleanEchoFloor = clamp(cleanEchoFloor * 0.91f + cleanRms * 0.09f, 0.003f, 0.040f);
         } else if (cleanRms >= 0.001f) {
-            cleanEchoFloor = clamp(cleanEchoFloor * 0.985f + cleanRms * 0.015f, 0.004f, 0.045f);
+            cleanEchoFloor = clamp(cleanEchoFloor * 0.985f + cleanRms * 0.015f, 0.003f, 0.040f);
         }
         return false;
     }

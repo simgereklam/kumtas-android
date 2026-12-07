@@ -10,8 +10,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 23
         targetSdk 35
-        versionCode 30
-        versionName '6.4-fast-voice'
+        versionCode 31
+        versionName '6.5-instant-bargein'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'

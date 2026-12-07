@@ -369,8 +369,8 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        float strongThresh = 0.95f;
-        float streakThresh = 0.80f;
+        float strongThresh = 0.85f;
+        float streakThresh = 0.68f;
         if (scores[best] >= strongThresh) {
             resetState();
             Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));

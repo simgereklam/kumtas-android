@@ -624,12 +624,12 @@ public final class FullDuplexAec3Engine {
                             && (now - lastKwsFireMs) >= 600L) {
                         float kwsMinRms;
                         if (audioPlayingNow) {
-                            if (aecErleDb >= BargeInDetector.CONVERGED_ERLE_DB) {
-                                kwsMinRms = Math.max(0.032f, bargeIn.getCleanEchoFloor() * 3.0f);
+                            if (bargeIn.isAecEffectivelyConverged(aec3Ready, aecErleDb)) {
+                                kwsMinRms = Math.max(0.016f, bargeIn.getCleanEchoFloor() * 2.5f);
                             } else {
                                 kwsMinRms = Math.max(
-                                        0.055f,
-                                        Math.max(bargeIn.getCleanEchoFloor() * 3.8f, bargeIn.getRecentRawPeakRms() * 0.68f)
+                                        0.040f,
+                                        Math.max(bargeIn.getCleanEchoFloor() * 3.4f, bargeIn.getRecentRawPeakRms() * 0.48f)
                                 );
                             }
                         } else {

@@ -15,15 +15,15 @@ public class BargeInDetectorTest {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(1000L);
 
-        // Simulate 4 seconds (400 frames) of loud Emel speaker output cancelled by AEC3 (ERLE 22 dB)
+        // Simulate 4 seconds (400 frames) of loud Emel speaker output cancelled by AEC3 (Ham 0.22 -> Tmz 0.004)
         for (int f = 0; f < 400; f++) {
             long t = 1000L + f * 10L;
             boolean triggered = det.processFrame(
-                    0.006f, // post-AEC residual clean RMS
-                    0.180f, // raw mic RMS (loud speaker echo)
+                    0.004f, // post-AEC residual clean RMS
+                    0.220f, // raw mic RMS (loud speaker echo)
                     0.220f, // render RMS
                     0.16f,  // speech-like ZCR
-                    22.0,   // ERLE 22 dB
+                    12.0,   // ERLE 12 dB
                     true,
                     t
             );
@@ -36,20 +36,20 @@ public class BargeInDetectorTest {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(1000L);
 
-        // 800ms of Emel speech at ERLE=5dB (Redmi Note 10 Pro initial phase)
+        // 800ms of Emel speech at low ERLE=4dB (poorly converged echo leakage)
         for (int f = 0; f < 80; f++) {
-            assertFalse(det.processFrame(0.032f, 0.140f, 0.180f, 0.14f, 5.0, true, 1000L + f * 10L));
+            assertFalse(det.processFrame(0.032f, 0.090f, 0.180f, 0.14f, 4.0, true, 1000L + f * 10L));
         }
 
         // Emel pauses between words (renderRms drops to 0), while 180ms delayed acoustic echo
         // is STILL arriving at the microphone for 18 frames (180ms)!
         for (int f = 80; f < 98; f++) {
             boolean triggered = det.processFrame(
-                    0.035f, // leaked echo at ERLE=5dB
-                    0.110f,
+                    0.035f, // leaked echo at ERLE=4dB
+                    0.090f,
                     0.000f, // speaker currently between words!
                     0.15f,
-                    5.0,
+                    4.0,
                     true,
                     1000L + f * 10L
             );
@@ -58,42 +58,42 @@ public class BargeInDetectorTest {
     }
 
     @Test
-    public void realUserSpeechOverConvergedAecTriggersIn140Ms() {
+    public void shortNormalVolumeDurAndSusTriggerIn80Ms() {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(1000L);
 
-        // 800ms of clean AEC3 playback
-        for (int f = 0; f < 80; f++) {
-            assertFalse(det.processFrame(0.005f, 0.16f, 0.20f, 0.14f, 22.0, true, 1000L + f * 10L));
+        // 500ms of clean AEC3 playback (Ham 0.22 -> Tmz 0.003)
+        for (int f = 0; f < 50; f++) {
+            assertFalse(det.processFrame(0.003f, 0.22f, 0.20f, 0.14f, 12.0, true, 1000L + f * 10L));
         }
 
-        // User starts speaking ("dur" / "peki kira yardımı...") -> post-AEC jumps to 0.065f
+        // User says normal-volume "dur" (0.024f) or sibilant "sus" (ZCR 0.56f) for just 100ms
         boolean fired = false;
         int fireFrame = -1;
-        for (int f = 0; f < 25; f++) {
-            long t = 1800L + f * 10L;
-            if (det.processFrame(0.065f, 0.21f, 0.20f, 0.14f, 20.0, true, t)) {
+        for (int f = 0; f < 15; f++) {
+            long t = 1500L + f * 10L;
+            if (det.processFrame(0.024f, 0.23f, 0.20f, 0.56f, 12.0, true, t)) {
                 fired = true;
                 fireFrame = f + 1;
                 break;
             }
         }
-        assertTrue("Sustained human voice over AEC3 must trigger barge-in", fired);
+        assertTrue("Short normal-volume dur/sus over AEC3 must trigger barge-in", fired);
         assertEquals(BargeInDetector.REQUIRED_VOICED_FRAMES, fireFrame);
     }
 
     @Test
-    public void highZcrRustleOrDeskClickIsRejected() {
+    public void extremeUltrasonicStaticIsRejected() {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(1000L);
 
-        for (int f = 0; f < 60; f++) {
-            assertFalse(det.processFrame(0.004f, 0.12f, 0.16f, 0.12f, 22.0, true, 1000L + f * 10L));
+        for (int f = 0; f < 50; f++) {
+            assertFalse(det.processFrame(0.004f, 0.12f, 0.16f, 0.12f, 12.0, true, 1000L + f * 10L));
         }
 
-        // High-ZCR paper rustle / hiss (ZCR 0.55 > MAX_HUMAN_ZCR)
-        for (int f = 60; f < 100; f++) {
-            assertFalse(det.processFrame(0.080f, 0.18f, 0.16f, 0.55f, 22.0, true, 1000L + f * 10L));
+        // Extreme high-ZCR static / scratch (ZCR 0.80 > MAX_HUMAN_ZCR 0.68)
+        for (int f = 50; f < 90; f++) {
+            assertFalse(det.processFrame(0.080f, 0.18f, 0.16f, 0.80f, 12.0, true, 1000L + f * 10L));
         }
     }
 
@@ -102,9 +102,9 @@ public class BargeInDetectorTest {
         BargeInDetector det = new BargeInDetector();
         det.onPlaybackStarted(5000L);
 
-        // Loud transient during first 650ms unconverged grace window
-        for (int f = 0; f < 65; f++) {
-            assertFalse(det.processFrame(0.12f, 0.22f, 0.20f, 0.14f, 5.0, true, 5000L + f * 10L));
+        // Loud transient during first 400ms unconverged grace window
+        for (int f = 0; f < 40; f++) {
+            assertFalse(det.processFrame(0.12f, 0.22f, 0.20f, 0.14f, 4.0, true, 5000L + f * 10L));
         }
     }
 
