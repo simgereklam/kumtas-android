@@ -12,12 +12,12 @@ package tr.com.kumtas.yakut.voice;
  * - Tracks 300ms delayed render echo tail so word-end pauses never cause self-stopping.
  */
 public final class BargeInDetector {
-    public static final long INITIAL_GRACE_UNCONVERGED_MS = 500L;
-    public static final long INITIAL_GRACE_CONVERGED_MS = 300L;
-    public static final int REQUIRED_VOICED_FRAMES = 8; // 80ms catches human speech without echo blips
+    public static final long INITIAL_GRACE_UNCONVERGED_MS = 600L;
+    public static final long INITIAL_GRACE_CONVERGED_MS = 280L;
+    public static final int REQUIRED_VOICED_FRAMES = 6; // 60ms catches every single-try "dur"/"sus" cleanly
     public static final double CONVERGED_ERLE_DB = 7.0;
 
-    private static final float MIN_CLEAN_RMS_CONVERGED = 0.018f;
+    private static final float MIN_CLEAN_RMS_CONVERGED = 0.012f;
     private static final float MIN_CLEAN_RMS_UNCONVERGED = 0.042f;
     private static final float MAX_HUMAN_ZCR = 0.68f; // preserves /s/ fricatives in "sus"
 
@@ -28,13 +28,15 @@ public final class BargeInDetector {
     private int gapAllowance = 0;
     private long playbackStartMs = 0L;
     private boolean active = false;
+    private boolean aecSessionLocked = false;
+    private int lockConfirmFrames = 0;
 
     public void onPlaybackStarted(long nowMs) {
         active = true;
         playbackStartMs = nowMs;
         voicedStreak = 0;
         gapAllowance = 0;
-        cleanEchoFloor = 0.005f;
+        cleanEchoFloor = aecSessionLocked ? 0.003f : 0.005f;
         recentRenderPeakRms = 0f;
         recentRawPeakRms = 0f;
     }
@@ -47,6 +49,15 @@ public final class BargeInDetector {
         recentRawPeakRms = 0f;
     }
 
+    public void resetSessionLock() {
+        aecSessionLocked = false;
+        lockConfirmFrames = 0;
+    }
+
+    public boolean isAecSessionLocked() {
+        return aecSessionLocked;
+    }
+
     public float getCleanEchoFloor() {
         return cleanEchoFloor;
     }
@@ -57,10 +68,10 @@ public final class BargeInDetector {
 
     public boolean isAecEffectivelyConverged(boolean aecActive, double aecErleDb) {
         if (!aecActive) return false;
-        if (aecErleDb >= CONVERGED_ERLE_DB) return true;
+        if (aecSessionLocked || aecErleDb >= CONVERGED_ERLE_DB) return true;
         return cleanEchoFloor <= 0.015f
-                && recentRawPeakRms >= 0.060f
-                && cleanEchoFloor <= recentRawPeakRms * 0.25f;
+                && recentRawPeakRms >= 0.035f
+                && cleanEchoFloor <= recentRawPeakRms * 0.28f;
     }
 
     public boolean isPastGrace(long nowMs, double aecErleDb) {
@@ -74,7 +85,7 @@ public final class BargeInDetector {
     /**
      * Feeds one 10ms frame of synchronized render/raw/post-AEC3 metrics.
      *
-     * @return true on the exact frame where confirmed human barge-in should pause playback
+     * @return true on the exact frame where confirmed human speech over playback should start capture
      */
     public boolean processFrame(
             float cleanRms,
@@ -87,13 +98,28 @@ public final class BargeInDetector {
     ) {
         if (!active) return false;
 
-        // Hold render & raw peaks across ~300ms acoustic echo window (0.95^20 ≈ 0.36 at 200ms)
+        // Hold render & raw peaks across ~350ms acoustic echo window
         recentRenderPeakRms = Math.max(renderRms, recentRenderPeakRms * 0.95f);
         recentRawPeakRms = Math.max(rawRms, recentRawPeakRms * 0.94f);
 
+        // Detect and latch genuine AEC3 convergence across the unbroken 10ms AudioTrack session
+        // (even when WebRTC reports ERLE:0dB while suppressing Ham:0.093 -> Tmz:0.001!).
+        if (aecActive && !aecSessionLocked) {
+            boolean strongSuppression = aecErleDb >= CONVERGED_ERLE_DB
+                    || (rawRms >= 0.035f && cleanRms <= 0.015f && cleanRms <= rawRms * 0.25f);
+            if (strongSuppression) {
+                lockConfirmFrames++;
+                if (lockConfirmFrames >= 5) { // 50ms of confirmed >= 4x echo cancellation
+                    aecSessionLocked = true;
+                }
+            } else if (rawRms >= 0.035f && cleanRms > rawRms * 0.45f) {
+                lockConfirmFrames = 0;
+            }
+        }
+
         if (!isPastGrace(nowMs, aecErleDb)) {
             if (cleanRms >= 0.001f) {
-                cleanEchoFloor = clamp(cleanEchoFloor * 0.82f + cleanRms * 0.18f, 0.003f, 0.040f);
+                cleanEchoFloor = clamp(cleanEchoFloor * 0.82f + cleanRms * 0.18f, 0.002f, 0.040f);
             }
             voicedStreak = 0;
             gapAllowance = 0;
@@ -132,9 +158,9 @@ public final class BargeInDetector {
 
         voicedStreak = 0;
         if (cleanRms > cleanEchoFloor) {
-            cleanEchoFloor = clamp(cleanEchoFloor * 0.91f + cleanRms * 0.09f, 0.003f, 0.040f);
+            cleanEchoFloor = clamp(cleanEchoFloor * 0.91f + cleanRms * 0.09f, 0.002f, 0.040f);
         } else if (cleanRms >= 0.001f) {
-            cleanEchoFloor = clamp(cleanEchoFloor * 0.985f + cleanRms * 0.015f, 0.003f, 0.040f);
+            cleanEchoFloor = clamp(cleanEchoFloor * 0.985f + cleanRms * 0.015f, 0.002f, 0.040f);
         }
         return false;
     }

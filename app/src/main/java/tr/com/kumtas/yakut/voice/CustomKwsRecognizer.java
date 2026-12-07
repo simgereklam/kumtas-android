@@ -225,7 +225,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 if (db > maxDb) maxDb = db;
             }
         }
-        if (maxDb < -62f) {
+        if (maxDb < -44f) {
             streakClass = 0;
             streakCount = 0;
             return "";
@@ -268,7 +268,7 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 if (melRing[t][m] > maxDb) maxDb = melRing[t][m];
             }
         }
-        if (maxDb < -62f) {
+        if (maxDb < -44f) {
             streakClass = 0;
             streakCount = 0;
             return "";
@@ -291,38 +291,32 @@ public final class CustomKwsRecognizer implements AutoCloseable {
                 ? String.format(java.util.Locale.US, "ykt:%.2f dur:%.2f dvm:%.2f", scores[4], scores[1], scores[3])
                 : String.format(java.util.Locale.US, "dur:%.2f sus:%.2f dvm:%.2f", scores[1], scores[2], scores[3]);
 
-        int best = 0;
-        for (int i = 1; i < scores.length; i++) {
-            if (scores[i] > scores[best]) best = i;
-        }
-        if (best == 0) {
-            streakClass = 0;
-            streakCount = 0;
-            return "";
-        }
-
-        if (best == 4) { // YAKUT — local wake-word during standby
-            if (!wakeWordStandby || assistantSpeaking) {
+        // Context-filtered decision: never let an invalid class (e.g. dvm:0.85 during playback)
+        // mask valid commands or cause false self-resumes!
+        if (assistantSpeaking) {
+            int bestStop = (scores[1] >= scores[2]) ? 1 : 2;
+            float score = scores[bestStop];
+            if (score <= scores[0]) {
                 streakClass = 0;
                 streakCount = 0;
                 return "";
             }
-            if (scores[best] >= 0.86f) {
+            if (score >= 0.88f) {
                 resetState();
-                Log.i(TAG, "Detected strong wake-word [yakut] score=" + String.format("%.2f", scores[best]));
-                return LABELS[best];
+                Log.i(TAG, "Detected playback strong [" + LABELS[bestStop] + "] score=" + String.format("%.2f", score));
+                return LABELS[bestStop];
             }
-            if (scores[best] >= 0.70f) {
-                if (streakClass == best) {
+            if (score >= 0.68f) {
+                if (streakClass == bestStop) {
                     streakCount++;
                 } else {
-                    streakClass = best;
+                    streakClass = bestStop;
                     streakCount = 1;
                 }
                 if (streakCount >= 2) {
                     resetState();
-                    Log.i(TAG, "Detected confirmed wake-word [yakut] score=" + String.format("%.2f", scores[best]));
-                    return LABELS[best];
+                    Log.i(TAG, "Detected playback confirmed [" + LABELS[bestStop] + "] score=" + String.format("%.2f", score));
+                    return LABELS[bestStop];
                 }
                 return "";
             }
@@ -331,28 +325,29 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        if (best == 3) { // DEVAM_ET — only valid when explicitly paused
-            if (!assistantPaused || assistantSpeaking) {
+        if (assistantPaused) {
+            float dvm = scores[3];
+            if (dvm <= scores[0]) {
                 streakClass = 0;
                 streakCount = 0;
                 return "";
             }
-            if (scores[best] >= 0.64f) {
+            if (dvm >= 0.90f) {
                 resetState();
-                Log.i(TAG, "Detected strong [devam_et] score=" + String.format("%.2f", scores[best]));
-                return LABELS[best];
+                Log.i(TAG, "Detected strong [devam_et] score=" + String.format("%.2f", dvm));
+                return LABELS[3];
             }
-            if (scores[best] >= 0.50f) {
-                if (streakClass == best) {
+            if (dvm >= 0.76f) {
+                if (streakClass == 3) {
                     streakCount++;
                 } else {
-                    streakClass = best;
+                    streakClass = 3;
                     streakCount = 1;
                 }
                 if (streakCount >= 2) {
                     resetState();
-                    Log.i(TAG, "Detected confirmed [devam_et] score=" + String.format("%.2f", scores[best]));
-                    return LABELS[best];
+                    Log.i(TAG, "Detected confirmed [devam_et] score=" + String.format("%.2f", dvm));
+                    return LABELS[3];
                 }
                 return "";
             }
@@ -361,33 +356,32 @@ public final class CustomKwsRecognizer implements AutoCloseable {
             return "";
         }
 
-        // SUS (2) / DUR (1) — responsive single-try stop on post-AEC clean signal
-        if (!assistantSpeaking) {
-            streakClass = 0;
-            streakCount = 0;
-            return "";
-        }
-
-        float strongThresh = 0.82f;
-        float streakThresh = 0.62f;
-        if (scores[best] >= strongThresh) {
-            resetState();
-            Log.i(TAG, "Detected playback strong [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
-            return LABELS[best];
-        }
-        if (scores[best] >= streakThresh) {
-            if (streakClass == best) {
-                streakCount++;
-            } else {
-                streakClass = best;
-                streakCount = 1;
+        if (wakeWordStandby) {
+            float ykt = scores[4];
+            if (ykt <= scores[0]) {
+                streakClass = 0;
+                streakCount = 0;
+                return "";
             }
-            if (streakCount >= 2) {
+            if (ykt >= 0.86f) {
                 resetState();
-                Log.i(TAG, "Detected playback confirmed [" + LABELS[best] + "] score=" + String.format("%.2f", scores[best]));
-                return LABELS[best];
+                Log.i(TAG, "Detected strong wake-word [yakut] score=" + String.format("%.2f", ykt));
+                return LABELS[4];
             }
-            return "";
+            if (ykt >= 0.70f) {
+                if (streakClass == 4) {
+                    streakCount++;
+                } else {
+                    streakClass = 4;
+                    streakCount = 1;
+                }
+                if (streakCount >= 2) {
+                    resetState();
+                    Log.i(TAG, "Detected confirmed wake-word [yakut] score=" + String.format("%.2f", ykt));
+                    return LABELS[4];
+                }
+                return "";
+            }
         }
         streakClass = 0;
         streakCount = 0;

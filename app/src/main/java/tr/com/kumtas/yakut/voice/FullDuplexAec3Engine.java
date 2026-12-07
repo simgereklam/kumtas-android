@@ -372,7 +372,7 @@ public final class FullDuplexAec3Engine {
                 // let AEC3's internal matched-filter delay estimator track freely without forcing 65ms resets.
                 try {
                     aecConfig = Aec3_jvmKt.createAec3Config();
-                    aecConfig.setDelayDefaultDelay(45);
+                    aecConfig.setDelayDefaultDelay(65);
                     aecConfig.setFilterInitialStateSeconds(0.5f);
                     aecConfig.setFilterConservativeInitialPhase(false);
                     aecEnv = Aec3_jvmKt.createAec3Environment();
@@ -381,7 +381,7 @@ public final class FullDuplexAec3Engine {
                     aecRenderBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
                     aecCaptureBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
                     aec3Ready = true;
-                    Log.i(TAG, "Google WebRTC C++ AEC3 initialized cleanly @ 16 kHz mono (defaultDelay=180ms)");
+                    Log.i(TAG, "Google WebRTC C++ AEC3 initialized cleanly @ 16 kHz mono (defaultDelay=260ms)");
                 } catch (Throwable t) {
                     aec3Ready = false;
                     aecNote = t.getClass().getSimpleName() + ": " + t.getMessage();
@@ -481,6 +481,7 @@ public final class FullDuplexAec3Engine {
 
                 boolean prevAudioPlaying = false;
                 long lastAudioActiveMs = 0L;
+                long pausedAtMs = 0L;
                 double aecErleDb = 0.0;
                 double aecErlDb = 0.0;
                 int aecDelayMs = 0;
@@ -588,10 +589,11 @@ public final class FullDuplexAec3Engine {
                         System.arraycopy(rawNorm, 0, cleanNorm, 0, FRAME_16K);
                     }
 
-                    // Use post-AEC3 audio during active playback + 280ms acoustic echo tail;
+                    // Use post-AEC3 audio during active playback + dynamic acoustic echo tail (covers real Dly:312ms!);
                     // when Yakut is completely silent, use PURE untouched raw mic PCM so Whisper & KWS
                     // never suffer spectral-suppression distortion!
-                    boolean useAecSignal = audioPlayingNow || (now - lastAudioActiveMs) < 280L;
+                    long echoTailMs = Math.max(450L, aecDelayMs + 150L);
+                    boolean useAecSignal = audioPlayingNow || (now - lastAudioActiveMs) < echoTailMs;
                     float[] activeSig = useAecSignal ? cleanNorm : rawNorm;
 
                     double sumSqClean = 0.0;
@@ -617,7 +619,7 @@ public final class FullDuplexAec3Engine {
                         eventExecutor.execute(() -> listener.onMicLevel(lvl));
                     }
 
-                    // Always feed cleanest audio (post-AEC during speech, pure raw during silence) to KWS
+                    // Always feed cleanest audio (post-AEC during speech + echo tail, pure raw during silence) to KWS
                     if (customKws != null && customKws.isReady()) {
                         customKws.feedSamples(activeSig, FRAME_16K);
                     }
@@ -626,10 +628,10 @@ public final class FullDuplexAec3Engine {
                     boolean pausedNow = isPaused() || externalPausedFlag;
                     if (audioPlayingNow != prevAudioPlaying) {
                         prevAudioPlaying = audioPlayingNow;
-                        if (customKws != null) {
-                            customKws.clearStreak();
-                        }
                         if (audioPlayingNow) {
+                            if (customKws != null) {
+                                customKws.clearStreak();
+                            }
                             bargeIn.onPlaybackStarted(now);
                             if (inUtterance) {
                                 inUtterance = false;
@@ -641,10 +643,14 @@ public final class FullDuplexAec3Engine {
                             speechStartFrames = 0;
                             trailingSilenceFrames = 0;
                         } else {
+                            pausedAtMs = now;
+                            // Wipe Emel's voice from KWS ring buffer on pause/stop so residual echo NEVER fakes devam_et!
+                            if (customKws != null) {
+                                customKws.resetState();
+                            }
                             bargeIn.onPlaybackStopped();
-                            // Preserve active barge-in utterance capture when barge-in itself paused playback!
                             if (!uttFromBargeIn) {
-                                suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 220L);
+                                suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
                             }
                         }
                     }
@@ -657,6 +663,7 @@ public final class FullDuplexAec3Engine {
                             lastKwsFireMs = now;
                             if ("dur".equals(spottedAsync) || "sus".equals(spottedAsync)) {
                                 pauseInternal(false);
+                                pausedAtMs = now;
                             }
                             if (inUtterance) {
                                 inUtterance = false;
@@ -667,33 +674,31 @@ public final class FullDuplexAec3Engine {
                             uttPeakRms = 0f;
                             speechStartFrames = 0;
                             trailingSilenceFrames = 0;
-                            suppressSpeechUntilMs = now + 380L;
+                            suppressSpeechUntilMs = now + 500L;
                             final String fCmd = spottedAsync;
                             eventExecutor.execute(() -> listener.onKeywordSpotted(fCmd));
                             continue;
                         }
                     }
 
-                    boolean allowPlaybackKws = audioPlayingNow && bargeIn.isPastGrace(now, aecErleDb);
-                    boolean needInstantKws = allowPlaybackKws || pausedNow;
+                    // Block playback KWS until AEC3 has genuinely locked onto speaker echo (zero startup self-stop!);
+                    // block paused KWS for 650ms past pause so 312ms echo tail never self-resumes!
+                    boolean allowPlaybackKws = audioPlayingNow
+                            && bargeIn.isAecSessionLocked()
+                            && bargeIn.isPastGrace(now, aecErleDb);
+                    boolean allowPausedKws = pausedNow && !audioPlayingNow && (now - pausedAtMs) >= 650L;
+                    boolean needInstantKws = allowPlaybackKws || allowPausedKws;
                     if (needInstantKws && (frameCounter % 6 == 0)
                             && customKws != null && customKws.isReady() && customKws.hasFullWindow()
                             && (now - lastKwsFireMs) >= 600L && kwsBusy.compareAndSet(false, true)) {
                         final float kwsMinRms;
                         if (audioPlayingNow) {
-                            if (bargeIn.isAecEffectivelyConverged(aec3Ready, aecErleDb)) {
-                                kwsMinRms = Math.max(0.018f, bargeIn.getCleanEchoFloor() * 2.6f);
-                            } else {
-                                kwsMinRms = Math.max(
-                                        0.040f,
-                                        Math.max(bargeIn.getCleanEchoFloor() * 3.4f, bargeIn.getRecentRawPeakRms() * 0.48f)
-                                );
-                            }
+                            kwsMinRms = Math.max(0.014f, bargeIn.getCleanEchoFloor() * 2.5f);
                         } else {
-                            kwsMinRms = Math.max(0.005f, idleNoiseFloor * 1.8f);
+                            kwsMinRms = Math.max(0.012f, idleNoiseFloor * 2.6f);
                         }
                         final boolean fPlaying = audioPlayingNow;
-                        final boolean fPaused = pausedNow;
+                        final boolean fPaused = allowPausedKws;
                         final float fPeak = recentCleanPeakRms;
                         if (fPeak >= kwsMinRms) {
                             kwsExecutor.execute(() -> {
@@ -754,14 +759,14 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
 
-                            float pbKeepThresh = Math.max(0.015f, bargeIn.getCleanEchoFloor() * 2.2f);
+                            float pbKeepThresh = Math.max(0.009f, bargeIn.getCleanEchoFloor() * 2.2f);
                             if (cleanRms >= pbKeepThresh) {
                                 trailingSilenceFrames = 0;
                             } else {
                                 trailingSilenceFrames++;
                             }
 
-                            if (trailingSilenceFrames >= 26 || uttLen >= maxPlaybackSamples) {
+                            if (trailingSilenceFrames >= 24 || uttLen >= maxPlaybackSamples) {
                                 inUtterance = false;
                                 uttFromBargeIn = false;
                                 int trimTail = Math.max(0, (trailingSilenceFrames - 8) * FRAME_16K);
@@ -771,7 +776,7 @@ public final class FullDuplexAec3Engine {
                                 uttPeakRms = 0f;
                                 trailingSilenceFrames = 0;
 
-                                if (finalLen >= 3520 && peak >= 0.016f) {
+                                if (finalLen >= 3520 && peak >= 0.011f) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
                                 }

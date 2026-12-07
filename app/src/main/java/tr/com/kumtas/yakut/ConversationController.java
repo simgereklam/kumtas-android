@@ -457,12 +457,11 @@ public final class ConversationController {
         //    Self-echo, hallucinations, and TV chatter are silently ignored with ZERO stutter!
         if (triggeredByBargeIn) {
             pendingBargeInVerify = false;
-            if (rawText.isEmpty()
-                    || CommandParser.isWhisperHallucination(rawText)
-                    || (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText))) {
+            if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
                 return;
             }
 
+            // ALWAYS check explicit stop/resume commands BEFORE isLikelySelfEcho so e.g. "bulutlu dur" works 100%!
             CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, state == State.PAUSED_MUTED, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
                 if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
@@ -475,6 +474,9 @@ public final class ConversationController {
                 if (state == State.PAUSED_MUTED && !isDuplicateCommand(CommandParser.Action.RESUME)) {
                     triggerResume();
                 }
+                return;
+            }
+            if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
                 return;
             }
             if (cmd.action == CommandParser.Action.SPEAK && !cmd.remainder.isEmpty()) {

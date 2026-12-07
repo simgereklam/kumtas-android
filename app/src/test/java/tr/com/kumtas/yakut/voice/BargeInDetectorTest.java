@@ -143,4 +143,32 @@ public class BargeInDetectorTest {
         assertTrue(ConversationController.needsLiveWebResearch("Dolar kaç lira?"));
         assertFalse(ConversationController.needsLiveWebResearch("Kumtaş inşaat hakkında bilgi ver."));
     }
+
+    @Test
+    public void latchesAecLockAtZeroErleAndCatchesRepeatDurAcrossResumes() {
+        BargeInDetector det = new BargeInDetector();
+        det.onPlaybackStarted(1000L);
+        assertFalse(det.isAecSessionLocked());
+
+        // Real Redmi Note 10 Pro telemetry: ERLE:0dB Dly:312ms | Ham:0.093 Tmz:0.001
+        for (int f = 0; f < 40; f++) {
+            assertFalse(det.processFrame(0.001f, 0.093f, 0.140f, 0.15f, 0.0, true, 1000L + f * 10L));
+        }
+        assertTrue("AEC3 session lock must latch once Ham->Tmz suppression proves convergence", det.isAecSessionLocked());
+
+        // Pause & resume ("devam et"), then user says soft-normal "dur" (0.015f) even when Emel is quieter (Ham:0.04)
+        det.onPlaybackStopped();
+        det.onPlaybackStarted(3000L);
+        for (int f = 0; f < 30; f++) {
+            assertFalse(det.processFrame(0.001f, 0.040f, 0.080f, 0.14f, 0.0, true, 3000L + f * 10L));
+        }
+        boolean fired = false;
+        for (int f = 0; f < 10; f++) {
+            if (det.processFrame(0.015f, 0.055f, 0.080f, 0.22f, 0.0, true, 3300L + f * 10L)) {
+                fired = true;
+                break;
+            }
+        }
+        assertTrue("Repeat dur after pause/resume must reliably trigger capture", fired);
+    }
 }
