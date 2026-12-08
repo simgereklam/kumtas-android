@@ -70,6 +70,7 @@ public final class ConversationController {
     private final FullDuplexAec3Engine duplexEngine;
 
     private final ExecutorService sttExecutor = Executors.newFixedThreadPool(3, r -> new Thread(r, "Yakut-WhisperSTT"));
+    private final ExecutorService sedaStopExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-SedaStop"));
     private final ExecutorService chatExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Chat"));
 
     private final AtomicInteger turnSeq = new AtomicInteger(0);
@@ -181,7 +182,11 @@ public final class ConversationController {
 
             @Override
             public void onDiagnostics(String diagLine) {
-                ui.onDiagnostics(diagLine + " Seda:" + sedaRecognizer.getStatus());
+                String lh = sedaRecognizer.getLastHeard();
+                String tag = (lh != null && !lh.isEmpty())
+                        ? " [" + (lh.length() > 14 ? lh.substring(0, 14) : lh) + "]"
+                        : "";
+                ui.onDiagnostics(diagLine + " Seda:" + sedaRecognizer.getStatus() + tag);
             }
 
             @Override
@@ -271,6 +276,7 @@ public final class ConversationController {
     public void release() {
         stopSession();
         sttExecutor.shutdownNow();
+        sedaStopExecutor.shutdownNow();
         chatExecutor.shutdownNow();
         sedaRecognizer.close();
         duplexEngine.release();
@@ -410,6 +416,25 @@ public final class ConversationController {
     private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
         if (samples16k == null || samples16k.length == 0) return;
+
+        // Fast-path during PLAYBACK: run 100% offline local Seda on its own dedicated thread
+        // so "dur"/"sus" NEVER waits behind cloud Whisper HTTP calls or sttInFlight!
+        if (triggeredByBargeIn && sedaRecognizer.isReady()) {
+            final String ownAtCapture = recentSpokenCombined;
+            final long t0 = SystemClock.elapsedRealtime();
+            sedaStopExecutor.execute(() -> {
+                try {
+                    String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
+                    long sedaMs = SystemClock.elapsedRealtime() - t0;
+                    String sedaClean = repairKumtasTranscript(sedaRaw);
+                    Log.i(TAG, "Seda instant playback stop-check in " + sedaMs + "ms: " + sedaClean);
+                    handleWhisperText(sedaClean, true, ownAtCapture);
+                } catch (Throwable t) {
+                    Log.w(TAG, "Seda playback stop-check error: " + t.getMessage());
+                }
+            });
+            return;
+        }
 
         boolean isStandbyCheck = !triggeredByBargeIn && !isActiveListenWindowOpen() && state == State.IDLE_LISTENING;
         if (isStandbyCheck && SystemClock.elapsedRealtime() < standbySttBackoffUntilMs) {

@@ -478,12 +478,15 @@ public final class FullDuplexAec3Engine {
                 int speechStartFrames = 0;
                 int trailingSilenceFrames = 0;
 
-                // Stop-only playback clip buffer (1.5s @ 16 kHz for snappy Whisper dur/sus verification)
-                float[] playbackUttBuf = new float[CAPTURE_RATE * 3 / 2];
+                // Stop-only playback clip buffer (1.2s @ 16 kHz for ultra-fast local Seda dur/sus decoding)
+                float[] playbackUttBuf = new float[CAPTURE_RATE + CAPTURE_RATE / 5];
                 int playbackUttLen = 0;
                 boolean inPlaybackSpeech = false;
                 float playbackPeakRms = 0f;
+                int playbackStartFrames = 0;
                 int playbackSilenceFrames = 0;
+                int playbackActiveFrames = 0;
+                float playbackEchoFloor = 0.003f;
                 long playbackSpeechStartMs = 0L;
                 long lastPlaybackDispatchMs = 0L;
 
@@ -667,12 +670,16 @@ public final class FullDuplexAec3Engine {
                             inPlaybackSpeech = false;
                             playbackUttLen = 0;
                             playbackPeakRms = 0f;
+                            playbackStartFrames = 0;
                             playbackSilenceFrames = 0;
+                            playbackActiveFrames = 0;
                         } else {
                             inPlaybackSpeech = false;
                             playbackUttLen = 0;
                             playbackPeakRms = 0f;
+                            playbackStartFrames = 0;
                             playbackSilenceFrames = 0;
+                            playbackActiveFrames = 0;
                             if (sileroVad != null) sileroVad.resetState();
                             if (playbackSileroVad != null) playbackSileroVad.resetState();
                             // Wipe rolling preRoll and suppress C3 through full room echo tail so Emel NEVER hears herself!
@@ -681,8 +688,7 @@ public final class FullDuplexAec3Engine {
                         }
                     }
 
-                    // ---- C1. Production 4-Gate Room-Adaptive LiveBargeInDetector (30ms frames = 3 x 10ms) ----
-                    boolean bargeHitThisTick = false;
+                    // ---- C1. Telemetry ERLE tracker (30ms frames = 3 x 10ms) ----
                     bargeSumSqClean += sumSqClean;
                     bargeSumSqRef += sumSqRender;
                     bargeSumSqRaw += sumSqRaw;
@@ -699,58 +705,66 @@ public final class FullDuplexAec3Engine {
                         if (!audioPlayingNow && !inUtterance && now >= suppressSpeechUntilMs) {
                             liveBargeIn.observeQuiet(cleanDb30);
                         } else if (audioPlayingNow && aec3Ready) {
-                            bargeHitThisTick = liveBargeIn.feed(cleanDb30, refDb30, rawDb30);
+                            liveBargeIn.feed(cleanDb30, refDb30, rawDb30);
                         }
                     }
 
-                    // Stream post-AEC3 clean audio to playback Silero VAD while speaking,
-                    // and untouched raw mic audio to idle Silero VAD when silent/paused.
+                    // Stream untouched raw mic audio to idle Silero VAD when silent/paused
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
-                    boolean playbackSileroReady = playbackSileroVad != null && playbackSileroVad.isReady();
-                    if (audioPlayingNow && aec3Ready && playbackSileroReady && liveBargeIn.isCancelling()) {
-                        playbackSileroVad.feedSamples(cleanNorm, FRAME_16K);
-                    } else if (!audioPlayingNow && !useAecSignal && (inUtterance || now >= suppressSpeechUntilMs) && sileroReady) {
+                    if (!audioPlayingNow && !useAecSignal && (inUtterance || now >= suppressSpeechUntilMs) && sileroReady) {
                         sileroVad.feedSamples(activeSig, FRAME_16K);
                     }
 
-                    // ---- Live WebRTC AEC3 + Dual Silero VAD + LiveBargeIn Telemetry ----
+                    // ---- Live WebRTC AEC3 + Silero VAD + Adaptive Floor Telemetry ----
                     if (now - lastDiagMs >= 260L) {
                         lastDiagMs = now;
                         String vadSt = (sileroVad != null) ? sileroVad.getStatus() : "OFF";
                         double dispErle = liveBargeIn.getMeasuredErleDb() > 0.0
                                 ? liveBargeIn.getMeasuredErleDb() : aecErleDb;
+                        float gateOpenDisp = Math.max(0.0045f, playbackEchoFloor * 2.1f);
                         final String diag = aec3Ready
                                 ? String.format(Locale.US,
-                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | VAD:%s Eşik:%.0fdB",
-                                dispErle, aecDelayMs, rawRms, cleanRms, vadSt, liveBargeIn.getThresholdDb())
+                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f (E:%.3f) | VAD:%s",
+                                dispErle, aecDelayMs, rawRms, cleanRms, gateOpenDisp, vadSt)
                                 : String.format(Locale.US,
                                 "AEC3:OFF (%s) | Mic:%.3f | VAD:%s", aecNote, cleanRms, vadSt);
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
-                    // ---- C2. During PLAYBACK: STOP-ONLY VERIFIED CAPTURE ("dur" / "sus" / "konuşma") ----
-                    // Emel NEVER blind-pauses and NEVER answers anything heard during playback!
-                    // Only crisp human speech above the 4-gate LiveBargeIn threshold is checked by Whisper
-                    // strictly for explicit stop commands ("dur"/"sus"/"konuşma"/"bekle").
+                    // ---- C2. During PLAYBACK: ADAPTIVE POST-AEC3 GATE -> LOCAL OFFLINE SEDA (~35ms!) ----
+                    // Runs 100% locally via Seda v0.2-tiny (zero internet, zero 429, zero blind-pause, stop-only!).
+                    // Adapts to the real post-AEC3 leftover floor so even soft double-talk "dur"/"sus" (0.005..0.015)
+                    // reaches Seda immediately regardless of phone volume or room ERLE.
                     if (audioPlayingNow) {
-                        double thrDb = liveBargeIn.getThresholdDb();
-                        float thrRms = (float) Math.pow(10.0, thrDb / 20.0);
+                        playbackActiveFrames++;
+                        if (!inPlaybackSpeech) {
+                            if (cleanRms < playbackEchoFloor) {
+                                playbackEchoFloor = playbackEchoFloor * 0.78f + cleanRms * 0.22f;
+                            } else if (cleanRms < playbackEchoFloor * 2.0f) {
+                                playbackEchoFloor = playbackEchoFloor * 0.985f + cleanRms * 0.015f;
+                            }
+                            if (playbackEchoFloor < 0.0012f) playbackEchoFloor = 0.0012f;
+                            if (playbackEchoFloor > 0.018f) playbackEchoFloor = 0.018f;
+                        }
+
+                        float gateOpen = Math.max(0.0045f, playbackEchoFloor * 2.1f);
+                        float gateClose = Math.max(0.0032f, playbackEchoFloor * 1.55f);
 
                         if (!inPlaybackSpeech) {
-                            boolean pbVadActive = playbackSileroReady && playbackSileroVad.isSpeechActive();
-                            boolean strongHumanSpeech = aec3Ready
-                                    && liveBargeIn.isCancelling()
-                                    && cleanRms >= Math.max(0.016f, thrRms)
-                                    && (bargeHitThisTick || (pbVadActive && cleanRms >= Math.max(0.020f, thrRms * 1.05f)))
-                                    && (now - lastPlaybackDispatchMs) >= 600L;
-                            if (strongHumanSpeech) {
-                                int preSamples = FRAME_16K * 46; // 460ms pre-roll preserves full onset of "dur"/"sus"
-                                copyFromRing(preRoll, preRollWrite, preSamples, playbackUttBuf);
-                                playbackUttLen = preSamples;
-                                inPlaybackSpeech = true;
-                                playbackPeakRms = cleanRms;
-                                playbackSilenceFrames = 0;
-                                playbackSpeechStartMs = now;
+                            if (playbackActiveFrames >= 25 && (now - lastPlaybackDispatchMs) >= 350L && cleanRms >= gateOpen) {
+                                playbackStartFrames++;
+                                if (playbackStartFrames >= 3) {
+                                    int preSamples = FRAME_16K * 34; // 340ms pre-roll preserves full /d/ and /s/ onset
+                                    copyFromRing(preRoll, preRollWrite, preSamples, playbackUttBuf);
+                                    playbackUttLen = preSamples;
+                                    inPlaybackSpeech = true;
+                                    playbackStartFrames = 0;
+                                    playbackPeakRms = cleanRms;
+                                    playbackSilenceFrames = 0;
+                                    playbackSpeechStartMs = now;
+                                }
+                            } else {
+                                playbackStartFrames = 0;
                             }
                         } else {
                             int copy = Math.min(FRAME_16K, playbackUttBuf.length - playbackUttLen);
@@ -760,30 +774,28 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > playbackPeakRms) playbackPeakRms = cleanRms;
 
-                            boolean stillSpeaking = (playbackSileroReady && playbackSileroVad.isSpeechActive() && cleanRms >= 0.013f)
-                                    || cleanRms >= Math.max(0.018f, thrRms * 0.85f);
-                            if (stillSpeaking) {
+                            if (cleanRms >= gateClose) {
                                 playbackSilenceFrames = 0;
                             } else {
                                 playbackSilenceFrames++;
                             }
 
-                            if (((now - playbackSpeechStartMs) >= 180L && playbackSilenceFrames >= 20)
+                            if (((now - playbackSpeechStartMs) >= 140L && playbackSilenceFrames >= 14)
                                     || playbackUttLen >= playbackUttBuf.length) {
                                 inPlaybackSpeech = false;
-                                int trimTail = Math.max(0, (playbackSilenceFrames - 6) * FRAME_16K);
+                                int trimTail = Math.max(0, (playbackSilenceFrames - 5) * FRAME_16K);
                                 int finalLen = Math.max(0, playbackUttLen - trimTail);
                                 float peak = playbackPeakRms;
                                 playbackUttLen = 0;
                                 playbackPeakRms = 0f;
                                 playbackSilenceFrames = 0;
 
-                                if (finalLen >= 2880 && peak >= 0.018f) {
+                                if (finalLen >= 2400 && peak >= Math.max(0.005f, playbackEchoFloor * 2.0f)) {
                                     lastPlaybackDispatchMs = now;
                                     final float[] clip = Arrays.copyOf(playbackUttBuf, finalLen);
                                     Log.i(TAG, String.format(Locale.US,
-                                            "Stop-only playback clip -> Whisper len=%dms peak=%.3f thr=%.0fdB",
-                                            finalLen / 16, peak, thrDb));
+                                            "Playback clip -> local Seda len=%dms peak=%.3f floor=%.3f",
+                                            finalLen / 16, peak, playbackEchoFloor));
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
                                 }
                             }

@@ -37,6 +37,7 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
     private volatile OnlineRecognizer recognizer;
     private volatile boolean ready = false;
     private volatile String status = "yükleniyor";
+    private volatile String lastHeard = "";
 
     public SedaTurkishRecognizer(Context context) {
         this.appContext = context.getApplicationContext();
@@ -49,6 +50,10 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
 
     public String getStatus() {
         return status;
+    }
+
+    public String getLastHeard() {
+        return lastHeard;
     }
 
     private void initialize() {
@@ -88,8 +93,8 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
     }
 
     /**
-     * Peak-normalizes a 16 kHz float[-1, 1] clip gently so soft post-AEC3 Turkish commands
-     * ("dur", "sus", "kurumsal") have strong acoustic dynamic range for Zipformer2.
+     * Peak-normalizes a 16 kHz float[-1, 1] clip gently (up to 35x) so soft post-AEC3 Turkish
+     * double-talk commands ("dur", "sus", "kurumsal") reach full dynamic range for Zipformer2.
      */
     public static float[] normalizeForSeda(float[] samples16k) {
         if (samples16k == null || samples16k.length == 0) return new float[0];
@@ -98,9 +103,9 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
             float a = Math.abs(s);
             if (a > peak) peak = a;
         }
-        if (peak < 0.004f) return new float[0];
+        if (peak < 0.003f) return new float[0];
 
-        float gain = (peak < 0.80f) ? Math.min(18.0f, 0.80f / peak) : 1.0f;
+        float gain = (peak < 0.85f) ? Math.min(35.0f, 0.85f / peak) : 1.0f;
         float[] out = new float[samples16k.length];
         for (int i = 0; i < samples16k.length; i++) {
             float v = samples16k[i] * gain;
@@ -138,6 +143,9 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
                 }
                 OnlineRecognizerResult res = rec.getResult(stream);
                 String text = (res != null && res.getText() != null) ? res.getText().trim() : "";
+                if (!text.isEmpty()) {
+                    lastHeard = text;
+                }
                 return text;
             } catch (Throwable t) {
                 Log.w(TAG, "Seda transcribeClip error: " + t.getMessage());
