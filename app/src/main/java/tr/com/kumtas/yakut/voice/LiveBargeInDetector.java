@@ -100,7 +100,7 @@ public final class LiveBargeInDetector {
         couplingDone = false;
         replyFrames = 0;
         if (!Double.isNaN(leakDb) && !Double.isNaN(couplingDb)) {
-            leakDb = Math.max(couplingDb - LEAK_UNDER_COUPLING_DB, leakDb - 2.0);
+            leakDb = Math.max(couplingDb - 36.0, leakDb - 2.0);
         }
     }
 
@@ -240,6 +240,9 @@ public final class LiveBargeInDetector {
                 double rel = cleanDb - refEnv;
                 if (rel > leakDb) {
                     leakDb += Math.min(LEAK_RISE_MAX_DB, 0.3 * (rel - leakDb));
+                } else {
+                    // Adapt downward to WebRTC AEC3's real 25-35 dB cancellation so threshold tracks actual leftover echo
+                    leakDb += 0.35 * (rel - leakDb);
                 }
                 leakDb = Math.min(leakDb, couplingDb - LEAK_MAX_UNDER_COUPLING_DB);
             }
