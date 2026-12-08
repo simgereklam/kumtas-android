@@ -27,7 +27,10 @@ public final class SileroVadWrapper implements AutoCloseable {
     private static final int SILERO_FRAME = 512; // 32ms @ 16 kHz
 
     private final Context appContext;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-SileroVAD"));
+    private final Mode vadMode;
+    private final int speechDurationMs;
+    private final int silenceDurationMs;
+    private final ExecutorService executor;
     private final ArrayBlockingQueue<float[]> queue = new ArrayBlockingQueue<>(8);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean pendingReset = new AtomicBoolean(false);
@@ -41,7 +44,15 @@ public final class SileroVadWrapper implements AutoCloseable {
     private volatile String status = "yükleniyor";
 
     public SileroVadWrapper(Context context) {
+        this(context, Mode.AGGRESSIVE, 90, 380, "Yakut-SileroVAD");
+    }
+
+    public SileroVadWrapper(Context context, Mode mode, int speechDurationMs, int silenceDurationMs, String threadName) {
         this.appContext = context.getApplicationContext();
+        this.vadMode = mode;
+        this.speechDurationMs = speechDurationMs;
+        this.silenceDurationMs = silenceDurationMs;
+        this.executor = Executors.newSingleThreadExecutor(r -> new Thread(r, threadName));
         executor.execute(this::initAndRunLoop);
     }
 
@@ -92,13 +103,13 @@ public final class SileroVadWrapper implements AutoCloseable {
                     .setContext(appContext)
                     .setSampleRate(SampleRate.SAMPLE_RATE_16K)
                     .setFrameSize(FrameSize.FRAME_SIZE_512)
-                    .setMode(Mode.NORMAL)
-                    .setSpeechDurationMs(60)
-                    .setSilenceDurationMs(520)
+                    .setMode(vadMode)
+                    .setSpeechDurationMs(speechDurationMs)
+                    .setSilenceDurationMs(silenceDurationMs)
                     .build();
             ready = true;
             status = "ON";
-            Log.i(TAG, "Ready-made Silero VAD initialized cleanly (16kHz, 512 samples, NORMAL)");
+            Log.i(TAG, "Silero VAD initialized cleanly (16kHz, 512, " + vadMode + ", speech=" + speechDurationMs + "ms, silence=" + silenceDurationMs + "ms)");
         } catch (Throwable t) {
             ready = false;
             status = "OFF";

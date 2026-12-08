@@ -10,8 +10,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 24
         targetSdk 35
-        versionCode 50
-        versionName '9.0-live-bargein'
+        versionCode 51
+        versionName '9.1-verified-bargein'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'

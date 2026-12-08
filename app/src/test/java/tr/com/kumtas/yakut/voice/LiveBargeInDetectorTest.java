@@ -128,6 +128,32 @@ public class LiveBargeInDetectorTest {
     }
 
     @Test
+    public void rejectsAmbientRoomSoundsAndEchoTransientsBelowHumanVoiceFloor() {
+        LiveBargeInDetector det = new LiveBargeInDetector();
+        for (int i = 0; i < 10; i++) {
+            det.observeQuiet(LiveBargeInDetector.rmsToDb(0.002));
+        }
+        // Settle AEC3 for 20 frames (600ms)
+        for (int i = 0; i < 20; i++) {
+            assertFalse(det.feed(
+                    LiveBargeInDetector.rmsToDb(0.0025),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.18)
+            ));
+        }
+        assertTrue(det.isCancelling());
+        // Ambient room noises / breathing / minor echo leaks (~0.012 RMS = -38.4 dBFS) must NEVER fire!
+        for (int i = 0; i < 30; i++) {
+            assertFalse("Ambient noise 0.012 RMS must never trigger barge-in",
+                    det.feed(
+                            LiveBargeInDetector.rmsToDb(0.012),
+                            LiveBargeInDetector.rmsToDb(0.14),
+                            LiveBargeInDetector.rmsToDb(0.18)
+                    ));
+        }
+    }
+
+    @Test
     public void directPageNavigationAndRepairWorkWithoutYakut() {
         assertEquals("kurumsal.html", ConversationController.matchNavigationPage("kurumsal"));
         assertTrue(ConversationController.isExplicitPageCommand("kurumsal"));

@@ -402,39 +402,21 @@ public final class ConversationController {
 
     // ---- Whisper Large v3 Turbo STT (/stop-stt) ----
 
-    private void resumeAfterFalseBargeIn() {
-        boolean shouldResume;
-        synchronized (lock) {
-            shouldResume = pendingBargeInVerify && state == State.PAUSED_MUTED;
-            pendingBargeInVerify = false;
-        }
-        ui.onPartialHeard("");
-        if (shouldResume) {
-            Log.i(TAG, "False/noise barge-in — auto-resuming Emel seamlessly");
-            if (!duplexEngine.resumePlayback()) {
-                enterIdleState();
-            }
-        }
-    }
-
     private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
-        if (samples16k == null || samples16k.length == 0) {
-            if (triggeredByBargeIn) resumeAfterFalseBargeIn();
-            return;
-        }
+        if (samples16k == null || samples16k.length == 0) return;
 
         boolean isStandbyCheck = !triggeredByBargeIn && !isActiveListenWindowOpen() && state == State.IDLE_LISTENING;
         if (isStandbyCheck && SystemClock.elapsedRealtime() < standbySttBackoffUntilMs) {
             return;
         }
         if (sttInFlight.get() >= 3) {
-            if (triggeredByBargeIn) resumeAfterFalseBargeIn();
             return;
         }
 
         sttInFlight.incrementAndGet();
-        if (triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED) {
+        // NEVER flash "Anlaşılıyor..." during playback — keeps screen spotless if background noise is rejected!
+        if (!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED)) {
             ui.onPartialHeard("Anlaşılıyor...");
         }
         final boolean nearRecentPlayback = (SystemClock.elapsedRealtime() - lastPlaybackEndedMs) < 2500L;
@@ -450,7 +432,7 @@ public final class ConversationController {
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
 
                 // For non-barge-in segments, filter immediate post-playback self-echo before showing UI text.
-                // For barge-in segments, pass directly to handleWhisperText so "dur"/"sus" beats echo checks first!
+                // For playback clips, pass directly to handleWhisperText so "dur"/"sus" beats echo checks first!
                 if (!triggeredByBargeIn) {
                     boolean isEcho = !clean.isEmpty() && !ownAtCapture.isEmpty()
                             && CommandParser.isLikelySelfEcho(clean, ownAtCapture);
@@ -466,14 +448,12 @@ public final class ConversationController {
                     }
                 }
 
-                Log.i(TAG, "Whisper heard in " + sttMs + "ms (bargeIn=" + triggeredByBargeIn + "): " + clean);
+                Log.i(TAG, "Whisper heard in " + sttMs + "ms (duringPlayback=" + triggeredByBargeIn + "): " + clean);
                 handleWhisperText(clean, triggeredByBargeIn, ownAtCapture);
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? "" : e.getMessage();
                 Log.w(TAG, "Whisper /stop-stt error: " + msg);
-                if (triggeredByBargeIn) {
-                    resumeAfterFalseBargeIn();
-                } else {
+                if (!triggeredByBargeIn) {
                     ui.onPartialHeard("");
                 }
                 if (msg.contains("429")) {
@@ -506,21 +486,19 @@ public final class ConversationController {
     }
 
     private void handleWhisperText(String rawText, boolean triggeredByBargeIn, String ownText) {
-        // 1. LiveBargeIn Verified Speech (Emel was paused <15ms ago & user finished cleanly in silence!):
-        //    - "dur"/"sus"/"konuşma" -> stay paused at exact rewound word cursor
-        //    - "devam et"/"konuş"    -> resume seamlessly
-        //    - "kurumsal"/page/question -> open page or answer immediately!
-        //    - empty/hallucination/self-echo/noise -> auto-resume Emel seamlessly with zero clutter!
+        // 1. Zero-Blind-Pause Verified Playback Interruption (LiveKit min_interruption_words=1):
+        //    Emel was NEVER blind-paused! ONLY verified stop commands, explicit page commands,
+        //    "Yakut" address, Kumtaş domain keywords, or genuine multi-word questions interrupt playback.
+        //    Room noises, coughs, TV fragments, single filler words, and self-echo cause ZERO pauses!
         if (triggeredByBargeIn) {
+            pendingBargeInVerify = false;
             if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
-                resumeAfterFalseBargeIn();
                 return;
             }
 
-            // ALWAYS check explicit stop/resume commands BEFORE isLikelySelfEcho so e.g. "bulutlu dur" works 100%!
+            // ALWAYS check explicit stop commands BEFORE isLikelySelfEcho so e.g. "bulutlu dur" works 100%!
             CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, state == State.PAUSED_MUTED, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
-                pendingBargeInVerify = false;
                 if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
                     ui.onPartialHeard("Komut: " + rawText);
                     triggerPauseStop();
@@ -528,16 +506,7 @@ public final class ConversationController {
                 return;
             }
             if (cmd.action == CommandParser.Action.RESUME) {
-                pendingBargeInVerify = false;
-                if (!isDuplicateCommand(CommandParser.Action.RESUME)) {
-                    ui.onPartialHeard("Komut: " + rawText);
-                    triggerResume();
-                }
-                return;
-            }
-            if (cmd.action == CommandParser.Action.SPEAK && cmd.remainder.isEmpty()) {
-                pendingBargeInVerify = false;
-                if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
+                if (state == State.PAUSED_MUTED && !isDuplicateCommand(CommandParser.Action.RESUME)) {
                     ui.onPartialHeard("Komut: " + rawText);
                     triggerResume();
                 }
@@ -545,19 +514,15 @@ public final class ConversationController {
             }
 
             if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
-                Log.i(TAG, "Barge-in self-echo — auto-resuming: " + rawText);
-                resumeAfterFalseBargeIn();
+                Log.i(TAG, "Ignored playback self-echo: " + rawText);
                 return;
             }
 
             if (cmd.action == CommandParser.Action.SPEAK && !cmd.remainder.isEmpty()) {
                 if (!wakeWordOnly || CommandParser.extractWakeWord(rawText).matched) {
-                    pendingBargeInVerify = false;
                     if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
                         triggerSpeak(cmd.remainder);
                     }
-                } else {
-                    resumeAfterFalseBargeIn();
                 }
                 return;
             }
@@ -567,7 +532,6 @@ public final class ConversationController {
             String candidateText = wake.matched ? wake.remainder : rawText;
             String directPage = matchNavigationPage(candidateText);
             if (directPage != null && isExplicitPageCommand(candidateText)) {
-                pendingBargeInVerify = false;
                 ui.onPartialHeard(rawText);
                 ui.onCommandTriggered("Sayfa açılıyor");
                 submitUserQuestion(candidateText);
@@ -578,33 +542,29 @@ public final class ConversationController {
                 boolean ownMentionsYakut = CommandParser.normalize(ownText).contains("yakut");
                 if (wake.remainder.isEmpty()) {
                     if (!ownMentionsYakut) {
-                        pendingBargeInVerify = false;
                         ui.onPartialHeard(rawText);
+                        duplexEngine.pausePlayback();
                         openActiveListenTurn(false);
-                    } else {
-                        resumeAfterFalseBargeIn();
                     }
                 } else if (ownText.isEmpty() || !CommandParser.isLikelySelfEcho(wake.remainder, ownText)) {
-                    pendingBargeInVerify = false;
                     ui.onPartialHeard(rawText);
                     ui.onCommandTriggered("Araya girildi");
                     submitUserQuestion(wake.remainder);
-                } else {
-                    resumeAfterFalseBargeIn();
                 }
                 return;
             }
 
+            // In open conversation mode during playback, require either a Kumtaş domain topic
+            // or a genuine multi-word sentence (>= 2 words, >= 7 chars) so random 1-word room noise never stops Emel!
             String normBarge = CommandParser.normalize(rawText);
-            if (!wakeWordOnly && (normBarge.length() >= 4 || normBarge.equals("sss") || normBarge.equals("alo"))) {
-                pendingBargeInVerify = false;
-                Log.i(TAG, "Conversational barge-in question: " + rawText);
+            boolean isMultiWordQuestion = normBarge.contains(" ") && normBarge.length() >= 7;
+            if (!wakeWordOnly && (CommandParser.isKumtasDomainText(rawText) || isMultiWordQuestion)) {
+                Log.i(TAG, "Verified conversational barge-in: " + rawText);
                 ui.onPartialHeard(rawText);
                 ui.onCommandTriggered("Araya girildi");
                 submitUserQuestion(rawText);
             } else {
-                Log.i(TAG, "Barge-in short/unaddressed noise — auto-resuming: " + rawText);
-                resumeAfterFalseBargeIn();
+                Log.i(TAG, "Playback — ignored non-command fragment: " + rawText);
             }
             return;
         }

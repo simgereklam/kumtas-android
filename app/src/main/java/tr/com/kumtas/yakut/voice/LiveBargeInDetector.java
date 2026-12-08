@@ -19,15 +19,15 @@ import java.util.Arrays;
  * Fires when {@code needed} (4) loud 30ms frames occur within the last {@code window} (10) frames (~120ms).
  */
 public final class LiveBargeInDetector {
-    private static final double NOISE_MARGIN_DB = 12.0;
-    private static final double LEAK_MARGIN_DB = 3.0;
+    private static final double NOISE_MARGIN_DB = 14.0;
+    private static final double LEAK_MARGIN_DB = 6.0;
     private static final double LEAK_UNDER_COUPLING_DB = 10.0;
-    private static final double NOISE_START_MAX_DB = -42.0;
+    private static final double NOISE_START_MAX_DB = -36.0;
     private static final double LEAK_MAX_UNDER_COUPLING_DB = 4.0;
     private static final double MIN_ERLE_DB = 10.0;
     private static final int COUPLING_FRAMES = 30;
     private static final double REF_ACTIVE_DB = -40.0;
-    private static final double NOISE_RISE_MAX_DB = 0.05;
+    private static final double NOISE_RISE_MAX_DB = 0.08;
     private static final double LEAK_RISE_MAX_DB = 1.0;
 
     private final double floorDb;
@@ -56,7 +56,7 @@ public final class LiveBargeInDetector {
     private int replyFrames = 0;
 
     public LiveBargeInDetector() {
-        this(-58.0, 10.0, 4, 10, 300);
+        this(-36.0, 13.0, 4, 10, 420);
     }
 
     public LiveBargeInDetector(double floorDb, double marginDb, int needed, int window, int holdoffMs) {
@@ -185,11 +185,17 @@ public final class LiveBargeInDetector {
         double c = sorted[p90];
         if (Double.isNaN(couplingDb)) {
             couplingDb = c;
-            leakDb = c - LEAK_UNDER_COUPLING_DB;
+            double effectiveErle = Double.isNaN(erleDb)
+                    ? LEAK_UNDER_COUPLING_DB
+                    : Math.max(LEAK_UNDER_COUPLING_DB, Math.min(34.0, erleDb));
+            leakDb = c - effectiveErle;
         } else if (isFinal) {
             couplingDb = 0.7 * couplingDb + 0.3 * c;
             if (Double.isNaN(leakDb)) {
-                leakDb = couplingDb - LEAK_UNDER_COUPLING_DB;
+                double effectiveErle = Double.isNaN(erleDb)
+                        ? LEAK_UNDER_COUPLING_DB
+                        : Math.max(LEAK_UNDER_COUPLING_DB, Math.min(34.0, erleDb));
+                leakDb = couplingDb - effectiveErle;
             }
         }
         if (isFinal) {
@@ -249,8 +255,9 @@ public final class LiveBargeInDetector {
         }
 
         if (warm) {
-            double cap = Double.isNaN(noiseDb) ? floorDb : (noiseDb + NOISE_MARGIN_DB);
-            echoDb = Math.min(echoDb, Math.max(cap, floorDb));
+            double baseCap = floorDb - marginDb;
+            double cap = Double.isNaN(noiseDb) ? baseCap : Math.max(baseCap, noiseDb + 4.0);
+            echoDb = Math.min(echoDb, cap);
             return false;
         }
 
