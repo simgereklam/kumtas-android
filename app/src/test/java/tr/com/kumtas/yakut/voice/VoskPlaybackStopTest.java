@@ -36,4 +36,12 @@ public class VoskPlaybackStopTest {
         assertTrue(VoskCommandRecognizer.matchPlaybackStopWord("bekle", own).isEmpty());
         assertEquals("dur", VoskCommandRecognizer.matchPlaybackStopWord("dur", own));
     }
+
+    @Test
+    public void matchesPlaybackWakeWordOnlyWhenEmelIsNotSayingYakut() {
+        String greeting = "Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut.";
+        String normal = "Kentsel dönüşümde kira ve taşınma destekleri sağlanmaktadır.";
+        assertTrue(!VoskCommandRecognizer.matchPlaybackWakeWord("yakut", greeting));
+        assertTrue(VoskCommandRecognizer.matchPlaybackWakeWord("yakut", normal));
+    }
 }

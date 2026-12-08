@@ -477,17 +477,17 @@ public final class FullDuplexAec3Engine {
                 float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
                 int preRollWrite = 0;
 
-                // Vosk playback voice-gate + 140ms pre-roll + adaptive AGC buffers (zero per-frame allocations)
-                float[] voskPreBuf = new float[FRAME_16K * 14];
+                // Vosk playback voice-gate + 120ms pre-roll + adaptive AGC buffers (zero per-frame allocations)
+                float[] voskPreBuf = new float[FRAME_16K * 12];
                 float[] voskBoostBuf = new float[FRAME_16K];
                 float[] voskZeroFrame = new float[FRAME_16K];
                 boolean voskGateOpen = false;
                 int voskGateHoldFrames = 0;
                 int voskSilenceResetFrames = 0;
-                float voskAgcGain = 4.5f;
+                float voskAgcGain = 3.5f;
 
-                // Utterance buffer (up to 4.5s for full Turkish questions with snappy turn-taking)
-                float[] uttBuf = new float[CAPTURE_RATE * 4 + CAPTURE_RATE / 2];
+                // Utterance buffer (up to 6.5s for full natural Turkish questions)
+                float[] uttBuf = new float[CAPTURE_RATE * 6 + CAPTURE_RATE / 2];
                 int uttLen = 0;
                 boolean inUtterance = false;
                 boolean uttFromBargeIn = false;
@@ -506,9 +506,7 @@ public final class FullDuplexAec3Engine {
                 boolean prevAecLocked = false;
                 long lastAudioActiveMs = 0L;
                 long pausedAtMs = 0L;
-                long lastPlaybackSttMs = 0L;
                 long lastVoskFireMs = 0L;
-                int playbackClipsSent = 0;
                 double aecErleDb = 0.0;
                 double aecErlDb = 0.0;
                 int aecDelayMs = 0;
@@ -549,6 +547,11 @@ public final class FullDuplexAec3Engine {
                     boolean audioPlayingNow = pullRenderFrame16k(render16k);
                     if (audioPlayingNow) {
                         lastAudioActiveMs = now;
+                        // Constant -3 dB headroom (never fluctuates, zero ducking!) keeps phone micro-speaker
+                        // out of nonlinear clipping so WebRTC AEC3 cancels echo cleanly and preserves double-talk.
+                        for (int i = 0; i < FRAME_16K; i++) {
+                            render16k[i] = (short) Math.round(render16k[i] * 0.72f);
+                        }
                     }
 
                     // Smooth 4ms click-free fade-out when transitioning from audio to silence without flushing AudioTrack
@@ -615,9 +618,9 @@ public final class FullDuplexAec3Engine {
                         System.arraycopy(rawNorm, 0, cleanNorm, 0, FRAME_16K);
                     }
 
-                    // Use post-AEC3 audio during active playback + dynamic acoustic echo tail (covers real Dly:316ms!);
-                    // when Yakut is completely silent, use PURE untouched raw mic PCM so Whisper never suffers AEC distortion!
-                    long echoTailMs = Math.max(500L, aecDelayMs + 180L);
+                    // Use post-AEC3 audio during active playback + room echo tail (covers real Dly:316ms + reverb!);
+                    // when Yakut is completely silent, use PURE untouched raw mic PCM so Whisper gets studio clarity!
+                    long echoTailMs = Math.max(650L, aecDelayMs + 280L);
                     boolean useAecSignal = audioPlayingNow || (now - lastAudioActiveMs) < echoTailMs;
                     float[] activeSig = useAecSignal ? cleanNorm : rawNorm;
 
@@ -657,7 +660,7 @@ public final class FullDuplexAec3Engine {
                         voskGateOpen = false;
                         voskGateHoldFrames = 0;
                         voskSilenceResetFrames = 0;
-                        voskAgcGain = 4.5f;
+                        voskAgcGain = 3.5f;
                         if (sileroVad != null) sileroVad.resetState();
                         if (voskRecognizer != null) voskRecognizer.requestReset();
                         if (audioPlayingNow) {
@@ -676,18 +679,25 @@ public final class FullDuplexAec3Engine {
                             pausedAtMs = now;
                             recentCleanPeakRms = 0f;
                             bargeIn.onPlaybackStopped();
-                            if (!uttFromBargeIn) {
-                                suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
-                            }
+                            // Wipe rolling preRoll so Emel's final echoing syllables NEVER leak into Silero/Whisper!
+                            Arrays.fill(preRoll, 0f);
+                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
                         }
                     }
 
-                    // ---- C1. Ready-Made Vosk Turkish Streaming Commands ("dur" / "sus" / "devam et" / "konuş") ----
+                    // Keep AEC3 convergence lock & echo-floor tracker updated every 10ms during playback
+                    if (audioPlayingNow) {
+                        bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now);
+                        aecLockedNow = bargeIn.isAecSessionLocked();
+                    }
+
+                    // ---- C1. Ready-Made Vosk Turkish Streaming Commands ("dur" / "sus" / "yakut" / "devam et" / "konuş") ----
                     String voskCmd = pendingVoskCommand;
                     if (voskCmd != null) {
                         pendingVoskCommand = null;
                         final String heardRaw = pendingVoskRaw;
-                        if ("dur".equals(voskCmd) && audioPlayingNow && (now - lastVoskFireMs) >= 600L) {
+                        if (("dur".equals(voskCmd) || "yakut".equals(voskCmd))
+                                && audioPlayingNow && (now - lastVoskFireMs) >= 600L) {
                             lastVoskFireMs = now;
                             pauseInternal(false);
                             pausedAtMs = now;
@@ -700,11 +710,13 @@ public final class FullDuplexAec3Engine {
                             uttPeakRms = 0f;
                             speechStartFrames = 0;
                             trailingSilenceFrames = 0;
-                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 500L);
+                            Arrays.fill(preRoll, 0f);
+                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 550L);
                             if (voskRecognizer != null) voskRecognizer.requestReset();
                             if (sileroVad != null) sileroVad.resetState();
-                            Log.i(TAG, "Vosk instant STOP executed (raw='" + heardRaw + "')");
-                            eventExecutor.execute(() -> listener.onKeywordSpotted("dur"));
+                            final String cmdToSend = voskCmd;
+                            Log.i(TAG, "Vosk instant PLAYBACK [" + cmdToSend + "] executed (raw='" + heardRaw + "')");
+                            eventExecutor.execute(() -> listener.onKeywordSpotted(cmdToSend));
                             continue;
                         } else if ("devam et".equals(voskCmd) && pausedNow && !audioPlayingNow
                                 && (now - pausedAtMs) >= 550L && (now - lastVoskFireMs) >= 600L) {
@@ -718,7 +730,8 @@ public final class FullDuplexAec3Engine {
                             uttPeakRms = 0f;
                             speechStartFrames = 0;
                             trailingSilenceFrames = 0;
-                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 400L);
+                            Arrays.fill(preRoll, 0f);
+                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 450L);
                             if (voskRecognizer != null) voskRecognizer.requestReset();
                             if (sileroVad != null) sileroVad.resetState();
                             Log.i(TAG, "Vosk instant RESUME executed (raw='" + heardRaw + "')");
@@ -728,10 +741,9 @@ public final class FullDuplexAec3Engine {
                     }
 
                     // Stream clean audio to Vosk off-thread:
-                    // - During playback (after AEC3 lock + grace): AEC3 voice-gated 140ms pre-roll + adaptive tanh AGC
-                    //   so quiet post-AEC3 double-talk ("dur"/"sus") reaches Vosk at studio level on 1st try,
-                    //   while pure Emel residual echo stays gated to zeros (zero accumulated garbage, auto-reset!).
-                    // - While paused (after 550ms echo tail): untouched raw mic with gentle 1.6x boost for "devam et"/"konuş".
+                    // - During playback (after AEC3 lock + grace): AEC3 voice-gated 120ms gentle pre-roll + smooth AGC
+                    //   with IN-BAND soft reset (never drops queued packets!).
+                    // - While paused (after 550ms echo tail): untouched raw mic with 1.6x boost for "devam et"/"konuş".
                     if (voskRecognizer != null && voskRecognizer.isReady()) {
                         if (audioPlayingNow && aecLockedNow && bargeIn.isPastGrace(now, aecErleDb)) {
                             float gateOpenThresh = Math.max(0.0065f, bargeIn.getCleanEchoFloor() * 2.0f);
@@ -742,30 +754,36 @@ public final class FullDuplexAec3Engine {
                                     voskGateOpen = true;
                                     voskGateHoldFrames = 32; // 320ms hangover
                                     voskSilenceResetFrames = 0;
-                                    float targetGain = 0.25f / Math.max(0.012f, cleanRms);
-                                    voskAgcGain = Math.max(3.0f, Math.min(10.0f, targetGain));
-                                    // Flush 140ms pre-roll (includes current frame at the end) so /d/ and /s/ never clip
+                                    float targetGain = 0.22f / Math.max(0.015f, cleanRms);
+                                    voskAgcGain = Math.max(2.5f, Math.min(6.5f, targetGain));
+                                    // Flush 120ms pre-roll with GENTLE 1.8x gain (never blasts background noise by 10x!)
                                     copyFromRing(preRoll, preRollWrite, voskPreBuf.length, voskPreBuf);
-                                    for (int i = 0; i < voskPreBuf.length; i++) {
+                                    int currentStart = voskPreBuf.length - FRAME_16K;
+                                    for (int i = 0; i < currentStart; i++) {
+                                        voskPreBuf[i] = (float) Math.tanh(voskPreBuf[i] * 1.8f);
+                                    }
+                                    for (int i = currentStart; i < voskPreBuf.length; i++) {
                                         voskPreBuf[i] = (float) Math.tanh(voskPreBuf[i] * voskAgcGain);
                                     }
                                     voskRecognizer.feedSamples(voskPreBuf, voskPreBuf.length, 1.0f, true, false, currentSpokenText);
                                 } else if (voskSilenceResetFrames > 0) {
-                                    // Feed 280ms of clean zeros so Kaldi finalizes any just-spoken word, then reset cleanly
+                                    // Feed 280ms of clean zeros so Kaldi finalizes any just-spoken word,
+                                    // then queue IN-BAND soft reset (never clears pending packets!).
                                     voskRecognizer.feedSamples(voskZeroFrame, FRAME_16K, 1.0f, true, false, currentSpokenText);
                                     voskSilenceResetFrames++;
                                     if (voskSilenceResetFrames > 28) {
                                         voskSilenceResetFrames = 0;
-                                        voskRecognizer.requestReset();
+                                        voskRecognizer.requestSoftReset(true);
                                     }
                                 }
                             } else {
                                 if (cleanRms >= gateKeepThresh) {
                                     voskGateHoldFrames = 32;
-                                    float targetGain = Math.max(3.0f, Math.min(10.0f, 0.25f / Math.max(0.012f, cleanRms)));
+                                    float targetGain = Math.max(2.5f, Math.min(6.5f, 0.22f / Math.max(0.015f, cleanRms)));
                                     voskAgcGain = voskAgcGain * 0.80f + targetGain * 0.20f;
                                 } else {
                                     voskGateHoldFrames--;
+                                    voskAgcGain = voskAgcGain * 0.88f + 1.5f * 0.12f;
                                 }
                                 for (int i = 0; i < FRAME_16K; i++) {
                                     voskBoostBuf[i] = (float) Math.tanh(activeSig[i] * voskAgcGain);
@@ -802,57 +820,10 @@ public final class FullDuplexAec3Engine {
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
-                    // ---- C2. During PLAYBACK: Zero-Ducking Background Post-AEC3 Capture -> Whisper ----
-                    // Keeps Emel at crisp 100% volume (no ducking!). Vosk handles instant "dur"/"sus" above,
-                    // while Whisper handles full conversational barge-in questions ("Yakut, <yeni soru>").
+                    // ---- C2. During PLAYBACK: ZERO Whisper API uploads! ----
+                    // Offline Vosk above exclusively handles instant "dur"/"sus"/"yakut" during playback,
+                    // completely eliminating self-voice transcriptions on screen and Groq 429 rate-limit lockouts!
                     if (audioPlayingNow) {
-                        if (!inUtterance) {
-                            if (bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now)) {
-                                int preSamples = FRAME_16K * BARGE_PREROLL_FRAMES;
-                                copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
-                                uttLen = preSamples;
-                                uttPeakRms = cleanRms;
-                                inUtterance = true;
-                                uttFromBargeIn = true;
-                                speechStartFrames = 0;
-                                trailingSilenceFrames = 0;
-                            }
-                        } else {
-                            int maxPlaybackSamples = CAPTURE_RATE * 3 + CAPTURE_RATE / 2; // 3.5s
-                            int copy = Math.min(FRAME_16K, Math.min(uttBuf.length, maxPlaybackSamples) - uttLen);
-                            if (copy > 0) {
-                                System.arraycopy(activeSig, 0, uttBuf, uttLen, copy);
-                                uttLen += copy;
-                            }
-                            if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
-
-                            // Peak-relative keep threshold so short clips end promptly in 180ms
-                            float pbPeakKeep = Math.min(0.016f, uttPeakRms * 0.20f);
-                            float pbKeepThresh = Math.max(Math.max(0.0065f, bargeIn.getCleanEchoFloor() * 2.2f), pbPeakKeep);
-                            if (cleanRms >= pbKeepThresh) {
-                                trailingSilenceFrames = 0;
-                            } else {
-                                trailingSilenceFrames++;
-                            }
-
-                            if (trailingSilenceFrames >= 18 || uttLen >= maxPlaybackSamples) {
-                                inUtterance = false;
-                                uttFromBargeIn = false;
-                                int trimTail = Math.max(0, (trailingSilenceFrames - 8) * FRAME_16K);
-                                int finalLen = Math.max(0, uttLen - trimTail);
-                                float peak = uttPeakRms;
-                                uttLen = 0;
-                                uttPeakRms = 0f;
-                                trailingSilenceFrames = 0;
-
-                                if (finalLen >= 2560 && peak >= 0.0085f && (now - lastPlaybackSttMs) >= 650L) {
-                                    lastPlaybackSttMs = now;
-                                    playbackClipsSent++;
-                                    final float[] clip = Arrays.copyOf(uttBuf, finalLen);
-                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
-                                }
-                            }
-                        }
                         continue;
                     }
 

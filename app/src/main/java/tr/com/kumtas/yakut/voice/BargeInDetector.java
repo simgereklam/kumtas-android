@@ -106,13 +106,13 @@ public final class BargeInDetector {
         // (even when WebRTC reports ERLE:0dB while suppressing Ham:0.093 -> Tmz:0.001!).
         if (aecActive && !aecSessionLocked) {
             boolean strongSuppression = aecErleDb >= CONVERGED_ERLE_DB
-                    || (rawRms >= 0.035f && cleanRms <= 0.015f && cleanRms <= rawRms * 0.25f);
+                    || (rawRms >= 0.020f && cleanRms <= 0.015f && cleanRms <= rawRms * 0.30f);
             if (strongSuppression) {
                 lockConfirmFrames++;
-                if (lockConfirmFrames >= 12) { // 120ms of solid >= 4x echo cancellation
+                if (lockConfirmFrames >= 10) { // 100ms of solid echo cancellation
                     aecSessionLocked = true;
                 }
-            } else if (rawRms >= 0.035f && cleanRms > rawRms * 0.45f) {
+            } else if (rawRms >= 0.025f && cleanRms > rawRms * 0.50f) {
                 lockConfirmFrames = 0;
             }
         }

@@ -83,6 +83,8 @@ public final class ConversationController {
     private volatile int consecutiveRejectedStandby = 0;
     private volatile long lastPlaybackEndedMs = 0L;
     private volatile String lastSpokenSentence = "";
+    private volatile String recentSpokenCombined = "";
+    private final java.util.Deque<String> recentSpokenQueue = new java.util.ArrayDeque<>(4);
     private volatile long lastCommandAtMs = 0L;
     private volatile CommandParser.Action lastCommandAction = CommandParser.Action.NONE;
 
@@ -114,8 +116,22 @@ public final class ConversationController {
             @Override
             public void onPlaybackStarted(String sentence) {
                 lastSpokenSentence = sentence;
+                synchronized (recentSpokenQueue) {
+                    if (sentence != null && !sentence.trim().isEmpty()) {
+                        if (recentSpokenQueue.size() >= 4) {
+                            recentSpokenQueue.pollFirst();
+                        }
+                        recentSpokenQueue.offerLast(sentence.trim());
+                        StringBuilder sb = new StringBuilder();
+                        for (String s : recentSpokenQueue) {
+                            if (sb.length() > 0) sb.append(' ');
+                            sb.append(s);
+                        }
+                        recentSpokenCombined = sb.toString();
+                    }
+                }
                 pendingBargeInVerify = false;
-                setState(State.SPEAKING, "Konuşuyor — araya girebilir veya \"dur\" diyebilirsiniz");
+                setState(State.SPEAKING, "Konuşuyor — \"dur\", \"sus\" veya \"Yakut\" diyebilirsiniz");
             }
 
             @Override
@@ -366,6 +382,16 @@ public final class ConversationController {
             return true;
         }
         if (kw.equals("yakut")) {
+            if (cur == State.SPEAKING || duplexEngine.isPlaying()) {
+                Log.i(TAG, "Instant Vosk playback wake-word [yakut] -> pause & listen");
+                synchronized (lock) {
+                    pendingBargeInVerify = false;
+                    duplexEngine.pausePlayback();
+                }
+                ui.onPartialHeard("Komut: Yakut (Vosk)");
+                openActiveListenTurn(false);
+                return true;
+            }
             if (cur != State.IDLE_LISTENING || isActiveListenWindowOpen()) return false;
             Log.i(TAG, "Instant Vosk wake-word [yakut]");
             openActiveListenTurn(true);
@@ -392,9 +418,10 @@ public final class ConversationController {
         if ((!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED))) {
             ui.onPartialHeard("Anlaşılıyor...");
         }
+        final boolean nearRecentPlayback = (SystemClock.elapsedRealtime() - lastPlaybackEndedMs) < 2500L;
         final String ownAtCapture = triggeredByBargeIn
-                ? duplexEngine.getCurrentSpokenText()
-                : ((SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500L) ? lastSpokenSentence : "");
+                ? recentSpokenCombined
+                : (nearRecentPlayback ? recentSpokenCombined : "");
         final long sttStartMs = SystemClock.elapsedRealtime();
 
         sttExecutor.execute(() -> {
@@ -402,9 +429,18 @@ public final class ConversationController {
                 String text = YakutApiClient.transcribeWhisper(samples16k);
                 long sttMs = SystemClock.elapsedRealtime() - sttStartMs;
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
-                boolean showHeard = (!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED))
-                        || (triggeredByBargeIn && !clean.isEmpty() && !CommandParser.isWhisperHallucination(clean)
-                        && (ownAtCapture.isEmpty() || !CommandParser.isLikelySelfEcho(clean, ownAtCapture)));
+                boolean isEcho = !clean.isEmpty() && !ownAtCapture.isEmpty()
+                        && CommandParser.isLikelySelfEcho(clean, ownAtCapture);
+                if (isEcho) {
+                    Log.i(TAG, "Ignored post-playback self-echo: " + clean);
+                    if (!triggeredByBargeIn) {
+                        ui.onPartialHeard("");
+                    }
+                    return;
+                }
+                boolean showHeard = !triggeredByBargeIn
+                        && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED)
+                        && !CommandParser.isWhisperHallucination(clean);
                 if (showHeard) {
                     ui.onPartialHeard(clean.isEmpty() ? "" : (clean + " (" + sttMs + "ms)"));
                 }

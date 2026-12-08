@@ -94,7 +94,7 @@ public final class SileroVadWrapper implements AutoCloseable {
                     .setFrameSize(FrameSize.FRAME_SIZE_512)
                     .setMode(Mode.NORMAL)
                     .setSpeechDurationMs(60)
-                    .setSilenceDurationMs(320)
+                    .setSilenceDurationMs(520)
                     .build();
             ready = true;
             status = "ON";

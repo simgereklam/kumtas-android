@@ -40,10 +40,14 @@ public final class VoskCommandRecognizer implements AutoCloseable {
     private static final String ASSET_MODEL_DIR = "vosk-model-tr";
     private static final int CHUNK_SAMPLES = 640; // 40ms @ 16 kHz
 
-    // Grammar-constrained Turkish command set + [unk] garbage class for all other speech
-    private static final String COMMAND_GRAMMAR =
-            "[\"dur\", \"durun\", \"durdur\", \"sus\", \"susun\", \"bekle\", \"konuşma\", "
-                    + "\"devam\", \"devam et\", \"devam edin\", \"konuş\", \"yakut\", \"[unk]\"]";
+    // Focused grammars (separate Recognizers sharing ONE Model) so playback stop words never compete with paused resume words
+    private static final String PLAYBACK_GRAMMAR =
+            "[\"dur\", \"durun\", \"durdur\", \"dursana\", \"sus\", \"susun\", \"sussana\", "
+                    + "\"bekle\", \"konuşma\", \"yeter\", \"yakut\", \"[unk]\"]";
+
+    private static final String PAUSED_GRAMMAR =
+            "[\"devam\", \"devam et\", \"devam edin\", \"konuş\", \"konuşabilirsin\", "
+                    + "\"anlat\", \"yakut\", \"[unk]\"]";
 
     public interface CommandCallback {
         void onCommandDetected(String command, String rawVoskText);
@@ -53,28 +57,35 @@ public final class VoskCommandRecognizer implements AutoCloseable {
         final short[] pcm;
         final boolean playing;
         final boolean paused;
+        final boolean resetOnly;
         final String ownSpokenText;
 
-        AudioPacket(short[] pcm, boolean playing, boolean paused, String ownSpokenText) {
+        AudioPacket(short[] pcm, boolean playing, boolean paused, String ownSpokenText, boolean resetOnly) {
             this.pcm = pcm;
             this.playing = playing;
             this.paused = paused;
+            this.resetOnly = resetOnly;
             this.ownSpokenText = ownSpokenText == null ? "" : ownSpokenText;
+        }
+
+        static AudioPacket softResetMarker(boolean playing) {
+            return new AudioPacket(null, playing, !playing, "", true);
         }
     }
 
     private final Context appContext;
     private final CommandCallback callback;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-VoskTR"));
-    private final ArrayBlockingQueue<AudioPacket> queue = new ArrayBlockingQueue<>(24);
+    private final ArrayBlockingQueue<AudioPacket> queue = new ArrayBlockingQueue<>(32);
     private final AtomicBoolean closed = new AtomicBoolean(false);
-    private final AtomicBoolean pendingReset = new AtomicBoolean(false);
+    private final AtomicBoolean pendingHardReset = new AtomicBoolean(false);
 
     private final short[] accum = new short[CHUNK_SAMPLES];
     private int accumLen = 0;
 
     private volatile Model model;
-    private volatile Recognizer recognizer;
+    private volatile Recognizer playbackRecognizer;
+    private volatile Recognizer pausedRecognizer;
     private volatile boolean ready = false;
     private volatile boolean grammarActive = false;
     private volatile String status = "yükleniyor";
@@ -99,12 +110,27 @@ public final class VoskCommandRecognizer implements AutoCloseable {
     }
 
     /**
-     * Clears queued audio and requests a clean Vosk decoder reset on play/pause transitions.
+     * Hard reset on play/pause state transitions: clears queued stale audio and resets decoders.
      */
     public void requestReset() {
         accumLen = 0;
         queue.clear();
-        pendingReset.set(true);
+        pendingHardReset.set(true);
+    }
+
+    /**
+     * In-band soft reset after a silence flush: flushes any remaining samples and queues a reset
+     * marker AFTER all pending packets so trailing "dur"/"sus" packets are NEVER dropped!
+     */
+    public void requestSoftReset(boolean playing) {
+        if (!ready || closed.get()) return;
+        if (accumLen > 0) {
+            short[] tail = new short[CHUNK_SAMPLES];
+            System.arraycopy(accum, 0, tail, 0, accumLen);
+            accumLen = 0;
+            queue.offer(new AudioPacket(tail, playing, !playing, "", false));
+        }
+        queue.offer(AudioPacket.softResetMarker(playing));
     }
 
     /**
@@ -112,7 +138,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
      *
      * @param activeSig float samples in [-1, 1] @ 16 kHz (post-AEC3 during playback, raw during pause)
      * @param len       number of samples
-     * @param gain      gentle linear boost (e.g. 2.5f during playback for quiet post-AEC3 double-talk)
+     * @param gain      gentle linear boost
      */
     public void feedSamples(
             float[] activeSig,
@@ -133,7 +159,8 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                         Arrays.copyOf(accum, CHUNK_SAMPLES),
                         playing,
                         paused,
-                        ownSpokenText
+                        ownSpokenText,
+                        false
                 );
                 accumLen = 0;
                 if (!queue.offer(pkt)) {
@@ -176,6 +203,17 @@ public final class VoskCommandRecognizer implements AutoCloseable {
         return "";
     }
 
+    static boolean matchPlaybackWakeWord(String cleanedVoskText, String ownSpokenText) {
+        if (cleanedVoskText == null || cleanedVoskText.trim().isEmpty()) return false;
+        String ownNorm = CommandParser.normalize(ownSpokenText);
+        if (ownNorm.contains("yakut")) return false;
+        String norm = CommandParser.normalize(cleanedVoskText);
+        for (String tok : norm.split(" ")) {
+            if ("yakut".equals(tok)) return true;
+        }
+        return false;
+    }
+
     private void initAndRunLoop() {
         try {
             status = "açılıyor";
@@ -192,24 +230,29 @@ public final class VoskCommandRecognizer implements AutoCloseable {
 
             boolean hasDynamicGraph = new File(modelDir, "graph/Gr.fst").exists()
                     || new File(modelDir, "Gr.fst").exists();
-            Recognizer rec;
+            Recognizer pbRec;
+            Recognizer paRec;
             if (hasDynamicGraph) {
                 try {
-                    rec = new Recognizer(loadedModel, 16000.0f, COMMAND_GRAMMAR);
+                    pbRec = new Recognizer(loadedModel, 16000.0f, PLAYBACK_GRAMMAR);
+                    paRec = new Recognizer(loadedModel, 16000.0f, PAUSED_GRAMMAR);
                     grammarActive = true;
                 } catch (Throwable t) {
                     Log.w(TAG, "Grammar recognizer unavailable, falling back to full Turkish vocab", t);
-                    rec = new Recognizer(loadedModel, 16000.0f);
+                    pbRec = new Recognizer(loadedModel, 16000.0f);
+                    paRec = new Recognizer(loadedModel, 16000.0f);
                     grammarActive = false;
                 }
             } else {
-                rec = new Recognizer(loadedModel, 16000.0f);
+                pbRec = new Recognizer(loadedModel, 16000.0f);
+                paRec = new Recognizer(loadedModel, 16000.0f);
                 grammarActive = false;
             }
-            this.recognizer = rec;
+            this.playbackRecognizer = pbRec;
+            this.pausedRecognizer = paRec;
             this.ready = true;
             this.status = grammarActive ? "TR-Gramer" : "TR-Hazır";
-            Log.i(TAG, "Vosk Turkish recognizer ready (" + status + ") at " + modelDir.getAbsolutePath());
+            Log.i(TAG, "Vosk Turkish dual recognizers ready (" + status + ") at " + modelDir.getAbsolutePath());
         } catch (Throwable t) {
             this.ready = false;
             this.status = "HATA";
@@ -221,13 +264,22 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             try {
                 AudioPacket pkt = queue.take();
                 if (closed.get()) break;
-                Recognizer rec = this.recognizer;
-                if (rec == null) break;
+                Recognizer pbRec = this.playbackRecognizer;
+                Recognizer paRec = this.pausedRecognizer;
+                if (pbRec == null || paRec == null) break;
 
-                if (pendingReset.compareAndSet(true, false)) {
-                    rec.reset();
+                if (pendingHardReset.compareAndSet(true, false)) {
+                    pbRec.reset();
+                    paRec.reset();
                 }
 
+                if (pkt.resetOnly) {
+                    if (pkt.playing) pbRec.reset();
+                    else paRec.reset();
+                    continue;
+                }
+
+                Recognizer rec = pkt.playing ? pbRec : paRec;
                 boolean isFinal = rec.acceptWaveForm(pkt.pcm, pkt.pcm.length);
                 String jsonStr = isFinal ? rec.getResult() : rec.getPartialResult();
                 String heard = extractText(jsonStr, isFinal);
@@ -246,9 +298,14 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                     String matchedStop = matchPlaybackStopWord(cleaned, pkt.ownSpokenText);
                     if (!matchedStop.isEmpty()) {
                         Log.i(TAG, "Vosk PLAYBACK STOP matched [" + matchedStop + "] from '" + cleaned + "' (final=" + isFinal + ")");
-                        rec.reset();
+                        pbRec.reset();
                         queue.clear();
                         callback.onCommandDetected("dur", cleaned);
+                    } else if (isFinal && matchPlaybackWakeWord(cleaned, pkt.ownSpokenText)) {
+                        Log.i(TAG, "Vosk PLAYBACK WAKE matched [yakut] from '" + cleaned + "'");
+                        pbRec.reset();
+                        queue.clear();
+                        callback.onCommandDetected("yakut", cleaned);
                     }
                 } else if (pkt.paused) {
                     CommandParser.ParsedCommand cmd = CommandParser.parse(
@@ -261,7 +318,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                     if (cmd.action == CommandParser.Action.RESUME || cmd.action == CommandParser.Action.SPEAK) {
                         if (isFinal || cleaned.contains("devam") || cleaned.contains("konuş") || cleaned.contains("konus")) {
                             Log.i(TAG, "Vosk PAUSED RESUME matched [" + cmd.matchedPhrase + "] from '" + cleaned + "' (final=" + isFinal + ")");
-                            rec.reset();
+                            paRec.reset();
                             queue.clear();
                             callback.onCommandDetected("devam et", cleaned);
                         }
@@ -380,10 +437,15 @@ public final class VoskCommandRecognizer implements AutoCloseable {
         ready = false;
         queue.clear();
         executor.shutdownNow();
-        Recognizer rec = this.recognizer;
-        this.recognizer = null;
-        if (rec != null) {
-            try { rec.close(); } catch (Throwable ignored) {}
+        Recognizer pb = this.playbackRecognizer;
+        this.playbackRecognizer = null;
+        if (pb != null) {
+            try { pb.close(); } catch (Throwable ignored) {}
+        }
+        Recognizer pa = this.pausedRecognizer;
+        this.pausedRecognizer = null;
+        if (pa != null) {
+            try { pa.close(); } catch (Throwable ignored) {}
         }
         Model m = this.model;
         this.model = null;
