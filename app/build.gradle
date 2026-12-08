@@ -21,14 +21,12 @@ if (!sherpaAarFile.exists() || sherpaAarFile.length() < 10_000_000L) {
     tmpAar.renameTo(sherpaAarFile)
 }
 
-def sedaAssetsDir = layout.buildDirectory.dir('generated/seda-assets')
+def sedaAssetsRoot = file("$buildDir/generated/seda-assets")
+def sedaModelDir = file("$sedaAssetsRoot/seda-tr")
 
 tasks.register('bundleSedaTurkishModel') {
-    def outDir = sedaAssetsDir.map { it.dir('seda-tr') }
-    outputs.dir(outDir)
     doLast {
-        def dir = outDir.get().asFile
-        dir.mkdirs()
+        sedaModelDir.mkdirs()
         def base = 'https://huggingface.co/atasoglu/seda-v0.2-tiny/resolve/main'
         def filesMap = [
             'encoder.int8.onnx': "${base}/c16/encoder.int8.onnx",
@@ -37,14 +35,14 @@ tasks.register('bundleSedaTurkishModel') {
             'tokens.txt'       : "${base}/tokens.txt",
         ]
         filesMap.each { localName, remoteUrl ->
-            def target = new File(dir, localName)
-            if (!target.exists() || target.length() < 1000L) {
-                def tmp = new File(dir, localName + '.tmp')
+            def target = new File(sedaModelDir, localName)
+            if (!target.exists() || target.length() < 100L) {
+                def tmp = new File(sedaModelDir, localName + '.tmp')
                 def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmp.absolutePath, remoteUrl)
                         .inheritIO()
                         .start()
                 def code = proc.waitFor()
-                if (code != 0 || !tmp.exists() || tmp.length() < 1000L) {
+                if (code != 0 || !tmp.exists() || tmp.length() < 100L) {
                     tmp.delete()
                     throw new GradleException("Failed to download Seda Turkish model file ${remoteUrl} (exit=${code})")
                 }
@@ -72,7 +70,7 @@ android {
 
     sourceSets {
         main {
-            assets.srcDirs += [sedaAssetsDir]
+            assets.srcDirs += "$buildDir/generated/seda-assets"
         }
     }
 
@@ -104,6 +102,7 @@ dependencies {
     implementation 'com.google.ai.edge.litert:litert:2.1.0'
     implementation 'cn.enaium.webrtc:webrtc-aec3-kmp-android:1.0.4-rolling.pRJneQThJ'
     implementation 'com.github.gkonovalov.android-vad:silero:2.0.10'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
     implementation files(sherpaAarFile)
     testImplementation 'junit:junit:4.13.2'
 }
@@ -112,7 +111,7 @@ tasks.configureEach { task ->
     if (task.name.endsWith('AarMetadata')) {
         task.enabled = false
     }
-    if (task.name == 'preBuild') {
+    if (task.name == 'preBuild' || task.name.startsWith('merge') && task.name.endsWith('Assets')) {
         task.dependsOn(tasks.named('bundleSedaTurkishModel'))
     }
 }
