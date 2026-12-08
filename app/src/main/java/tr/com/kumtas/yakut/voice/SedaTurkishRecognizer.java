@@ -14,20 +14,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * On-device Turkish speech recognizer powered by sherpa-onnx + atasoglu/seda-v0.2-tiny (c16, 4.5M Zipformer2).
- *
- * - Runs 100% offline in native ARM64 C++ (~40-90ms per command clip, zero Groq 429 / network latency).
- * - Creates a fresh OnlineStream per clip and releases it immediately so there is ZERO stale CMVN drift.
- * - Appends the 0.6s zero tail padding required by seda c16 (0.32s chunk + 0.14s right context) so short
- *   Turkish commands ("dur", "sus", "devam et", "kurumsal", "proje") are never clipped at the end.
- */
+/** Local Turkish speech recognition for Yakut. */
 public final class SedaTurkishRecognizer implements AutoCloseable {
     private static final String TAG = "YakutSedaONNX";
     private static final int SAMPLE_RATE = 16000;
     private static final String ASSET_DIR = "seda-tr";
-    // seda c16 tail flush = 0.6s silence @ 16 kHz (matches atasoglu/seda _TAIL_PADDING_SECONDS[16])
-    private static final float[] TAIL_SILENCE_16K = new float[(int) (SAMPLE_RATE * 0.6f)];
+    // Flush the 1.28 second encoder chunk and its right context.
+    private static final float[] TAIL_SILENCE_16K = new float[(int) (SAMPLE_RATE * 1.5f)];
 
     private final Context appContext;
     private final ExecutorService initExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-SedaInit"));
@@ -74,7 +67,10 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
             OnlineRecognizerConfig config = new OnlineRecognizerConfig();
             config.setModelConfig(modelConfig);
             config.setEnableEndpoint(false);
-            config.setDecodingMethod("greedy_search");
+            config.setDecodingMethod("modified_beam_search");
+            config.setMaxActivePaths(4);
+            config.getLmConfig().setModel(ASSET_DIR + "/rnnlm.int8.onnx");
+            config.getLmConfig().setScale(0.6f);
 
             OnlineRecognizer rec = new OnlineRecognizer(appContext.getAssets(), config);
             if (closed.get()) {
@@ -84,7 +80,7 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
             this.recognizer = rec;
             this.ready = true;
             this.status = "ON";
-            Log.i(TAG, "Seda v0.2-tiny (c16, sherpa-onnx) initialized cleanly @ 16 kHz");
+            Log.i(TAG, "Seda v0.2 (c64, sherpa-onnx) initialized cleanly @ 16 kHz");
         } catch (Throwable t) {
             this.ready = false;
             this.status = "OFF";
@@ -92,23 +88,12 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
         }
     }
 
-    /**
-     * Peak-normalizes a 16 kHz float[-1, 1] clip gently (up to 35x) so soft post-AEC3 Turkish
-     * double-talk commands ("dur", "sus", "kurumsal") reach full dynamic range for Zipformer2.
-     */
+    /** Apply the gain used in the Pipecat microphone trial. */
     public static float[] normalizeForSeda(float[] samples16k) {
-        if (samples16k == null || samples16k.length == 0) return new float[0];
-        float peak = 0f;
-        for (float s : samples16k) {
-            float a = Math.abs(s);
-            if (a > peak) peak = a;
-        }
-        if (peak < 0.003f) return new float[0];
-
-        float gain = (peak < 0.85f) ? Math.min(35.0f, 0.85f / peak) : 1.0f;
+        if (samples16k == null) return new float[0];
         float[] out = new float[samples16k.length];
         for (int i = 0; i < samples16k.length; i++) {
-            float v = samples16k[i] * gain;
+            float v = samples16k[i] * 2.0f;
             if (v > 1.0f) v = 1.0f;
             else if (v < -1.0f) v = -1.0f;
             out[i] = v;
@@ -117,7 +102,7 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
     }
 
     /**
-     * Transcribes a 16 kHz mono float[-1, 1] clip completely offline using Seda v0.2-tiny.
+     * Transcribes a 16 kHz mono float[-1, 1] clip completely offline using Seda v0.2.
      * Safe to call from background STT threads; returns "" if not ready or clip is silent.
      */
     public String transcribeClip(float[] samples16k) {

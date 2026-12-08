@@ -732,7 +732,7 @@ public final class FullDuplexAec3Engine {
                     }
 
                     // ---- C2. During PLAYBACK: ADAPTIVE POST-AEC3 GATE -> LOCAL OFFLINE SEDA (~35ms!) ----
-                    // Runs 100% locally via Seda v0.2-tiny (zero internet, zero 429, zero blind-pause, stop-only!).
+                    // Runs 100% locally via Seda v0.2 (zero internet, zero 429, zero blind-pause, stop-only!).
                     // Adapts to the real post-AEC3 leftover floor so even soft double-talk "dur"/"sus" (0.005..0.015)
                     // reaches Seda immediately regardless of phone volume or room ERLE.
                     if (audioPlayingNow) {
@@ -780,7 +780,7 @@ public final class FullDuplexAec3Engine {
                                 playbackSilenceFrames++;
                             }
 
-                            if (((now - playbackSpeechStartMs) >= 140L && playbackSilenceFrames >= 14)
+                            if (((now - playbackSpeechStartMs) >= 140L && playbackSilenceFrames >= 40)
                                     || playbackUttLen >= playbackUttBuf.length) {
                                 inPlaybackSpeech = false;
                                 int trimTail = Math.max(0, (playbackSilenceFrames - 5) * FRAME_16K);
@@ -844,7 +844,7 @@ public final class FullDuplexAec3Engine {
                             }
 
                             // Silero VAD already enforces 380ms silence hangover before flipping vadSpeech=false
-                            if ((!vadSpeech && trailingSilenceFrames >= 6) || uttLen >= uttBuf.length) {
+                            if ((!vadSpeech && trailingSilenceFrames >= 7) || uttLen >= uttBuf.length) {
                                 inUtterance = false;
                                 eventExecutor.execute(() -> listener.onSpeechActivity(false));
 
@@ -905,7 +905,7 @@ public final class FullDuplexAec3Engine {
                                 trailingSilenceFrames++;
                             }
 
-                            if (trailingSilenceFrames >= 32 || uttLen >= uttBuf.length) {
+                            if (trailingSilenceFrames >= 45 || uttLen >= uttBuf.length) {
                                 inUtterance = false;
                                 eventExecutor.execute(() -> listener.onSpeechActivity(false));
 

@@ -242,7 +242,7 @@ public final class ConversationController {
     }
 
     private void openActiveListenTurn(boolean speakPrompt) {
-        activeListenUntilMs = SystemClock.elapsedRealtime() + 14_000L;
+        activeListenUntilMs = SystemClock.elapsedRealtime() + 10_000L;
         ui.onCommandTriggered("Yakut dinliyor");
         if (speakPrompt) {
             String ack = knowledgeBase.getPhrase("social-merhaba", "Merhaba, sizi dinliyorum.");
@@ -411,7 +411,7 @@ public final class ConversationController {
         return false;
     }
 
-    // ---- On-Device Seda v0.2-tiny (sherpa-onnx) + Whisper Large v3 Turbo Hybrid STT ----
+    // ---- On-Device Seda v0.2 (sherpa-onnx) + Whisper Large v3 Turbo Hybrid STT ----
 
     private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
@@ -458,7 +458,7 @@ public final class ConversationController {
         sttExecutor.execute(() -> {
             String sedaClean = "";
             try {
-                // 1. Run on-device atasoglu/seda-v0.2-tiny (sherpa-onnx C++) FIRST (~40-90ms, 100% offline!)
+                // 1. Run on-device atasoglu/seda-v0.2 (sherpa-onnx C++) FIRST (~40-90ms, 100% offline!)
                 boolean sedaReady = sedaRecognizer.isReady();
                 if (sedaReady) {
                     String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
@@ -493,7 +493,7 @@ public final class ConversationController {
                                 ? knowledgeBase.matchQuestion(candidate) : null;
                         boolean hasBundledHit = bundledHit != null && !bundledHit.isEmpty();
 
-                        if (localCmd.action != CommandParser.Action.NONE || isDirectPage || hasBundledHit) {
+                        if (isActiveListenWindowOpen() || localWake.matched || localCmd.action != CommandParser.Action.NONE || isDirectPage || hasBundledHit) {
                             if (isActiveListenWindowOpen() || pausedNow) {
                                 ui.onPartialHeard(sedaClean + " (" + sedaMs + "ms · Seda)");
                             }

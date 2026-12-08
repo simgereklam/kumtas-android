@@ -28,11 +28,12 @@ def sedaModelDir = file("$sedaAssetsRoot/seda-tr")
 tasks.register('bundleSedaTurkishModel') {
     doLast {
         sedaModelDir.mkdirs()
-        def base = 'https://huggingface.co/atasoglu/seda-v0.2-tiny/resolve/main'
+        def base = 'https://huggingface.co/atasoglu/seda-v0.2/resolve/main'
         def filesMap = [
-            'encoder.int8.onnx': "${base}/c16/encoder.int8.onnx",
-            'decoder.onnx'     : "${base}/c16/decoder.onnx",
-            'joiner.int8.onnx' : "${base}/c16/joiner.int8.onnx",
+            'encoder.int8.onnx': "${base}/encoder.int8.onnx",
+            'decoder.onnx'     : "${base}/decoder.onnx",
+            'joiner.int8.onnx' : "${base}/joiner.int8.onnx",
+            'rnnlm.int8.onnx'  : "${base}/lm/rnnlm.int8.onnx",
             'tokens.txt'       : "${base}/tokens.txt",
         ]
         filesMap.each { localName, remoteUrl ->
@@ -62,8 +63,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 24
         targetSdk 35
-        versionCode 54
-        versionName '10.1-seda-instant-stop'
+        versionCode 55
+        versionName '10.2-pipecat-native-test'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'

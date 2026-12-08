@@ -8,7 +8,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Verifies Seda v0.2-tiny lowercase spoken-form Turkish output routing & clip normalization.
+ * Verifies Seda v0.2 lowercase spoken-form Turkish output routing & clip normalization.
  */
 public class SedaCommandRoutingTest {
 
@@ -24,7 +24,10 @@ public class SedaCommandRoutingTest {
         for (float v : norm) {
             if (Math.abs(v) > max) max = Math.abs(v);
         }
-        assertTrue("Normalized peak should reach ~0.72 without clipping", max >= 0.65f && max <= 1.0f);
+        assertEquals(0.08f, max, 0.001f);
+        float[] loud = SedaTurkishRecognizer.normalizeForSeda(new float[]{-0.9f, 0.9f});
+        assertEquals(-1f, loud[0], 0f);
+        assertEquals(1f, loud[1], 0f);
     }
 
     @Test
