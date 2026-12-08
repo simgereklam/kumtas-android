@@ -4,7 +4,7 @@ plugins {
 
 // Download official sherpa-onnx static-link-onnxruntime Android AAR (avoids libonnxruntime.so clash with Silero VAD)
 def sherpaAarVersion = '2.0.3'
-def sherpaAarFile = file("${projectDir}/build/sherpa-deps/sherpa-onnx-static-link-onnxruntime-${sherpaAarVersion}.aar")
+def sherpaAarFile = file("${rootProject.projectDir}/.gradle/sherpa-deps/sherpa-onnx-static-link-onnxruntime-${sherpaAarVersion}.aar")
 def sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaAarVersion}/sherpa-onnx-static-link-onnxruntime-${sherpaAarVersion}.aar"
 
 if (!sherpaAarFile.exists() || sherpaAarFile.length() < 10_000_000L) {
@@ -16,6 +16,7 @@ if (!sherpaAarFile.exists() || sherpaAarFile.length() < 10_000_000L) {
     def exitCode = proc.waitFor()
     if (exitCode != 0 || !tmpAar.exists() || tmpAar.length() < 10_000_000L) {
         tmpAar.delete()
+        println "::error::Failed to download sherpa-onnx AAR from ${sherpaAarUrl} (exit=${exitCode})"
         throw new GradleException("Failed to download sherpa-onnx Android AAR from ${sherpaAarUrl} (exit=${exitCode})")
     }
     tmpAar.renameTo(sherpaAarFile)
@@ -44,6 +45,7 @@ tasks.register('bundleSedaTurkishModel') {
                 def code = proc.waitFor()
                 if (code != 0 || !tmp.exists() || tmp.length() < 100L) {
                     tmp.delete()
+                    println "::error::Failed to download Seda file ${remoteUrl} (exit=${code})"
                     throw new GradleException("Failed to download Seda Turkish model file ${remoteUrl} (exit=${code})")
                 }
                 tmp.renameTo(target)
@@ -93,7 +95,7 @@ android {
 
     packaging {
         jniLibs {
-            pickFirsts += ['**/libc++_shared.so']
+            pickFirsts += ['**/libc++_shared.so', '**/libonnxruntime.so']
         }
     }
 }
@@ -107,11 +109,19 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 
+gradle.taskGraph.afterTask { Task t, TaskState s ->
+    if (s.failure != null) {
+        Throwable c = s.failure
+        while (c.cause != null) c = c.cause
+        println "::error::Gradle ${t.path} failed: ${s.failure.message} | Root: ${c.class.simpleName}: ${c.message}"
+    }
+}
+
 tasks.configureEach { task ->
     if (task.name.endsWith('AarMetadata')) {
         task.enabled = false
     }
-    if (task.name == 'preBuild' || task.name.startsWith('merge') && task.name.endsWith('Assets')) {
+    if (task.name == 'preBuild' || (task.name.startsWith('merge') && task.name.endsWith('Assets'))) {
         task.dependsOn(tasks.named('bundleSedaTurkishModel'))
     }
 }
