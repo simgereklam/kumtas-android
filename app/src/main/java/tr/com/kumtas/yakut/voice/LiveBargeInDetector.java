@@ -56,7 +56,7 @@ public final class LiveBargeInDetector {
     private int replyFrames = 0;
 
     public LiveBargeInDetector() {
-        this(-36.0, 13.0, 4, 10, 420);
+        this(-36.0, 13.0, 3, 10, 420);
     }
 
     public LiveBargeInDetector(double floorDb, double marginDb, int needed, int window, int holdoffMs) {

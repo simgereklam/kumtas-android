@@ -311,7 +311,7 @@ public final class FullDuplexAec3Engine {
             sileroVad = new SileroVadWrapper(appContext, Mode.AGGRESSIVE, 90, 380, "Yakut-SileroVAD");
         }
         if (playbackSileroVad == null) {
-            playbackSileroVad = new SileroVadWrapper(appContext, Mode.VERY_AGGRESSIVE, 90, 220, "Yakut-PlaybackVAD");
+            playbackSileroVad = new SileroVadWrapper(appContext, Mode.AGGRESSIVE, 60, 200, "Yakut-PlaybackVAD");
         }
     }
 
@@ -478,8 +478,8 @@ public final class FullDuplexAec3Engine {
                 int speechStartFrames = 0;
                 int trailingSilenceFrames = 0;
 
-                // Zero-blind-pause playback speech buffer (up to 3.5s @ 16 kHz for Whisper verification)
-                float[] playbackUttBuf = new float[CAPTURE_RATE * 3 + CAPTURE_RATE / 2];
+                // Stop-only playback clip buffer (1.5s @ 16 kHz for snappy Whisper dur/sus verification)
+                float[] playbackUttBuf = new float[CAPTURE_RATE * 3 / 2];
                 int playbackUttLen = 0;
                 boolean inPlaybackSpeech = false;
                 float playbackPeakRms = 0f;
@@ -500,6 +500,7 @@ public final class FullDuplexAec3Engine {
                 short prevRenderSample = 0;
 
                 boolean prevAudioPlaying = false;
+                boolean wasSuppressed = false;
                 long lastAudioActiveMs = 0L;
                 double aecErleDb = 0.0;
                 int aecDelayMs = 0;
@@ -609,11 +610,16 @@ public final class FullDuplexAec3Engine {
                         System.arraycopy(rawNorm, 0, cleanNorm, 0, FRAME_16K);
                     }
 
-                    // Use post-AEC3 audio during active playback + room echo tail (covers real Dly:316ms + reverb!);
+                    // Use post-AEC3 audio during active playback + full room echo tail (covers Dly:316ms + AudioTrack + room reverb!);
                     // when Yakut is completely silent, use PURE untouched raw mic PCM so Whisper gets studio clarity!
-                    long echoTailMs = Math.max(650L, aecDelayMs + 280L);
+                    long echoTailMs = Math.max(1150L, aecDelayMs + 700L);
                     boolean useAecSignal = audioPlayingNow || (now - lastAudioActiveMs) < echoTailMs;
                     float[] activeSig = useAecSignal ? cleanNorm : rawNorm;
+                    boolean suppressedEchoTail = !audioPlayingNow && now < suppressSpeechUntilMs;
+                    if (wasSuppressed && !suppressedEchoTail) {
+                        if (sileroVad != null) sileroVad.resetState();
+                    }
+                    wasSuppressed = suppressedEchoTail;
 
                     double sumSqClean = 0.0;
                     int zeroCrossings = 0;
@@ -625,7 +631,8 @@ public final class FullDuplexAec3Engine {
                             zeroCrossings++;
                         }
                         prevClean = s;
-                        preRoll[preRollWrite] = s;
+                        // NEVER write Emel's decaying echo tail into preRoll!
+                        preRoll[preRollWrite] = suppressedEchoTail ? 0f : s;
                         preRollWrite = (preRollWrite + 1) % preRoll.length;
                     }
                     float cleanRms = (float) Math.sqrt(sumSqClean / FRAME_16K);
@@ -662,19 +669,13 @@ public final class FullDuplexAec3Engine {
                             playbackPeakRms = 0f;
                             playbackSilenceFrames = 0;
                         } else {
-                            // If user was mid-command when Emel finished naturally, flush that clip to Whisper
-                            if (inPlaybackSpeech && playbackUttLen >= 3200 && playbackPeakRms >= 0.022f) {
-                                final float[] clip = Arrays.copyOf(playbackUttBuf, playbackUttLen);
-                                lastPlaybackDispatchMs = now;
-                                eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
-                            }
                             inPlaybackSpeech = false;
                             playbackUttLen = 0;
                             playbackPeakRms = 0f;
                             playbackSilenceFrames = 0;
                             if (sileroVad != null) sileroVad.resetState();
                             if (playbackSileroVad != null) playbackSileroVad.resetState();
-                            // Wipe rolling preRoll so Emel's final echoing syllables NEVER leak into Silero/Whisper!
+                            // Wipe rolling preRoll and suppress C3 through full room echo tail so Emel NEVER hears herself!
                             Arrays.fill(preRoll, 0f);
                             suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
                         }
@@ -702,8 +703,8 @@ public final class FullDuplexAec3Engine {
                         }
                     }
 
-                    // Stream post-AEC3 clean audio to VERY_AGGRESSIVE playback Silero VAD while speaking,
-                    // and untouched raw mic audio to AGGRESSIVE idle Silero VAD when silent/paused.
+                    // Stream post-AEC3 clean audio to playback Silero VAD while speaking,
+                    // and untouched raw mic audio to idle Silero VAD when silent/paused.
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
                     boolean playbackSileroReady = playbackSileroVad != null && playbackSileroVad.isReady();
                     if (audioPlayingNow && aec3Ready && playbackSileroReady && liveBargeIn.isCancelling()) {
@@ -727,26 +728,23 @@ public final class FullDuplexAec3Engine {
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
-                    // ---- C2. During PLAYBACK: ZERO BLIND-PAUSING! ----
-                    // LiveKit min_interruption_words=1 architecture:
-                    // Emel NEVER pauses on random room noises, coughs, clicks, or echo bursts!
-                    // ONLY when BOTH neural playbackSileroVad (VERY_AGGRESSIVE) AND 4-gate LiveBargeInDetector
-                    // detect real human speech over Emel, we capture post-AEC3 audio in the background and send
-                    // to Whisper Large v3 Turbo. ONLY a verified command ("dur"/"sus"/"kurumsal"/question) pauses Emel!
+                    // ---- C2. During PLAYBACK: STOP-ONLY VERIFIED CAPTURE ("dur" / "sus" / "konuşma") ----
+                    // Emel NEVER blind-pauses and NEVER answers anything heard during playback!
+                    // Only crisp human speech above the 4-gate LiveBargeIn threshold is checked by Whisper
+                    // strictly for explicit stop commands ("dur"/"sus"/"konuşma"/"bekle").
                     if (audioPlayingNow) {
-                        boolean pbVadActive = !playbackSileroReady || playbackSileroVad.isSpeechActive();
                         double thrDb = liveBargeIn.getThresholdDb();
                         float thrRms = (float) Math.pow(10.0, thrDb / 20.0);
 
                         if (!inPlaybackSpeech) {
+                            boolean pbVadActive = playbackSileroReady && playbackSileroVad.isSpeechActive();
                             boolean strongHumanSpeech = aec3Ready
                                     && liveBargeIn.isCancelling()
-                                    && pbVadActive
-                                    && cleanRms >= Math.max(0.018f, thrRms)
-                                    && (bargeHitThisTick || (playbackSileroReady && playbackSileroVad.isSpeechActive() && cleanRms >= Math.max(0.024f, thrRms * 1.15f)))
-                                    && (now - lastPlaybackDispatchMs) >= 650L;
+                                    && cleanRms >= Math.max(0.016f, thrRms)
+                                    && (bargeHitThisTick || (pbVadActive && cleanRms >= Math.max(0.020f, thrRms * 1.05f)))
+                                    && (now - lastPlaybackDispatchMs) >= 600L;
                             if (strongHumanSpeech) {
-                                int preSamples = FRAME_16K * 36; // 360ms pre-roll preserves full onset of "dur"/"sus"
+                                int preSamples = FRAME_16K * 46; // 460ms pre-roll preserves full onset of "dur"/"sus"
                                 copyFromRing(preRoll, preRollWrite, preSamples, playbackUttBuf);
                                 playbackUttLen = preSamples;
                                 inPlaybackSpeech = true;
@@ -762,29 +760,29 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > playbackPeakRms) playbackPeakRms = cleanRms;
 
-                            boolean stillSpeaking = (playbackSileroReady && playbackSileroVad.isSpeechActive() && cleanRms >= 0.014f)
-                                    || cleanRms >= Math.max(0.020f, thrRms * 0.90f);
+                            boolean stillSpeaking = (playbackSileroReady && playbackSileroVad.isSpeechActive() && cleanRms >= 0.013f)
+                                    || cleanRms >= Math.max(0.018f, thrRms * 0.85f);
                             if (stillSpeaking) {
                                 playbackSilenceFrames = 0;
                             } else {
                                 playbackSilenceFrames++;
                             }
 
-                            if (((now - playbackSpeechStartMs) >= 220L && playbackSilenceFrames >= 24)
+                            if (((now - playbackSpeechStartMs) >= 180L && playbackSilenceFrames >= 20)
                                     || playbackUttLen >= playbackUttBuf.length) {
                                 inPlaybackSpeech = false;
-                                int trimTail = Math.max(0, (playbackSilenceFrames - 8) * FRAME_16K);
+                                int trimTail = Math.max(0, (playbackSilenceFrames - 6) * FRAME_16K);
                                 int finalLen = Math.max(0, playbackUttLen - trimTail);
                                 float peak = playbackPeakRms;
                                 playbackUttLen = 0;
                                 playbackPeakRms = 0f;
                                 playbackSilenceFrames = 0;
 
-                                if (finalLen >= 3200 && peak >= 0.022f) {
+                                if (finalLen >= 2880 && peak >= 0.018f) {
                                     lastPlaybackDispatchMs = now;
                                     final float[] clip = Arrays.copyOf(playbackUttBuf, finalLen);
                                     Log.i(TAG, String.format(Locale.US,
-                                            "Verified-only playback clip -> Whisper len=%dms peak=%.3f thr=%.0fdB",
+                                            "Stop-only playback clip -> Whisper len=%dms peak=%.3f thr=%.0fdB",
                                             finalLen / 16, peak, thrDb));
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
                                 }

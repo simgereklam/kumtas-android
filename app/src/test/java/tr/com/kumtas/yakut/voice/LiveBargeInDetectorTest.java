@@ -62,7 +62,7 @@ public class LiveBargeInDetectorTest {
             }
         }
         assertTrue("User voice over Emel must trigger barge-in", fired);
-        assertEquals("Should trigger right at 4 x 30ms = 120ms", 4, framesUntilFire);
+        assertEquals("Should trigger right at 3 x 30ms = 90ms", 3, framesUntilFire);
     }
 
     @Test

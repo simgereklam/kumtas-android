@@ -131,7 +131,7 @@ public final class ConversationController {
                     }
                 }
                 pendingBargeInVerify = false;
-                setState(State.SPEAKING, "Konuşuyor — araya girebilir, \"dur\" veya \"sus\" diyebilirsiniz");
+                setState(State.SPEAKING, "Konuşuyor — durdurmak için \"dur\" veya \"sus\" deyin");
             }
 
             @Override
@@ -486,85 +486,23 @@ public final class ConversationController {
     }
 
     private void handleWhisperText(String rawText, boolean triggeredByBargeIn, String ownText) {
-        // 1. Zero-Blind-Pause Verified Playback Interruption (LiveKit min_interruption_words=1):
-        //    Emel was NEVER blind-paused! ONLY verified stop commands, explicit page commands,
-        //    "Yakut" address, Kumtaş domain keywords, or genuine multi-word questions interrupt playback.
-        //    Room noises, coughs, TV fragments, single filler words, and self-echo cause ZERO pauses!
+        // 1. STRICT STOP-ONLY PLAYBACK GATE:
+        //    While Emel is speaking, ONLY explicit stop commands ("dur", "sus", "süs", "konuşma", "bekle", "yeter")
+        //    are acted on. We NEVER call submitUserQuestion() or answer anything heard during playback,
+        //    making self-talking / stop-restart loops 100% impossible!
         if (triggeredByBargeIn) {
             pendingBargeInVerify = false;
             if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
                 return;
             }
-
-            // ALWAYS check explicit stop commands BEFORE isLikelySelfEcho so e.g. "bulutlu dur" works 100%!
             CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, state == State.PAUSED_MUTED, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
                 if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
                     ui.onPartialHeard("Komut: " + rawText);
                     triggerPauseStop();
                 }
-                return;
-            }
-            if (cmd.action == CommandParser.Action.RESUME) {
-                if (state == State.PAUSED_MUTED && !isDuplicateCommand(CommandParser.Action.RESUME)) {
-                    ui.onPartialHeard("Komut: " + rawText);
-                    triggerResume();
-                }
-                return;
-            }
-
-            if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
-                Log.i(TAG, "Ignored playback self-echo: " + rawText);
-                return;
-            }
-
-            if (cmd.action == CommandParser.Action.SPEAK && !cmd.remainder.isEmpty()) {
-                if (!wakeWordOnly || CommandParser.extractWakeWord(rawText).matched) {
-                    if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
-                        triggerSpeak(cmd.remainder);
-                    }
-                }
-                return;
-            }
-
-            // Direct page commands ("kurumsal", "kurumsal sayfasını aç", "proje", "sohbet", etc.) work immediately!
-            CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
-            String candidateText = wake.matched ? wake.remainder : rawText;
-            String directPage = matchNavigationPage(candidateText);
-            if (directPage != null && isExplicitPageCommand(candidateText)) {
-                ui.onPartialHeard(rawText);
-                ui.onCommandTriggered("Sayfa açılıyor");
-                submitUserQuestion(candidateText);
-                return;
-            }
-
-            if (wake.matched) {
-                boolean ownMentionsYakut = CommandParser.normalize(ownText).contains("yakut");
-                if (wake.remainder.isEmpty()) {
-                    if (!ownMentionsYakut) {
-                        ui.onPartialHeard(rawText);
-                        duplexEngine.pausePlayback();
-                        openActiveListenTurn(false);
-                    }
-                } else if (ownText.isEmpty() || !CommandParser.isLikelySelfEcho(wake.remainder, ownText)) {
-                    ui.onPartialHeard(rawText);
-                    ui.onCommandTriggered("Araya girildi");
-                    submitUserQuestion(wake.remainder);
-                }
-                return;
-            }
-
-            // In open conversation mode during playback, require either a Kumtaş domain topic
-            // or a genuine multi-word sentence (>= 2 words, >= 7 chars) so random 1-word room noise never stops Emel!
-            String normBarge = CommandParser.normalize(rawText);
-            boolean isMultiWordQuestion = normBarge.contains(" ") && normBarge.length() >= 7;
-            if (!wakeWordOnly && (CommandParser.isKumtasDomainText(rawText) || isMultiWordQuestion)) {
-                Log.i(TAG, "Verified conversational barge-in: " + rawText);
-                ui.onPartialHeard(rawText);
-                ui.onCommandTriggered("Araya girildi");
-                submitUserQuestion(rawText);
             } else {
-                Log.i(TAG, "Playback — ignored non-command fragment: " + rawText);
+                Log.i(TAG, "Playback stop-only gate ignored non-stop text: " + rawText);
             }
             return;
         }
@@ -575,11 +513,17 @@ public final class ConversationController {
         State cur = state;
         boolean paused = (cur == State.PAUSED_MUTED);
 
-        CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, cur == State.THINKING, paused, ownText);
+        CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, cur == State.SPEAKING || cur == State.THINKING, paused, ownText);
         if (cmd.action == CommandParser.Action.PAUSE_STOP) {
             if (!paused && !isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
+                ui.onPartialHeard("Komut: " + rawText);
                 triggerPauseStop();
             }
+            return;
+        }
+        // Never allow a late in-flight Whisper transcript to interrupt active SPEAKING state and cause a self-loop!
+        if (cur == State.SPEAKING) {
+            Log.i(TAG, "Ignored late non-stop transcript during SPEAKING: " + rawText);
             return;
         }
         if (cmd.action == CommandParser.Action.RESUME) {
