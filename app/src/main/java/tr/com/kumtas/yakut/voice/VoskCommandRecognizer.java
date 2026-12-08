@@ -162,6 +162,32 @@ public final class VoskCommandRecognizer implements AutoCloseable {
         }
     }
 
+    private static final String[] PLAYBACK_COMMAND_WORDS = {
+            "dur", "durun", "durdur", "durdu", "sus", "susun", "sussun", "konuşma"
+    };
+
+    private static final String[] PAUSED_COMMAND_WORDS = {
+            "konuş", "konuşun", "konuşabilirsin", "devam", "devam et", "devam edin", "anlat"
+    };
+
+    // High-frequency Turkish & Kumtaş distractor words inside the grammar so non-command speech
+    // like "proje", "projelerimiz", "kurumsal", "hava durumu" maps to itself instead of "dur"!
+    private static final String[] DISTRACTOR_WORDS = {
+            "proje", "projeler", "projelerimiz", "kurumsal", "kumtaş", "inşaat", "kentsel", "dönüşüm",
+            "hizmet", "hizmetler", "hizmetlerimiz", "bölge", "bölgeler", "malzeme", "malzemeler",
+            "iletişim", "adres", "telefon", "ana", "sayfa", "sayfası", "sayfasını", "sohbet",
+            "aç", "göster", "git", "kira", "yardımı", "destek", "bina", "daire", "konut",
+            "süreç", "süre", "durum", "durumu", "hava", "istanbul", "bahçelievler", "yakut",
+            "merhaba", "selam", "nasılsın", "teşekkür", "teşekkürler", "tamam", "peki", "evet",
+            "hayır", "lütfen", "bilgi", "ver", "nedir", "nasıl", "ne", "kadar", "masal", "hikaye",
+            "haber", "dolar", "euro", "altın", "bir", "bu", "şu", "için", "ve", "ama", "fakat",
+            "çok", "iyi", "güzel", "var", "yok", "ben", "sen", "biz", "siz", "değil", "şey",
+            "zaman", "bugün", "yarın", "şimdi", "burada", "bak", "gel"
+    };
+
+    private static final double MIN_STOP_CONF = 0.72;
+    private static final double MIN_RESUME_CONF = 0.65;
+
     private static final java.util.Set<String> PLAYBACK_STOP_WORDS = java.util.Collections.unmodifiableSet(
             new java.util.HashSet<>(Arrays.asList(
                     "dur", "durun", "durdur", "durdu", "dursana",
@@ -181,7 +207,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
     /**
      * Strictly matches ONLY the explicit stop commands ("sus", "dur", "konuşma")
      * when not part of Emel's currently spoken sentence.
-     * Non-command words like "projelerimiz", "durum", "yakut", "bekle" NEVER match.
+     * Non-command words like "proje", "projelerimiz", "kurumsal", "durum" NEVER match.
      */
     static String matchPlaybackStopWord(String cleanedVoskText, String ownSpokenText) {
         if (cleanedVoskText == null || cleanedVoskText.trim().isEmpty()) return "";
@@ -202,16 +228,32 @@ public final class VoskCommandRecognizer implements AutoCloseable {
     }
 
     /**
+     * Returns true if the entire normalized utterance is purely a stop command (safe for fast partial fire).
+     */
+    static boolean isPureStopCommand(String cleanedVoskText) {
+        if (cleanedVoskText == null || cleanedVoskText.trim().isEmpty()) return false;
+        String norm = CommandParser.normalize(cleanedVoskText);
+        if (norm.isEmpty()) return false;
+        String[] tokens = norm.split(" ");
+        if (tokens.length == 0 || tokens.length > 2) return false;
+        for (String t : tokens) {
+            if (!PLAYBACK_STOP_WORDS.contains(t)) return false;
+        }
+        return true;
+    }
+
+    /**
      * Strictly matches ONLY the explicit paused resume/speak commands ("konuş", "devam et", "anlat").
      */
     static String matchPausedResumeWord(String cleanedVoskText) {
         if (cleanedVoskText == null || cleanedVoskText.trim().isEmpty()) return "";
         String norm = CommandParser.normalize(cleanedVoskText);
         if (norm.isEmpty()) return "";
-        if (norm.contains("devam et") || norm.contains("devam edin") || norm.contains("anlat bakalim")) {
-            return norm.contains("anlat") ? "anlat" : "devam et";
+        if (norm.equals("devam et") || norm.equals("devam edin") || norm.equals("anlat bakalim")) {
+            return norm.startsWith("anlat") ? "anlat" : "devam et";
         }
         String[] tokens = norm.split(" ");
+        if (tokens.length > 2) return "";
         for (int i = tokens.length - 1; i >= 0; i--) {
             String tok = tokens[i];
             if (PAUSED_RESUME_WORDS.contains(tok)) {
@@ -219,6 +261,85 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             }
         }
         return "";
+    }
+
+    /**
+     * Extracts the word-level confidence score from Vosk's setWords(true) final JSON result.
+     * Returns 1.0 if word scores are absent (graceful fallback), or the best matching word's conf [0..1].
+     */
+    static double extractWordConfidence(String finalJsonStr, String normalizedTarget) {
+        if (finalJsonStr == null || finalJsonStr.isEmpty() || normalizedTarget == null || normalizedTarget.isEmpty()) {
+            return 1.0;
+        }
+        try {
+            JSONObject obj = new JSONObject(finalJsonStr);
+            org.json.JSONArray arr = obj.optJSONArray("result");
+            if (arr == null || arr.length() == 0) return 1.0;
+            String firstTarget = normalizedTarget.split(" ")[0];
+            double best = -1.0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                String w = CommandParser.normalize(item.optString("word", ""));
+                if (w.equals(normalizedTarget) || w.equals(firstTarget)) {
+                    double c = item.optDouble("conf", 1.0);
+                    if (c > best) best = c;
+                }
+            }
+            return best >= 0.0 ? best : 1.0;
+        } catch (Exception ignored) {
+            return 1.0;
+        }
+    }
+
+    private static java.util.Set<String> loadModelVocab(File modelDir) {
+        File wordsFile = new File(modelDir, "graph/words.txt");
+        if (!wordsFile.isFile()) {
+            wordsFile = new File(modelDir, "words.txt");
+        }
+        if (!wordsFile.isFile()) return null;
+        java.util.Set<String> vocab = new java.util.HashSet<>();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new java.io.FileInputStream(wordsFile), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                int sp = line.indexOf(' ');
+                String w = (sp > 0 ? line.substring(0, sp) : line).trim();
+                if (!w.isEmpty()) vocab.add(w);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Could not inspect words.txt: " + e.getMessage());
+            return null;
+        }
+        return vocab;
+    }
+
+    private static String buildGrammarJson(String[] commands, String[] distractors, java.util.Set<String> vocab) {
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        for (String phrase : commands) {
+            if (isPhraseInVocab(phrase, vocab)) unique.add(phrase);
+        }
+        for (String phrase : distractors) {
+            if (isPhraseInVocab(phrase, vocab)) unique.add(phrase);
+        }
+        StringBuilder sb = new StringBuilder("[");
+        int count = 0;
+        for (String phrase : unique) {
+            if (count > 0) sb.append(", ");
+            sb.append('"').append(phrase).append('"');
+            count++;
+        }
+        if (count > 0) sb.append(", ");
+        sb.append("\"[unk]\"]");
+        return sb.toString();
+    }
+
+    private static boolean isPhraseInVocab(String phrase, java.util.Set<String> vocab) {
+        if (vocab == null || vocab.isEmpty()) return true;
+        for (String w : phrase.split("\\s+")) {
+            if (!vocab.contains(w)) return false;
+        }
+        return true;
     }
 
     private void initAndRunLoop() {
@@ -235,18 +356,44 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             Model loadedModel = new Model(modelDir.getAbsolutePath());
             this.model = loadedModel;
 
-            // Use FULL Turkish vocabulary (NOT a restricted 10-word grammar!) so normal Turkish words
-            // like "projelerimiz" or "kentsel dönüşüm" decode accurately as themselves instead of being
-            // forced into "dur"/"sus"/"konuşma"!
-            Recognizer pbRec = new Recognizer(loadedModel, 16000.0f);
-            Recognizer paRec = new Recognizer(loadedModel, 16000.0f);
-            grammarActive = false;
+            boolean hasDynamicGraph = new File(modelDir, "graph/Gr.fst").exists()
+                    || new File(modelDir, "Gr.fst").exists();
+            Recognizer pbRec;
+            Recognizer paRec;
+            if (hasDynamicGraph) {
+                try {
+                    java.util.Set<String> vocab = loadModelVocab(modelDir);
+                    String[] pbCmds = PLAYBACK_COMMAND_WORDS;
+                    if (vocab != null && !vocab.isEmpty() && !vocab.contains("sus") && vocab.contains("süs")) {
+                        pbCmds = Arrays.copyOf(PLAYBACK_COMMAND_WORDS, PLAYBACK_COMMAND_WORDS.length + 1);
+                        pbCmds[pbCmds.length - 1] = "süs";
+                    }
+                    String pbGrammar = buildGrammarJson(pbCmds, DISTRACTOR_WORDS, vocab);
+                    String paGrammar = buildGrammarJson(PAUSED_COMMAND_WORDS, DISTRACTOR_WORDS, vocab);
+                    pbRec = new Recognizer(loadedModel, 16000.0f, pbGrammar);
+                    paRec = new Recognizer(loadedModel, 16000.0f, paGrammar);
+                    grammarActive = true;
+                } catch (Throwable t) {
+                    Log.w(TAG, "Grammar recognizer unavailable, falling back to full Turkish vocab", t);
+                    pbRec = new Recognizer(loadedModel, 16000.0f);
+                    paRec = new Recognizer(loadedModel, 16000.0f);
+                    grammarActive = false;
+                }
+            } else {
+                pbRec = new Recognizer(loadedModel, 16000.0f);
+                paRec = new Recognizer(loadedModel, 16000.0f);
+                grammarActive = false;
+            }
+            try {
+                pbRec.setWords(true);
+                paRec.setWords(true);
+            } catch (Throwable ignored) {}
 
             this.playbackRecognizer = pbRec;
             this.pausedRecognizer = paRec;
             this.ready = true;
-            this.status = "TR-Tam";
-            Log.i(TAG, "Vosk Turkish full-vocab dual recognizers ready at " + modelDir.getAbsolutePath());
+            this.status = grammarActive ? "TR-Akıllı" : "TR-Hazır";
+            Log.i(TAG, "Vosk Turkish dual recognizers ready (" + status + ") at " + modelDir.getAbsolutePath());
         } catch (Throwable t) {
             this.ready = false;
             this.status = "HATA";
@@ -298,13 +445,29 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                 if (pkt.playing) {
                     String matchedStop = matchPlaybackStopWord(cleaned, pkt.ownSpokenText);
                     if (!matchedStop.isEmpty()) {
-                        partialStopStreak = isFinal ? 2 : (partialStopStreak + 1);
-                        if (partialStopStreak >= 2) {
-                            Log.i(TAG, "Vosk PLAYBACK STOP matched [" + matchedStop + "] from '" + cleaned + "' (final=" + isFinal + ")");
+                        if (isFinal) {
+                            double conf = extractWordConfidence(jsonStr, matchedStop);
+                            if (conf >= MIN_STOP_CONF) {
+                                Log.i(TAG, "Vosk PLAYBACK STOP final [" + matchedStop + "] conf=" + conf + " raw='" + cleaned + "'");
+                                partialStopStreak = 0;
+                                pbRec.reset();
+                                queue.clear();
+                                callback.onCommandDetected("dur", cleaned);
+                            } else {
+                                Log.i(TAG, "Vosk rejected low-conf stop [" + matchedStop + "] conf=" + conf);
+                                partialStopStreak = 0;
+                            }
+                        } else if (isPureStopCommand(cleaned)) {
+                            partialStopStreak++;
+                            if (partialStopStreak >= 2) {
+                                Log.i(TAG, "Vosk PLAYBACK STOP partial [" + matchedStop + "] raw='" + cleaned + "'");
+                                partialStopStreak = 0;
+                                pbRec.reset();
+                                queue.clear();
+                                callback.onCommandDetected("dur", cleaned);
+                            }
+                        } else {
                             partialStopStreak = 0;
-                            pbRec.reset();
-                            queue.clear();
-                            callback.onCommandDetected("dur", cleaned);
                         }
                     } else {
                         partialStopStreak = 0;
@@ -312,10 +475,13 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                 } else if (pkt.paused) {
                     String matchedResume = matchPausedResumeWord(cleaned);
                     if (!matchedResume.isEmpty()) {
-                        Log.i(TAG, "Vosk PAUSED RESUME matched [" + matchedResume + "] from '" + cleaned + "' (final=" + isFinal + ")");
-                        paRec.reset();
-                        queue.clear();
-                        callback.onCommandDetected("devam et", cleaned);
+                        boolean ok = !isFinal || extractWordConfidence(jsonStr, matchedResume) >= MIN_RESUME_CONF;
+                        if (ok) {
+                            Log.i(TAG, "Vosk PAUSED RESUME matched [" + matchedResume + "] from '" + cleaned + "' (final=" + isFinal + ")");
+                            paRec.reset();
+                            queue.clear();
+                            callback.onCommandDetected("devam et", cleaned);
+                        }
                     }
                 }
             } catch (InterruptedException ie) {

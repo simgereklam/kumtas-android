@@ -77,7 +77,7 @@ public final class ConversationController {
     private volatile State state = State.STOPPED;
     private volatile boolean greeted = false;
     private volatile boolean pendingBargeInVerify = false;
-    private volatile boolean wakeWordOnly = true;
+    private volatile boolean wakeWordOnly = false;
     private volatile long activeListenUntilMs = 0L;
     private volatile long standbySttBackoffUntilMs = 0L;
     private volatile int consecutiveRejectedStandby = 0;
@@ -586,26 +586,49 @@ public final class ConversationController {
             }
         }
 
-        // Check if user addressed "Yakut" explicitly (works in both PAUSED_MUTED and IDLE_LISTENING!)
+        // Check if user addressed "Yakut" explicitly (optional!) OR issued an explicit page command ("kurumsal", "kurumsal sayfasını aç", etc.)
         CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
+        String candidateText = wake.matched ? wake.remainder : rawText;
+        String directPage = matchNavigationPage(candidateText);
+        boolean isDirectPageCmd = directPage != null && isExplicitPageCommand(candidateText);
+
         if (paused) {
+            if (isDirectPageCmd) {
+                ui.onPartialHeard(rawText);
+                submitUserQuestion(candidateText);
+                return;
+            }
             if (wake.matched && !wake.remainder.isEmpty()) {
                 ui.onPartialHeard(rawText);
                 submitUserQuestion(wake.remainder);
+                return;
+            }
+            // When wakeWordOnly is OFF (default), allow asking a fresh question directly while paused too!
+            if (!wakeWordOnly && CommandParser.normalize(rawText).length() >= 5) {
+                ui.onPartialHeard(rawText);
+                submitUserQuestion(rawText);
                 return;
             }
             Log.i(TAG, "Paused — ignored non-command: " + rawText);
             return;
         }
 
-        if (SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 1500L) {
+        if (SystemClock.elapsedRealtime() - lastPlaybackEndedMs < 2500L) {
             if (!ownText.isEmpty() && CommandParser.isLikelySelfEcho(rawText, ownText)) {
                 return;
             }
         }
 
-        // Strict Wake-Word Gate: ignore ALL outside / TV speech unless "Yakut" is spoken
-        // (or user just called "Yakut" / tapped "Konuş" for a single question turn).
+        // Explicit page commands ("kurumsal", "kurumsal sayfasını aç", "projelerimiz", etc.) NEVER require "Yakut"!
+        if (isDirectPageCmd) {
+            consecutiveRejectedStandby = 0;
+            standbySttBackoffUntilMs = 0L;
+            ui.onPartialHeard(rawText);
+            submitUserQuestion(candidateText);
+            return;
+        }
+
+        // Optional Wake-Word Gate (only active if user explicitly toggled "İsim: AÇIK")
         if (!isActiveListenWindowOpen()) {
             if (!wake.matched) {
                 consecutiveRejectedStandby++;
@@ -620,11 +643,9 @@ public final class ConversationController {
             standbySttBackoffUntilMs = 0L;
             ui.onPartialHeard(rawText);
             if (wake.remainder.isEmpty()) {
-                // User explicitly called "Yakut" (Whisper-verified) -> greet & listen for their 1 question!
                 openActiveListenTurn(true);
                 return;
             }
-            // Check if the remainder after "Yakut" is itself a command (e.g. "Yakut konuş ...")
             CommandParser.ParsedCommand subCmd = CommandParser.parse(wake.remainder, false, false, false, "");
             if (subCmd.action == CommandParser.Action.SPEAK && !subCmd.remainder.isEmpty()) {
                 submitUserQuestion(subCmd.remainder);
@@ -645,7 +666,7 @@ public final class ConversationController {
         consecutiveRejectedStandby = 0;
         standbySttBackoffUntilMs = 0L;
 
-        // Active 1-turn window (after calling "Yakut" or tapping "Konuş"): strip optional "Yakut" prefix and answer
+        // Open conversation mode (default): strip optional "Yakut" prefix if present and answer naturally
         String question = wake.matched ? wake.remainder : rawText;
         if (wake.matched && question.isEmpty()) {
             openActiveListenTurn(true);
@@ -671,11 +692,31 @@ public final class ConversationController {
             "(?<![\\p{L}\\p{N}_])ha\\s+o\\s+duru(?![\\p{L}\\p{N}_])",
             ANDROID_UNICODE_CI
     );
+    private static final Pattern KURUMSAL_SPLIT_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])kurum\\s+sal(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
+    private static final Pattern PROJE_SPLIT_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])proje\\s+ler(imiz)?(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
+    private static final Pattern HIZMET_SPLIT_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])hizmet\\s+ler(imiz)?(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
+    private static final Pattern MALZEME_SPLIT_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])malzeme\\s+ler(imiz)?(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
+    private static final Pattern BOLGE_SPLIT_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])b[oö]lge\\s+ler(imiz)?(?![\\p{L}\\p{N}_])",
+            ANDROID_UNICODE_CI
+    );
 
     /**
-     * Repairs common Whisper Turkish phonetic misspellings of the proper noun "Kumtaş"
-     * (e.g. "Komutaj inşaat" -> "Kumtaş İnşaat") so local 0ms knowledge matching and /chat
-     * recognize the company reliably.
+     * Repairs common Whisper Turkish phonetic misspellings and word splits
+     * (e.g. "Komutaj inşaat" -> "Kumtaş İnşaat", "kurum sal" -> "kurumsal") so local 0ms
+     * page navigation, knowledge matching, and /chat recognize commands reliably.
      */
     public static String repairKumtasTranscript(String rawText) {
         if (rawText == null || rawText.isEmpty()) return "";
@@ -683,6 +724,11 @@ public final class ConversationController {
             String fixed = KUMTAS_MISHEAR_PATTERN.matcher(rawText).replaceAll("Kumtaş");
             fixed = BILGI_VAR_PATTERN.matcher(fixed).replaceAll("bilgi ver");
             fixed = HAVA_DURUMU_MISHEAR_PATTERN.matcher(fixed).replaceAll("hava durumu");
+            fixed = KURUMSAL_SPLIT_PATTERN.matcher(fixed).replaceAll("kurumsal");
+            fixed = PROJE_SPLIT_PATTERN.matcher(fixed).replaceAll("projeler$1");
+            fixed = HIZMET_SPLIT_PATTERN.matcher(fixed).replaceAll("hizmetler$1");
+            fixed = MALZEME_SPLIT_PATTERN.matcher(fixed).replaceAll("malzemeler$1");
+            fixed = BOLGE_SPLIT_PATTERN.matcher(fixed).replaceAll("bölgeler$1");
             return fixed.trim();
         } catch (Throwable ignored) {
             return rawText.trim();
@@ -753,8 +799,13 @@ public final class ConversationController {
         ui.onChatMessage(true, question);
 
         String matchedPage = matchNavigationPage(question);
-        if (matchedPage != null && isExplicitPageCommand(question)) {
+        boolean explicitPage = matchedPage != null && isExplicitPageCommand(question);
+        if (explicitPage) {
             ui.onNavigatePage(matchedPage);
+            if ("sohbet.html".equals(matchedPage)) {
+                enterIdleState();
+                return;
+            }
         }
 
         // 1. Instant 0ms local match against 198 bundled Emel studio MP3 recordings
@@ -770,7 +821,7 @@ public final class ConversationController {
             return;
         }
 
-        if (matchedPage != null && isExplicitPageCommand(question)) {
+        if (explicitPage) {
             String pageKey = topicKeyForPagePath(matchedPage);
             String pagePhrase = knowledgeBase.getPhrase(pageKey, "");
             if (!pagePhrase.isEmpty()) {
@@ -838,6 +889,7 @@ public final class ConversationController {
         String n = CommandParser.normalize(rawQuestion);
         if (n.contains("hava")) return null;
 
+        if (n.contains("sohbet")) return "sohbet.html";
         if (n.contains("ana sayfa") || n.contains("anasayfa") || n.contains("eve don")) return "index.html";
         if (n.contains("kurumsal") || n.contains("hakkinizda") || n.contains("hakkimizda")) return "kurumsal.html";
 
@@ -851,7 +903,7 @@ public final class ConversationController {
         if (n.contains("yenibosna")) return "yenibosna-kentsel-donusum.html";
         if (n.contains("zeytinburnu")) return "zeytinburnu-kentsel-donusum.html";
 
-        if (n.contains("projeler") || n.contains("referans")) return "projelerimiz.html";
+        if (n.contains("proje") || n.contains("referans")) return "projelerimiz.html";
         if (n.contains("malzeme") || n.contains("asansor") || n.contains("pimapen") || n.contains("kombi") || n.contains("demir") || n.contains("beton")) {
             return "malzeme-listesi.html";
         }
@@ -862,12 +914,12 @@ public final class ConversationController {
         if (n.contains("iletisim") || n.contains("adres") || n.contains("telefon") || n.contains("whatsapp") || n.contains("kesif")) {
             return "iletisim.html";
         }
-        if (n.contains("hizmetler") || n.contains("karot")) return "hizmetlerimiz.html";
-        if (n.contains("bolgeler") || n.contains("hangi ilce")) return "bolgeler.html";
+        if (n.contains("hizmet") || n.contains("karot")) return "hizmetlerimiz.html";
+        if (n.contains("bolge") || n.contains("hangi ilce")) return "bolgeler.html";
         if (n.contains("sik sorulan") || n.equals("sss") || n.contains("6306") || n.contains("sorular")) {
             return "sss.html";
         }
-        if (n.contains("kentsel donusum") || n.contains("kentsel donusme") || n.contains("yarisi bizden") || n.contains("kira yardim")) {
+        if (n.contains("kentsel donus") || n.contains("yarisi bizden") || n.contains("kira yardim")) {
             return "kentsel-donusum.html";
         }
         return null;
@@ -887,13 +939,22 @@ public final class ConversationController {
         return clean;
     }
 
-    private static boolean isExplicitPageCommand(String rawQuestion) {
+    private static final Pattern PAGE_ACTION_WORDS = Pattern.compile(
+            "(?:^|\\s)(?:sayfa[a-z]*|ac|acin|acarmisin|acar misin|git|goster|gosterir misin|don)(?:$|\\s)"
+    );
+
+    public static boolean isExplicitPageCommand(String rawQuestion) {
         String n = CommandParser.normalize(rawQuestion);
-        return n.contains("sayfa") || n.contains("ac") || n.contains("git") || n.contains("goster")
-                || n.equals("ana sayfa") || n.equals("anasayfa")
-                || n.equals("kurumsal") || n.equals("projelerimiz") || n.equals("hizmetlerimiz")
-                || n.equals("bolgeler") || n.equals("bolgelerimiz") || n.equals("malzemeler")
-                || n.equals("imar plani") || n.equals("sss") || n.equals("iletisim") || n.equals("basvuru");
+        return PAGE_ACTION_WORDS.matcher(n).find()
+                || n.equals("ana sayfa") || n.equals("anasayfa") || n.equals("sohbet")
+                || n.equals("kurumsal") || n.equals("hakkimizda") || n.equals("hakkinizda")
+                || n.equals("proje") || n.equals("projeler") || n.equals("projelerimiz")
+                || n.equals("kentsel donusum")
+                || n.equals("hizmet") || n.equals("hizmetler") || n.equals("hizmetlerimiz")
+                || n.equals("bolge") || n.equals("bolgeler") || n.equals("bolgelerimiz")
+                || n.equals("malzeme") || n.equals("malzemeler") || n.equals("malzemelerimiz")
+                || n.equals("imar plani") || n.equals("sss") || n.equals("sik sorulan sorular")
+                || n.equals("iletisim") || n.equals("basvuru");
     }
 
     private byte[] fetchBundledOrLiveMp3(String phrase) throws Exception {

@@ -188,13 +188,13 @@ public class MainActivity extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView appTitle = new TextView(this);
-        appTitle.setText("KUMTAŞ · YAKUT v8.4");
+        appTitle.setText("KUMTAŞ · YAKUT v8.5");
         appTitle.setTextColor(Color.WHITE);
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
         titleRow.addView(appTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button btnWakeToggle = createPillButton("İsim: AÇIK", COLOR_GREEN, Color.WHITE);
+        Button btnWakeToggle = createPillButton("İsim: KAPALI", 0xFF334E6E, Color.WHITE);
         btnWakeToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         btnWakeToggle.setPadding(dp(8), dp(4), dp(8), dp(4));
         btnWakeToggle.setMinimumHeight(dp(28));
@@ -435,6 +435,7 @@ public class MainActivity extends Activity {
     private static String mapPagePathToTab(String pagePath) {
         if (pagePath == null) return KumtasPagesView.TAB_HOME;
         String p = pagePath.toLowerCase();
+        if (p.contains("sohbet")) return KumtasPagesView.TAB_CHAT;
         if (p.contains("projeler")) return KumtasPagesView.TAB_PROJECTS;
         if (p.contains("kurumsal")) return KumtasPagesView.TAB_CORPORATE;
         if (p.contains("malzeme")) return KumtasPagesView.TAB_MATERIALS;
