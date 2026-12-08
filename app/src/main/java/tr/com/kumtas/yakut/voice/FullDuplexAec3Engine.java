@@ -56,8 +56,8 @@ public final class FullDuplexAec3Engine {
     private static final int FRAME_16K = 160;   // 10.0 ms @ 16 kHz
     private static final int FRAME_48K = 480;   // 10.0 ms @ 48 kHz
     private static final int PREFILL_FRAMES = 8; // 80 ms rock-solid cushion -> zero AudioTrack underruns!
-    private static final int PRE_ROLL_FRAMES = 32; // 320 ms rolling clean pre-roll
-    private static final int BARGE_PREROLL_FRAMES = 28; // 280 ms pre-roll for barge-in onset
+    private static final int PRE_ROLL_FRAMES = 54; // 540 ms rolling clean pre-roll
+    private static final int BARGE_PREROLL_FRAMES = 50; // 500 ms pre-roll preserves full onset of "dur"/"sus"/"kurumsal"
     private static final int FADE_SAMPLES_16K = 80; // 5 ms click-free fade-in
     private static final int SENTENCE_GAP_TICKS = 10; // 100 ms natural breath between sentences
     private static final int TAIL_FLUSH_TICKS = 6; // 60 ms tail before notifying natural end
@@ -142,13 +142,10 @@ public final class FullDuplexAec3Engine {
     private int fadeInRemaining = 0;
     private volatile String currentSpokenText = "";
     private volatile boolean externalPausedFlag = false;
-    private volatile boolean wakeWordStandby = true;
+    private volatile boolean wakeWordStandby = false;
     private volatile long suppressSpeechUntilMs = 0L;
 
     private SileroVadWrapper sileroVad;
-    private VoskCommandRecognizer voskRecognizer;
-    private volatile String pendingVoskCommand = null;
-    private volatile String pendingVoskRaw = "";
 
     public FullDuplexAec3Engine(Context context, Listener listener) {
         this.appContext = context.getApplicationContext();
@@ -202,10 +199,6 @@ public final class FullDuplexAec3Engine {
             if (sileroVad != null) {
                 try { sileroVad.close(); } catch (Exception ignored) {}
                 sileroVad = null;
-            }
-            if (voskRecognizer != null) {
-                try { voskRecognizer.close(); } catch (Exception ignored) {}
-                voskRecognizer = null;
             }
         });
         audioThread.shutdown();
@@ -310,12 +303,6 @@ public final class FullDuplexAec3Engine {
         if (sileroVad == null) {
             sileroVad = new SileroVadWrapper(appContext);
         }
-        if (voskRecognizer == null) {
-            voskRecognizer = new VoskCommandRecognizer(appContext, (command, rawText) -> {
-                pendingVoskRaw = rawText == null ? "" : rawText;
-                pendingVoskCommand = command;
-            });
-        }
     }
 
     private Mp3Decoder.DecodedAudio loadSentenceAudio(String sentence, AudioFetcher fetcher, long token) {
@@ -377,8 +364,6 @@ public final class FullDuplexAec3Engine {
 
             try {
                 // 1. Initialize Google WebRTC C++ AEC3 (16 kHz, mono, 10ms = 160 samples)
-                // Default delay = 65 blocks (260ms) matching real Android USAGE_MEDIA speakerphone latency;
-                // let AEC3's internal matched-filter delay estimator track freely without forcing resets.
                 try {
                     aecConfig = Aec3_jvmKt.createAec3Config();
                     aecConfig.setDelayDefaultDelay(65);
@@ -439,10 +424,6 @@ public final class FullDuplexAec3Engine {
                 if (sileroVad != null) {
                     sileroVad.resetState();
                 }
-                if (voskRecognizer != null) {
-                    voskRecognizer.requestReset();
-                }
-                pendingVoskCommand = null;
 
                 // Start microphone FIRST and discard 3 warm-up frames (~30ms) so ADC DMA is streaming steadily,
                 // THEN pre-fill 80ms silence and start speaker — prevents cold-start AudioTrack underrun stutters!
@@ -459,10 +440,9 @@ public final class FullDuplexAec3Engine {
                 speaker.play();
 
                 final boolean fAecReady = aec3Ready;
-                final boolean fVoskVadReady = (sileroVad != null && sileroVad.isReady())
-                        || (voskRecognizer != null && voskRecognizer.isReady());
+                final boolean fVadReady = sileroVad != null && sileroVad.isReady();
                 final String fNote = aecNote;
-                eventExecutor.execute(() -> listener.onEngineStarted(fAecReady, fVoskVadReady, fNote));
+                eventExecutor.execute(() -> listener.onEngineStarted(fAecReady, fVadReady, fNote));
 
                 // Reusable real-time buffers (zero per-frame heap churn!)
                 short[] micRaw16k = new short[FRAME_16K];
@@ -473,21 +453,9 @@ public final class FullDuplexAec3Engine {
                 float[] rawNorm = new float[FRAME_16K];
                 float[] cleanNorm = new float[FRAME_16K];
 
-                // 320ms rolling pre-roll ring buffer
+                // 540ms rolling pre-roll ring buffer
                 float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
                 int preRollWrite = 0;
-
-                // Vosk playback voice-gate + 120ms pre-roll + adaptive AGC buffers (zero per-frame allocations)
-                float[] voskPreBuf = new float[FRAME_16K * 12];
-                float[] voskBoostBuf = new float[FRAME_16K];
-                float[] voskZeroFrame = new float[FRAME_16K];
-                for (int i = 0; i < FRAME_16K; i++) {
-                    voskZeroFrame[i] = ((i & 1) == 0) ? 1e-4f : -1e-4f;
-                }
-                boolean voskGateOpen = false;
-                int voskGateHoldFrames = 0;
-                int voskSilenceResetFrames = 0;
-                float voskAgcGain = 3.5f;
 
                 // Utterance buffer (up to 6.5s for full natural Turkish questions)
                 float[] uttBuf = new float[CAPTURE_RATE * 6 + CAPTURE_RATE / 2];
@@ -497,21 +465,23 @@ public final class FullDuplexAec3Engine {
                 float uttPeakRms = 0f;
                 int speechStartFrames = 0;
                 int trailingSilenceFrames = 0;
+                long bargeTriggeredAtMs = 0L;
 
-                BargeInDetector bargeIn = new BargeInDetector();
+                // Production 4-gate room-adaptive LiveBargeInDetector (30ms frame accumulator = 3 x 10ms)
+                LiveBargeInDetector liveBargeIn = new LiveBargeInDetector();
+                int bargeSubCount = 0;
+                double bargeSumSqClean = 0.0;
+                double bargeSumSqRef = 0.0;
+                double bargeSumSqRaw = 0.0;
+
                 float idleNoiseFloor = 0.004f;
-                float recentCleanPeakRms = 0f;
                 float dcPrevX = 0f;
                 float dcPrevY = 0f;
                 short prevRenderSample = 0;
 
                 boolean prevAudioPlaying = false;
-                boolean prevAecLocked = false;
                 long lastAudioActiveMs = 0L;
-                long pausedAtMs = 0L;
-                long lastVoskFireMs = 0L;
                 double aecErleDb = 0.0;
-                double aecErlDb = 0.0;
                 int aecDelayMs = 0;
 
                 long frameCounter = 0L;
@@ -541,7 +511,7 @@ public final class FullDuplexAec3Engine {
                         if (pendingRewindOnPause) {
                             pendingRewindOnPause = false;
                             if (activeJob != null && activeJob.currentPcm != null) {
-                                int rewindSamples = queued16k + 1600; // unplayed track buffer + 100ms word onset
+                                int rewindSamples = queued16k + 2400; // unplayed track buffer + 150ms word onset
                                 activeJob.samplePos16k = Math.max(0, activeJob.samplePos16k - rewindSamples);
                             }
                         }
@@ -592,7 +562,6 @@ public final class FullDuplexAec3Engine {
                         sumSqRender += (r / 32768.0) * (r / 32768.0);
                         sumSqRaw += hp * hp;
                     }
-                    float renderRms = (float) Math.sqrt(sumSqRender / FRAME_16K);
                     float rawRms = (float) Math.sqrt(sumSqRaw / FRAME_16K);
 
                     if (aec3Ready && aecControl != null) {
@@ -613,7 +582,6 @@ public final class FullDuplexAec3Engine {
 
                         if (frameCounter % 25 == 0) {
                             Aec3Metrics m = aecControl.getMetrics();
-                            aecErlDb = m.getEchoReturnLoss();
                             aecErleDb = m.getEchoReturnLossEnhancement();
                             aecDelayMs = m.getDelayMs();
                         }
@@ -643,12 +611,6 @@ public final class FullDuplexAec3Engine {
                     float cleanRms = (float) Math.sqrt(sumSqClean / FRAME_16K);
                     float cleanZcr = (float) zeroCrossings / (float) FRAME_16K;
 
-                    boolean aecLockedNow = bargeIn.isAecSessionLocked();
-                    if (aecLockedNow && !prevAecLocked) {
-                        prevAecLocked = true;
-                        recentCleanPeakRms = 0f;
-                    }
-
                     if (now - lastMeterMs >= 90L) {
                         lastMeterMs = now;
                         final float lvl = Math.min(1.0f, cleanRms * 14.0f);
@@ -659,16 +621,13 @@ public final class FullDuplexAec3Engine {
                     boolean pausedNow = isPaused() || externalPausedFlag;
                     if (audioPlayingNow != prevAudioPlaying) {
                         prevAudioPlaying = audioPlayingNow;
-                        pendingVoskCommand = null;
-                        voskGateOpen = false;
-                        voskGateHoldFrames = 0;
-                        voskSilenceResetFrames = 0;
-                        voskAgcGain = 3.5f;
-                        if (sileroVad != null) sileroVad.resetState();
-                        if (voskRecognizer != null) voskRecognizer.requestReset();
+                        bargeSubCount = 0;
+                        bargeSumSqClean = 0.0;
+                        bargeSumSqRef = 0.0;
+                        bargeSumSqRaw = 0.0;
                         if (audioPlayingNow) {
-                            recentCleanPeakRms = 0f;
-                            bargeIn.onPlaybackStarted(now);
+                            liveBargeIn.newReply();
+                            if (sileroVad != null) sileroVad.resetState();
                             if (inUtterance) {
                                 inUtterance = false;
                                 uttFromBargeIn = false;
@@ -678,152 +637,129 @@ public final class FullDuplexAec3Engine {
                             uttPeakRms = 0f;
                             speechStartFrames = 0;
                             trailingSilenceFrames = 0;
-                        } else {
-                            pausedAtMs = now;
-                            recentCleanPeakRms = 0f;
-                            bargeIn.onPlaybackStopped();
-                            // Wipe rolling preRoll so Emel's final echoing syllables NEVER leak into Silero/Whisper!
+                        } else if (!uttFromBargeIn) {
+                            // Natural end of playback or manual pause button: wipe rolling preRoll so Emel's
+                            // final echoing syllables NEVER leak into Silero/Whisper!
+                            // (When uttFromBargeIn == true, we JUST paused to keep recording the user's barge-in!)
+                            if (sileroVad != null) sileroVad.resetState();
                             Arrays.fill(preRoll, 0f);
                             suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
                         }
                     }
 
-                    // Keep AEC3 convergence lock & echo-floor tracker updated every 10ms during playback
-                    if (audioPlayingNow) {
-                        bargeIn.processFrame(cleanRms, rawRms, renderRms, cleanZcr, aecErleDb, aec3Ready, now);
-                        aecLockedNow = bargeIn.isAecSessionLocked();
-                    }
+                    // ---- C1. Production 4-Gate Room-Adaptive LiveBargeInDetector (30ms frames = 3 x 10ms) ----
+                    bargeSumSqClean += sumSqClean;
+                    bargeSumSqRef += sumSqRender;
+                    bargeSumSqRaw += sumSqRaw;
+                    bargeSubCount++;
+                    if (bargeSubCount >= 3) {
+                        double cleanDb30 = LiveBargeInDetector.rmsToDb(Math.sqrt(bargeSumSqClean / 480.0));
+                        double refDb30 = LiveBargeInDetector.rmsToDb(Math.sqrt(bargeSumSqRef / 480.0));
+                        double rawDb30 = LiveBargeInDetector.rmsToDb(Math.sqrt(bargeSumSqRaw / 480.0));
+                        bargeSubCount = 0;
+                        bargeSumSqClean = 0.0;
+                        bargeSumSqRef = 0.0;
+                        bargeSumSqRaw = 0.0;
 
-                    // ---- C1. Ready-Made Vosk Turkish Streaming Commands (Stop: sus/dur/konuşma · Resume: konuş/devam et/anlat) ----
-                    String voskCmd = pendingVoskCommand;
-                    if (voskCmd != null) {
-                        pendingVoskCommand = null;
-                        final String heardRaw = pendingVoskRaw;
-                        if ("dur".equals(voskCmd) && audioPlayingNow && (now - lastVoskFireMs) >= 600L) {
-                            lastVoskFireMs = now;
-                            pauseInternal(false);
-                            pausedAtMs = now;
-                            voskGateOpen = false;
-                            voskGateHoldFrames = 0;
-                            voskSilenceResetFrames = 0;
-                            inUtterance = false;
-                            uttFromBargeIn = false;
-                            uttLen = 0;
-                            uttPeakRms = 0f;
-                            speechStartFrames = 0;
-                            trailingSilenceFrames = 0;
-                            Arrays.fill(preRoll, 0f);
-                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 550L);
-                            if (voskRecognizer != null) voskRecognizer.requestReset();
-                            if (sileroVad != null) sileroVad.resetState();
-                            Log.i(TAG, "Vosk instant PLAYBACK STOP executed (raw='" + heardRaw + "')");
-                            eventExecutor.execute(() -> listener.onKeywordSpotted("dur"));
-                            continue;
-                        } else if ("devam et".equals(voskCmd) && pausedNow && !audioPlayingNow
-                                && (now - pausedAtMs) >= 550L && (now - lastVoskFireMs) >= 600L) {
-                            lastVoskFireMs = now;
-                            voskGateOpen = false;
-                            voskGateHoldFrames = 0;
-                            voskSilenceResetFrames = 0;
-                            inUtterance = false;
-                            uttFromBargeIn = false;
-                            uttLen = 0;
-                            uttPeakRms = 0f;
-                            speechStartFrames = 0;
-                            trailingSilenceFrames = 0;
-                            Arrays.fill(preRoll, 0f);
-                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 450L);
-                            if (voskRecognizer != null) voskRecognizer.requestReset();
-                            if (sileroVad != null) sileroVad.resetState();
-                            Log.i(TAG, "Vosk instant RESUME executed (raw='" + heardRaw + "')");
-                            eventExecutor.execute(() -> listener.onKeywordSpotted("devam et"));
-                            continue;
-                        }
-                    }
-
-                    // Stream clean audio to Vosk off-thread:
-                    // - During playback (after AEC3 lock + grace): ZERO-LAG Soft Expander + Smooth AGC!
-                    //   1) Pure AEC3 echo floor (<= 0.0032) -> exact zeros so Kaldi finalizes "dur"/"sus" immediately (0ms hangover!).
-                    //   2) Soft fricative zone (0.0032..0.0070) -> smooth ramp preserves quiet /s/ in "sus" and /d/ onset in "dur"!
-                    //   3) Active voice (>= 0.0070) -> smooth tanh AGC targeting ~0.24 RMS (immune to echo-floor spikes!).
-                    //   4) After 350ms of pure silence -> in-band soft reset so next command starts spotless.
-                    // - While paused (after 550ms echo tail): untouched raw mic with 1.6x boost for "devam et"/"konuş".
-                    if (voskRecognizer != null && voskRecognizer.isReady()) {
-                        if (audioPlayingNow && aecLockedNow && bargeIn.isPastGrace(now, aecErleDb)) {
-                            final float floorCut = 0.0032f;
-                            final float fullKnee = 0.0070f;
-                            if (cleanRms <= floorCut) {
-                                voskGateOpen = false;
-                                voskAgcGain = voskAgcGain * 0.85f + 3.5f * 0.15f;
-                                if (voskSilenceResetFrames > 0) {
-                                    // Feed immediate pure zeros (0ms hangover!) so Kaldi endpoints "dur"/"sus" right away
-                                    voskRecognizer.feedSamples(voskZeroFrame, FRAME_16K, 1.0f, true, false, currentSpokenText);
-                                    voskSilenceResetFrames++;
-                                    if (voskSilenceResetFrames > 35) {
-                                        voskSilenceResetFrames = 0;
-                                        voskRecognizer.requestSoftReset(true, currentSpokenText);
-                                    }
-                                }
-                            } else {
-                                float frameGain;
-                                if (cleanRms < fullKnee) {
-                                    // Smooth soft-expander ramp preserves /s/ fricatives ("sus") & quiet /d/ onset
-                                    float frac = (cleanRms - floorCut) / (fullKnee - floorCut);
-                                    frameGain = frac * 3.8f;
-                                    voskGateOpen = frac >= 0.45f;
-                                } else {
-                                    voskGateOpen = true;
-                                    float targetGain = Math.max(2.5f, Math.min(7.0f, 0.24f / Math.max(0.014f, cleanRms)));
-                                    voskAgcGain = voskAgcGain * 0.72f + targetGain * 0.28f;
-                                    frameGain = voskAgcGain;
-                                }
-                                voskSilenceResetFrames = 1;
-                                for (int i = 0; i < FRAME_16K; i++) {
-                                    voskBoostBuf[i] = (float) Math.tanh(activeSig[i] * frameGain);
-                                }
-                                voskRecognizer.feedSamples(voskBoostBuf, FRAME_16K, 1.0f, true, false, currentSpokenText);
+                        if (!audioPlayingNow && !inUtterance && now >= suppressSpeechUntilMs) {
+                            liveBargeIn.observeQuiet(cleanDb30);
+                        } else if (audioPlayingNow && aec3Ready) {
+                            if (liveBargeIn.feed(cleanDb30, refDb30, rawDb30)) {
+                                // INSTANT <15ms pause! Keep recording the user in silence (with 500ms pre-roll)
+                                // so Whisper Large v3 Turbo accurately understands "dur"/"sus"/"kurumsal"/any question,
+                                // or seamlessly auto-resumes Emel if it was just a cough/bump!
+                                pauseInternal(true);
+                                int preSamples = FRAME_16K * BARGE_PREROLL_FRAMES;
+                                copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
+                                uttLen = preSamples;
+                                inUtterance = true;
+                                uttFromBargeIn = true;
+                                uttPeakRms = cleanRms;
+                                speechStartFrames = 0;
+                                trailingSilenceFrames = 0;
+                                bargeTriggeredAtMs = now;
+                                if (sileroVad != null) sileroVad.resetState();
+                                eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                                Log.i(TAG, String.format(Locale.US,
+                                        "LiveBargeIn HIT clean=%.1fdB thr=%.1fdB erle=%.1fdB",
+                                        cleanDb30, liveBargeIn.getThresholdDb(), liveBargeIn.getMeasuredErleDb()));
+                                continue;
                             }
-                        } else if (pausedNow && !audioPlayingNow && (now - pausedAtMs) >= 550L) {
-                            voskRecognizer.feedSamples(activeSig, FRAME_16K, 1.6f, false, true, "");
                         }
                     }
 
-                    // Stream pure raw mic audio to ready-made ONNX Silero VAD when Yakut is silent / paused
+                    // Stream pure untouched raw mic audio to ready-made ONNX Silero VAD once echo tail clears
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
-                    if (!audioPlayingNow && now >= suppressSpeechUntilMs && sileroReady) {
+                    if (!audioPlayingNow && !useAecSignal && (inUtterance || now >= suppressSpeechUntilMs) && sileroReady) {
                         sileroVad.feedSamples(activeSig, FRAME_16K);
                     }
 
-                    // ---- Live WebRTC AEC3 + Silero VAD + Vosk TR Telemetry ----
+                    // ---- Live WebRTC AEC3 + Silero VAD + LiveBargeIn Telemetry ----
                     if (now - lastDiagMs >= 260L) {
                         lastDiagMs = now;
                         String vadSt = (sileroVad != null) ? sileroVad.getStatus() : "OFF";
-                        String voskSt = (voskRecognizer != null) ? voskRecognizer.getStatus() : "OFF";
-                        String gateTag = voskGateOpen ? "*" : "";
-                        String heardTag = "";
-                        if (voskRecognizer != null) {
-                            String lh = voskRecognizer.getLastHeard();
-                            if (lh != null && !lh.isEmpty()) {
-                                heardTag = " [" + (lh.length() > 12 ? lh.substring(0, 12) : lh) + "]";
-                            }
-                        }
+                        double dispErle = liveBargeIn.getMeasuredErleDb() > 0.0
+                                ? liveBargeIn.getMeasuredErleDb() : aecErleDb;
                         final String diag = aec3Ready
                                 ? String.format(Locale.US,
-                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | VAD:%s Vosk:%s%s%s",
-                                aecErleDb, aecDelayMs, rawRms, cleanRms, vadSt, voskSt, gateTag, heardTag)
+                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | VAD:%s Eşik:%.0fdB",
+                                dispErle, aecDelayMs, rawRms, cleanRms, vadSt, liveBargeIn.getThresholdDb())
                                 : String.format(Locale.US,
-                                "AEC3:OFF (%s) | Mic:%.3f | VAD:%s Vosk:%s%s%s", aecNote, cleanRms, vadSt, voskSt, gateTag, heardTag);
+                                "AEC3:OFF (%s) | Mic:%.3f | VAD:%s", aecNote, cleanRms, vadSt);
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
-                    // ---- C2. During PLAYBACK: ZERO Whisper API uploads! ----
-                    // Offline Vosk above exclusively handles instant "dur"/"sus"/"yakut" during playback,
-                    // completely eliminating self-voice transcriptions on screen and Groq 429 rate-limit lockouts!
+                    // ---- C2. During PLAYBACK: NEVER run silent C3 segmenter ----
                     if (audioPlayingNow) {
                         continue;
                     }
 
                     if (!inUtterance && now < suppressSpeechUntilMs) {
+                        continue;
+                    }
+
+                    // ---- C2b. Active Barge-In Recording (Emel already paused -> user finishes in pure silence!) ----
+                    if (inUtterance && uttFromBargeIn) {
+                        int copy = Math.min(FRAME_16K, uttBuf.length - uttLen);
+                        if (copy > 0) {
+                            System.arraycopy(activeSig, 0, uttBuf, uttLen, copy);
+                            uttLen += copy;
+                        }
+                        if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
+
+                        boolean speaking;
+                        if (useAecSignal) {
+                            speaking = cleanRms >= 0.0085f;
+                        } else {
+                            speaking = (sileroReady && sileroVad.isSpeechActive())
+                                    || cleanRms >= Math.max(0.009f, idleNoiseFloor * 2.2f);
+                        }
+
+                        if (speaking) {
+                            trailingSilenceFrames = 0;
+                        } else {
+                            trailingSilenceFrames++;
+                        }
+
+                        if (((now - bargeTriggeredAtMs) >= 260L && trailingSilenceFrames >= 30)
+                                || uttLen >= uttBuf.length) {
+                            inUtterance = false;
+                            uttFromBargeIn = false;
+                            eventExecutor.execute(() -> listener.onSpeechActivity(false));
+                            if (sileroVad != null) sileroVad.resetState();
+                            Arrays.fill(preRoll, 0f);
+                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 150L);
+
+                            int trimTail = Math.max(0, (trailingSilenceFrames - 10) * FRAME_16K);
+                            int finalLen = Math.max(0, uttLen - trimTail);
+                            uttLen = 0;
+                            uttPeakRms = 0f;
+                            trailingSilenceFrames = 0;
+
+                            // Always dispatch to ConversationController so empty/noise bumps auto-resume Emel cleanly
+                            final float[] clip = (finalLen >= 1600) ? Arrays.copyOf(uttBuf, finalLen) : new float[0];
+                            eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
+                        }
                         continue;
                     }
 
@@ -845,6 +781,10 @@ public final class FullDuplexAec3Engine {
                                 if (!strictStandby) {
                                     eventExecutor.execute(() -> listener.onSpeechActivity(true));
                                 }
+                            } else if (!vadSpeech) {
+                                idleNoiseFloor = idleNoiseFloor * 0.96f + cleanRms * 0.04f;
+                                if (idleNoiseFloor < 0.0015f) idleNoiseFloor = 0.0015f;
+                                if (idleNoiseFloor > 0.025f) idleNoiseFloor = 0.025f;
                             }
                         } else {
                             int copy = Math.min(FRAME_16K, uttBuf.length - uttLen);
@@ -860,9 +800,8 @@ public final class FullDuplexAec3Engine {
                                 trailingSilenceFrames++;
                             }
 
-                            // Silero VAD already enforces 320ms silence hangover before flipping vadSpeech=false
+                            // Silero VAD already enforces 520ms silence hangover before flipping vadSpeech=false
                             if ((!vadSpeech && trailingSilenceFrames >= 6) || uttLen >= uttBuf.length) {
-                                boolean wasBarge = uttFromBargeIn;
                                 inUtterance = false;
                                 uttFromBargeIn = false;
                                 eventExecutor.execute(() -> listener.onSpeechActivity(false));
@@ -877,7 +816,7 @@ public final class FullDuplexAec3Engine {
                                 float minPeak = strictStandby ? 0.010f : 0.007f;
                                 if (finalLen >= 3520 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
-                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, wasBarge));
+                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, false));
                                 }
                             }
                         }
@@ -925,9 +864,7 @@ public final class FullDuplexAec3Engine {
                                 trailingSilenceFrames++;
                             }
 
-                            int endSilenceFrames = uttFromBargeIn ? 26 : 32;
-                            if (trailingSilenceFrames >= endSilenceFrames || uttLen >= uttBuf.length) {
-                                boolean wasBarge = uttFromBargeIn;
+                            if (trailingSilenceFrames >= 32 || uttLen >= uttBuf.length) {
                                 inUtterance = false;
                                 uttFromBargeIn = false;
                                 eventExecutor.execute(() -> listener.onSpeechActivity(false));
@@ -942,7 +879,7 @@ public final class FullDuplexAec3Engine {
                                 float minPeak = strictStandby ? 0.014f : 0.010f;
                                 if (finalLen >= 3520 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
-                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, wasBarge));
+                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, false));
                                 }
                             }
                         }

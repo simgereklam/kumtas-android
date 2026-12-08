@@ -1,0 +1,143 @@
+package tr.com.kumtas.yakut.voice;
+
+import org.junit.Test;
+
+import tr.com.kumtas.yakut.ConversationController;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class LiveBargeInDetectorTest {
+
+    @Test
+    public void neverFalseTriggersOnLoudEmelEchoWithRedmiTelemetry() {
+        LiveBargeInDetector det = new LiveBargeInDetector();
+        // 300ms quiet room learning (~0.002 RMS = -54 dBFS)
+        for (int i = 0; i < 10; i++) {
+            det.observeQuiet(LiveBargeInDetector.rmsToDb(0.002));
+        }
+
+        // 3 seconds of loud Emel speech (render=-17 dBFS, raw=-15 dBFS, post-AEC3=-52..-46 dBFS)
+        for (int i = 0; i < 100; i++) {
+            double cleanRms = (i % 7 == 0) ? 0.005 : 0.002;
+            boolean hit = det.feed(
+                    LiveBargeInDetector.rmsToDb(cleanRms),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.18)
+            );
+            assertFalse("Emel echo frame " + i + " must never self-trigger barge-in", hit);
+        }
+        assertTrue(det.isCancelling());
+    }
+
+    @Test
+    public void triggersWithin120msWhenUserSaysDurOrSusOverEmel() {
+        LiveBargeInDetector det = new LiveBargeInDetector();
+        for (int i = 0; i < 10; i++) {
+            det.observeQuiet(LiveBargeInDetector.rmsToDb(0.002));
+        }
+        // 600ms normal Emel speech so AEC3 coupling & ERLE settle
+        for (int i = 0; i < 20; i++) {
+            assertFalse(det.feed(
+                    LiveBargeInDetector.rmsToDb(0.0025),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.18)
+            ));
+        }
+
+        // User says "dur" or "sus" over Emel (post-AEC3 jumps to 0.030 = -30.5 dBFS)
+        boolean fired = false;
+        int framesUntilFire = 0;
+        for (int i = 1; i <= 6; i++) {
+            boolean hit = det.feed(
+                    LiveBargeInDetector.rmsToDb(0.030),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.20)
+            );
+            if (hit) {
+                fired = true;
+                framesUntilFire = i;
+                break;
+            }
+        }
+        assertTrue("User voice over Emel must trigger barge-in", fired);
+        assertEquals("Should trigger right at 4 x 30ms = 120ms", 4, framesUntilFire);
+    }
+
+    @Test
+    public void failSafeBlocksBargeInWhenAec3IsNotCancelling() {
+        LiveBargeInDetector det = new LiveBargeInDetector();
+        for (int i = 0; i < 10; i++) {
+            det.observeQuiet(LiveBargeInDetector.rmsToDb(0.002));
+        }
+        // Unconverged AEC3 (raw=-16 dBFS, clean=-18 dBFS -> ERLE only 2 dB < 10 dB!)
+        for (int i = 0; i < 40; i++) {
+            boolean hit = det.feed(
+                    LiveBargeInDetector.rmsToDb(0.12),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.16)
+            );
+            assertFalse("Must never fire when AEC3 ERLE < 10 dB", hit);
+        }
+        assertFalse(det.isCancelling());
+    }
+
+    @Test
+    public void coldStartWith316msDelayNeverFalseTriggersThenDetectsBargeIn() {
+        LiveBargeInDetector det = new LiveBargeInDetector();
+        for (int i = 0; i < 10; i++) {
+            det.observeQuiet(LiveBargeInDetector.rmsToDb(0.002));
+        }
+        // Frames 1..10 (0..300ms): Emel starts speaking, sound hasn't arrived at mic yet (316ms delay)
+        for (int i = 0; i < 10; i++) {
+            assertFalse(det.feed(
+                    LiveBargeInDetector.rmsToDb(0.002),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.002)
+            ));
+        }
+        // Frames 11..18 (330..540ms): Sound arrives, AEC3 still converging (ERLE ~ 2 dB) -> must NOT false-trigger!
+        for (int i = 0; i < 8; i++) {
+            assertFalse(det.feed(
+                    LiveBargeInDetector.rmsToDb(0.12),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.16)
+            ));
+        }
+        // Frames 19..35: AEC3 locks (post-AEC3 drops to 0.002) -> ERLE learned, zero false trigger
+        for (int i = 0; i < 17; i++) {
+            assertFalse(det.feed(
+                    LiveBargeInDetector.rmsToDb(0.002),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.18)
+            ));
+        }
+        assertTrue(det.isCancelling());
+
+        // Now user says "sus" -> triggers in 120ms (4 frames)!
+        boolean hit = false;
+        for (int i = 1; i <= 4; i++) {
+            hit = det.feed(
+                    LiveBargeInDetector.rmsToDb(0.032),
+                    LiveBargeInDetector.rmsToDb(0.14),
+                    LiveBargeInDetector.rmsToDb(0.20)
+            );
+        }
+        assertTrue(hit);
+    }
+
+    @Test
+    public void directPageNavigationAndRepairWorkWithoutYakut() {
+        assertEquals("kurumsal.html", ConversationController.matchNavigationPage("kurumsal"));
+        assertTrue(ConversationController.isExplicitPageCommand("kurumsal"));
+        assertEquals("kurumsal.html", ConversationController.matchNavigationPage("kurumsal sayfasını aç"));
+        assertTrue(ConversationController.isExplicitPageCommand("kurumsal sayfasını aç"));
+        assertEquals("projelerimiz.html", ConversationController.matchNavigationPage("proje"));
+        assertTrue(ConversationController.isExplicitPageCommand("proje"));
+        assertEquals("sohbet.html", ConversationController.matchNavigationPage("sohbet"));
+        assertTrue(ConversationController.isExplicitPageCommand("sohbet"));
+        assertEquals("kurumsal", ConversationController.repairKumtasTranscript("kurum sal"));
+        assertEquals("projelerimiz", ConversationController.repairKumtasTranscript("proje lerimiz"));
+    }
+}
