@@ -2,6 +2,58 @@ plugins {
     id 'com.android.application'
 }
 
+// Download official sherpa-onnx static-link-onnxruntime Android AAR (avoids libonnxruntime.so clash with Silero VAD)
+def sherpaAarVersion = '2.0.3'
+def sherpaAarFile = file("${projectDir}/build/sherpa-deps/sherpa-onnx-static-link-onnxruntime-${sherpaAarVersion}.aar")
+def sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaAarVersion}/sherpa-onnx-static-link-onnxruntime-${sherpaAarVersion}.aar"
+
+if (!sherpaAarFile.exists() || sherpaAarFile.length() < 10_000_000L) {
+    sherpaAarFile.parentFile.mkdirs()
+    def tmpAar = file("${sherpaAarFile.absolutePath}.tmp")
+    def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmpAar.absolutePath, sherpaAarUrl)
+            .inheritIO()
+            .start()
+    def exitCode = proc.waitFor()
+    if (exitCode != 0 || !tmpAar.exists() || tmpAar.length() < 10_000_000L) {
+        tmpAar.delete()
+        throw new GradleException("Failed to download sherpa-onnx Android AAR from ${sherpaAarUrl} (exit=${exitCode})")
+    }
+    tmpAar.renameTo(sherpaAarFile)
+}
+
+def sedaAssetsDir = layout.buildDirectory.dir('generated/seda-assets')
+
+tasks.register('bundleSedaTurkishModel') {
+    def outDir = sedaAssetsDir.map { it.dir('seda-tr') }
+    outputs.dir(outDir)
+    doLast {
+        def dir = outDir.get().asFile
+        dir.mkdirs()
+        def base = 'https://huggingface.co/atasoglu/seda-v0.2-tiny/resolve/main'
+        def filesMap = [
+            'encoder.int8.onnx': "${base}/c16/encoder.int8.onnx",
+            'decoder.onnx'     : "${base}/c16/decoder.onnx",
+            'joiner.int8.onnx' : "${base}/c16/joiner.int8.onnx",
+            'tokens.txt'       : "${base}/tokens.txt",
+        ]
+        filesMap.each { localName, remoteUrl ->
+            def target = new File(dir, localName)
+            if (!target.exists() || target.length() < 1000L) {
+                def tmp = new File(dir, localName + '.tmp')
+                def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmp.absolutePath, remoteUrl)
+                        .inheritIO()
+                        .start()
+                def code = proc.waitFor()
+                if (code != 0 || !tmp.exists() || tmp.length() < 1000L) {
+                    tmp.delete()
+                    throw new GradleException("Failed to download Seda Turkish model file ${remoteUrl} (exit=${code})")
+                }
+                tmp.renameTo(target)
+            }
+        }
+    }
+}
+
 android {
     namespace 'tr.com.kumtas.yakut'
     compileSdk 35
@@ -10,11 +62,17 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 24
         targetSdk 35
-        versionCode 52
-        versionName '9.2-stop-only-playback'
+        versionCode 53
+        versionName '10.0-seda-onnx'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += [sedaAssetsDir]
         }
     }
 
@@ -46,11 +104,15 @@ dependencies {
     implementation 'com.google.ai.edge.litert:litert:2.1.0'
     implementation 'cn.enaium.webrtc:webrtc-aec3-kmp-android:1.0.4-rolling.pRJneQThJ'
     implementation 'com.github.gkonovalov.android-vad:silero:2.0.10'
+    implementation files(sherpaAarFile)
     testImplementation 'junit:junit:4.13.2'
 }
 
 tasks.configureEach { task ->
     if (task.name.endsWith('AarMetadata')) {
         task.enabled = false
+    }
+    if (task.name == 'preBuild') {
+        task.dependsOn(tasks.named('bundleSedaTurkishModel'))
     }
 }

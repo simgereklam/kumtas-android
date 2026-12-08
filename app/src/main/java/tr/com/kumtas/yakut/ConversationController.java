@@ -19,6 +19,7 @@ import tr.com.kumtas.yakut.net.YakutApiClient;
 import tr.com.kumtas.yakut.voice.CommandParser;
 import tr.com.kumtas.yakut.voice.FullDuplexAec3Engine;
 import tr.com.kumtas.yakut.voice.KumtasKnowledgeBase;
+import tr.com.kumtas.yakut.voice.SedaTurkishRecognizer;
 import tr.com.kumtas.yakut.voice.VoiceAudioSession;
 
 /**
@@ -65,6 +66,7 @@ public final class ConversationController {
     private final UiCallbacks ui;
     private final KumtasKnowledgeBase knowledgeBase;
     private final VoiceAudioSession audioSession;
+    private final SedaTurkishRecognizer sedaRecognizer;
     private final FullDuplexAec3Engine duplexEngine;
 
     private final ExecutorService sttExecutor = Executors.newFixedThreadPool(3, r -> new Thread(r, "Yakut-WhisperSTT"));
@@ -95,12 +97,14 @@ public final class ConversationController {
         this.ui = ui;
         this.knowledgeBase = new KumtasKnowledgeBase(context);
         this.audioSession = new VoiceAudioSession(context);
+        this.sedaRecognizer = new SedaTurkishRecognizer(context);
 
         this.duplexEngine = new FullDuplexAec3Engine(context, new FullDuplexAec3Engine.Listener() {
             @Override
             public void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote) {
                 ui.onDiagnostics("AEC3:" + (aec3Ready ? "ON" : "OFF (" + statusNote + ")")
-                        + " | VAD:" + (kwsReady ? "Hazır" : "Yükleniyor") + " BargeIn:ON");
+                        + " | VAD:" + (kwsReady ? "Hazır" : "Yükleniyor")
+                        + " Seda:" + sedaRecognizer.getStatus());
                 // Speak welcome IMMEDIATELY on high-priority fetchExecutor; warm TLS & prefetch AFTER!
                 if (!greeted) {
                     greeted = true;
@@ -149,7 +153,7 @@ public final class ConversationController {
             @Override
             public void onPlaybackResumed() {
                 pendingBargeInVerify = false;
-                setState(State.SPEAKING, "Devam ediyor — araya girebilir veya \"dur\" diyebilirsiniz");
+                setState(State.SPEAKING, "Devam ediyor — durdurmak için \"dur\" veya \"sus\" deyin");
             }
 
             @Override
@@ -177,7 +181,7 @@ public final class ConversationController {
 
             @Override
             public void onDiagnostics(String diagLine) {
-                ui.onDiagnostics(diagLine);
+                ui.onDiagnostics(diagLine + " Seda:" + sedaRecognizer.getStatus());
             }
 
             @Override
@@ -268,6 +272,7 @@ public final class ConversationController {
         stopSession();
         sttExecutor.shutdownNow();
         chatExecutor.shutdownNow();
+        sedaRecognizer.close();
         duplexEngine.release();
     }
 
@@ -400,7 +405,7 @@ public final class ConversationController {
         return false;
     }
 
-    // ---- Whisper Large v3 Turbo STT (/stop-stt) ----
+    // ---- On-Device Seda v0.2-tiny (sherpa-onnx) + Whisper Large v3 Turbo Hybrid STT ----
 
     private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
@@ -426,13 +431,63 @@ public final class ConversationController {
         final long sttStartMs = SystemClock.elapsedRealtime();
 
         sttExecutor.execute(() -> {
+            String sedaClean = "";
             try {
+                // 1. Run on-device atasoglu/seda-v0.2-tiny (sherpa-onnx C++) FIRST (~40-90ms, 100% offline!)
+                boolean sedaReady = sedaRecognizer.isReady();
+                if (sedaReady) {
+                    String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
+                    long sedaMs = SystemClock.elapsedRealtime() - sttStartMs;
+                    sedaClean = repairKumtasTranscript(sedaRaw);
+
+                    // During PLAYBACK: 100% OFFLINE stop-only check (ZERO internet wait, ZERO 429, ZERO self-talking!)
+                    if (triggeredByBargeIn) {
+                        Log.i(TAG, "Seda playback stop-check in " + sedaMs + "ms: " + sedaClean);
+                        handleWhisperText(sedaClean, true, ownAtCapture);
+                        return;
+                    }
+
+                    // Silent / paused post-playback self-echo filter
+                    if (!sedaClean.isEmpty() && !ownAtCapture.isEmpty()
+                            && CommandParser.isLikelySelfEcho(sedaClean, ownAtCapture)) {
+                        Log.i(TAG, "Seda ignored post-playback self-echo (" + sedaMs + "ms): " + sedaClean);
+                        ui.onPartialHeard("");
+                        return;
+                    }
+
+                    // Instant ~50ms offline execution for control commands, direct pages, and bundled Kumtaş knowledge!
+                    if (!sedaClean.isEmpty()) {
+                        State cur = state;
+                        boolean pausedNow = (cur == State.PAUSED_MUTED);
+                        CommandParser.ParsedCommand localCmd = CommandParser.parse(
+                                sedaClean, false, cur == State.SPEAKING || cur == State.THINKING, pausedNow, ownAtCapture);
+                        CommandParser.WakeWordResult localWake = CommandParser.extractWakeWord(sedaClean);
+                        String candidate = localWake.matched ? localWake.remainder : sedaClean;
+                        boolean isDirectPage = matchNavigationPage(candidate) != null && isExplicitPageCommand(candidate);
+                        List<String> bundledHit = (!pausedNow && cur != State.SPEAKING)
+                                ? knowledgeBase.matchQuestion(candidate) : null;
+                        boolean hasBundledHit = bundledHit != null && !bundledHit.isEmpty();
+
+                        if (localCmd.action != CommandParser.Action.NONE || isDirectPage || hasBundledHit) {
+                            if (isActiveListenWindowOpen() || pausedNow) {
+                                ui.onPartialHeard(sedaClean + " (" + sedaMs + "ms · Seda)");
+                            }
+                            Log.i(TAG, "Seda instant local route in " + sedaMs + "ms: " + sedaClean);
+                            handleWhisperText(sedaClean, false, ownAtCapture);
+                            return;
+                        }
+                    }
+                }
+
+                // 2. General open-ended questions (or startup fallback before Seda finishes loading):
+                //    Refine with Whisper Large v3 Turbo, with automatic offline Seda fallback on 429/network error!
                 String text = YakutApiClient.transcribeWhisper(samples16k);
                 long sttMs = SystemClock.elapsedRealtime() - sttStartMs;
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
+                if (clean.isEmpty() && !sedaClean.isEmpty()) {
+                    clean = sedaClean;
+                }
 
-                // For non-barge-in segments, filter immediate post-playback self-echo before showing UI text.
-                // For playback clips, pass directly to handleWhisperText so "dur"/"sus" beats echo checks first!
                 if (!triggeredByBargeIn) {
                     boolean isEcho = !clean.isEmpty() && !ownAtCapture.isEmpty()
                             && CommandParser.isLikelySelfEcho(clean, ownAtCapture);
@@ -453,12 +508,22 @@ public final class ConversationController {
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? "" : e.getMessage();
                 Log.w(TAG, "Whisper /stop-stt error: " + msg);
+                // Seamless offline fallback to Seda transcript whenever Whisper is busy (429) or network hiccups!
+                if (!sedaClean.isEmpty() && !triggeredByBargeIn) {
+                    long totalMs = SystemClock.elapsedRealtime() - sttStartMs;
+                    if (isActiveListenWindowOpen() || state == State.PAUSED_MUTED) {
+                        ui.onPartialHeard(sedaClean + " (" + totalMs + "ms · Seda)");
+                    }
+                    Log.i(TAG, "Fell back to local Seda transcript: " + sedaClean);
+                    handleWhisperText(sedaClean, false, ownAtCapture);
+                    return;
+                }
                 if (!triggeredByBargeIn) {
                     ui.onPartialHeard("");
                 }
                 if (msg.contains("429")) {
                     standbySttBackoffUntilMs = SystemClock.elapsedRealtime() + 8_000L;
-                    ui.onDiagnostics("STT kısa bekleme (ortam sesi yoğun)");
+                    ui.onDiagnostics("STT kısa bekleme (Seda yerel aktif)");
                 } else {
                     ui.onDiagnostics("STT hata: " + msg);
                 }
