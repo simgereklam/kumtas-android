@@ -114,7 +114,7 @@ public final class SileroVadWrapper implements AutoCloseable {
                 VadSilero localVad = vad;
                 if (localVad != null) {
                     if (pendingReset.compareAndSet(true, false)) {
-                        for (int i = 0; i < 12; i++) {
+                        for (int i = 0; i < 24; i++) {
                             localVad.isSpeech(silenceChunk);
                         }
                         speechActive = false;

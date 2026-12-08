@@ -481,6 +481,9 @@ public final class FullDuplexAec3Engine {
                 float[] voskPreBuf = new float[FRAME_16K * 12];
                 float[] voskBoostBuf = new float[FRAME_16K];
                 float[] voskZeroFrame = new float[FRAME_16K];
+                for (int i = 0; i < FRAME_16K; i++) {
+                    voskZeroFrame[i] = ((i & 1) == 0) ? 1e-4f : -1e-4f;
+                }
                 boolean voskGateOpen = false;
                 int voskGateHoldFrames = 0;
                 int voskSilenceResetFrames = 0;
@@ -758,7 +761,7 @@ public final class FullDuplexAec3Engine {
                                     voskSilenceResetFrames++;
                                     if (voskSilenceResetFrames > 35) {
                                         voskSilenceResetFrames = 0;
-                                        voskRecognizer.requestSoftReset(true);
+                                        voskRecognizer.requestSoftReset(true, currentSpokenText);
                                     }
                                 }
                             } else {

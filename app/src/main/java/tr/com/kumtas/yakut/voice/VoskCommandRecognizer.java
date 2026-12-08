@@ -59,8 +59,8 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             this.ownSpokenText = ownSpokenText == null ? "" : ownSpokenText;
         }
 
-        static AudioPacket softResetMarker(boolean playing) {
-            return new AudioPacket(null, playing, !playing, "", true);
+        static AudioPacket softResetMarker(boolean playing, String ownSpokenText) {
+            return new AudioPacket(null, playing, !playing, ownSpokenText, true);
         }
     }
 
@@ -113,15 +113,15 @@ public final class VoskCommandRecognizer implements AutoCloseable {
      * In-band soft reset after a silence flush: flushes any remaining samples and queues a reset
      * marker AFTER all pending packets so trailing "dur"/"sus" packets are NEVER dropped!
      */
-    public void requestSoftReset(boolean playing) {
+    public void requestSoftReset(boolean playing, String ownSpokenText) {
         if (!ready || closed.get()) return;
         if (accumLen > 0) {
             short[] tail = new short[CHUNK_SAMPLES];
             System.arraycopy(accum, 0, tail, 0, accumLen);
             accumLen = 0;
-            queue.offer(new AudioPacket(tail, playing, !playing, "", false));
+            queue.offer(new AudioPacket(tail, playing, !playing, ownSpokenText, false));
         }
-        queue.offer(AudioPacket.softResetMarker(playing));
+        queue.offer(AudioPacket.softResetMarker(playing, ownSpokenText));
     }
 
     /**
@@ -404,15 +404,29 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                 if (pbRec == null || paRec == null) break;
 
                 if (pendingHardReset.compareAndSet(true, false)) {
-                    pbRec.reset();
-                    paRec.reset();
+                    // getFinalResult() sets RECOGNIZER_FINALIZED and destroys feature_pipeline_ + decoder_
+                    // so the next command starts 100% factory-fresh (unlike reset() which leaves CMVN/ivector stale!).
+                    pbRec.getFinalResult();
+                    paRec.getFinalResult();
                 }
 
                 if (pkt.resetOnly) {
                     if (pkt.playing) {
-                        pbRec.reset();
+                        String tailJson = pbRec.getFinalResult();
+                        String tailText = extractText(tailJson, true)
+                                .replace("[unk]", " ").replaceAll("\\s+", " ").trim();
+                        if (!tailText.isEmpty()) {
+                            lastHeard = tailText;
+                            String matchedStop = matchPlaybackStopWord(tailText, pkt.ownSpokenText);
+                            if (!matchedStop.isEmpty()
+                                    && extractWordConfidence(tailJson, matchedStop) >= MIN_STOP_CONF) {
+                                Log.i(TAG, "Vosk PLAYBACK STOP tail-final [" + matchedStop + "] raw='" + tailText + "'");
+                                queue.clear();
+                                callback.onCommandDetected("dur", tailText);
+                            }
+                        }
                     } else {
-                        paRec.reset();
+                        paRec.getFinalResult();
                     }
                     continue;
                 }
@@ -437,7 +451,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                         boolean ok = !isFinal || extractWordConfidence(jsonStr, matchedStop) >= MIN_STOP_CONF;
                         if (ok) {
                             Log.i(TAG, "Vosk PLAYBACK STOP matched [" + matchedStop + "] raw='" + cleaned + "' (final=" + isFinal + ")");
-                            pbRec.reset();
+                            pbRec.getFinalResult();
                             queue.clear();
                             callback.onCommandDetected("dur", cleaned);
                         }
@@ -448,7 +462,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                         boolean ok = !isFinal || extractWordConfidence(jsonStr, matchedResume) >= MIN_RESUME_CONF;
                         if (ok) {
                             Log.i(TAG, "Vosk PAUSED RESUME matched [" + matchedResume + "] from '" + cleaned + "' (final=" + isFinal + ")");
-                            paRec.reset();
+                            paRec.getFinalResult();
                             queue.clear();
                             callback.onCommandDetected("devam et", cleaned);
                         }
