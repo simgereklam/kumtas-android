@@ -170,23 +170,17 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             "konuş", "konuşun", "konuşabilirsin", "devam", "devam et", "devam edin", "anlat"
     };
 
-    // High-frequency Turkish & Kumtaş distractor words inside the grammar so non-command speech
-    // like "proje", "projelerimiz", "kurumsal", "hava durumu" maps to itself instead of "dur"!
+    // Keep distractors strictly to distinct multi-syllable Kumtaş/page words ONLY!
+    // NEVER add 1-syllable acoustic neighbors of "dur"/"sus" (like "durum", "bu", "şu", "bir", "süre")
+    // that steal probability from real "dur"/"sus" commands!
     private static final String[] DISTRACTOR_WORDS = {
-            "proje", "projeler", "projelerimiz", "kurumsal", "kumtaş", "inşaat", "kentsel", "dönüşüm",
-            "hizmet", "hizmetler", "hizmetlerimiz", "bölge", "bölgeler", "malzeme", "malzemeler",
-            "iletişim", "adres", "telefon", "ana", "sayfa", "sayfası", "sayfasını", "sohbet",
-            "aç", "göster", "git", "kira", "yardımı", "destek", "bina", "daire", "konut",
-            "süreç", "süre", "durum", "durumu", "hava", "istanbul", "bahçelievler", "yakut",
-            "merhaba", "selam", "nasılsın", "teşekkür", "teşekkürler", "tamam", "peki", "evet",
-            "hayır", "lütfen", "bilgi", "ver", "nedir", "nasıl", "ne", "kadar", "masal", "hikaye",
-            "haber", "dolar", "euro", "altın", "bir", "bu", "şu", "için", "ve", "ama", "fakat",
-            "çok", "iyi", "güzel", "var", "yok", "ben", "sen", "biz", "siz", "değil", "şey",
-            "zaman", "bugün", "yarın", "şimdi", "burada", "bak", "gel"
+            "proje", "projeler", "projelerimiz", "kurumsal", "kumtaş", "inşaat",
+            "kentsel", "dönüşüm", "hizmetler", "bölgeler", "malzemeler",
+            "iletişim", "sayfa", "merhaba", "yakut"
     };
 
-    private static final double MIN_STOP_CONF = 0.72;
-    private static final double MIN_RESUME_CONF = 0.65;
+    private static final double MIN_STOP_CONF = 0.35;
+    private static final double MIN_RESUME_CONF = 0.35;
 
     private static final java.util.Set<String> PLAYBACK_STOP_WORDS = java.util.Collections.unmodifiableSet(
             new java.util.HashSet<>(Arrays.asList(
@@ -228,7 +222,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
     }
 
     /**
-     * Returns true if the entire normalized utterance is purely a stop command (safe for fast partial fire).
+     * Returns true if the entire normalized utterance is purely a stop command.
      */
     static boolean isPureStopCommand(String cleanedVoskText) {
         if (cleanedVoskText == null || cleanedVoskText.trim().isEmpty()) return false;
@@ -392,7 +386,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             this.playbackRecognizer = pbRec;
             this.pausedRecognizer = paRec;
             this.ready = true;
-            this.status = grammarActive ? "TR-Akıllı" : "TR-Hazır";
+            this.status = grammarActive ? "TR-Hızlı" : "TR-Hazır";
             Log.i(TAG, "Vosk Turkish dual recognizers ready (" + status + ") at " + modelDir.getAbsolutePath());
         } catch (Throwable t) {
             this.ready = false;
@@ -401,7 +395,6 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             return;
         }
 
-        int partialStopStreak = 0;
         while (!closed.get()) {
             try {
                 AudioPacket pkt = queue.take();
@@ -413,13 +406,11 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                 if (pendingHardReset.compareAndSet(true, false)) {
                     pbRec.reset();
                     paRec.reset();
-                    partialStopStreak = 0;
                 }
 
                 if (pkt.resetOnly) {
                     if (pkt.playing) {
                         pbRec.reset();
-                        partialStopStreak = 0;
                     } else {
                         paRec.reset();
                     }
@@ -431,13 +422,11 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                 String jsonStr = isFinal ? rec.getResult() : rec.getPartialResult();
                 String heard = extractText(jsonStr, isFinal);
                 if (heard.isEmpty() || "[unk]".equals(heard)) {
-                    if (isFinal) partialStopStreak = 0;
                     continue;
                 }
 
                 String cleaned = heard.replace("[unk]", " ").replaceAll("\\s+", " ").trim();
                 if (cleaned.isEmpty()) {
-                    if (isFinal) partialStopStreak = 0;
                     continue;
                 }
                 lastHeard = cleaned;
@@ -445,32 +434,13 @@ public final class VoskCommandRecognizer implements AutoCloseable {
                 if (pkt.playing) {
                     String matchedStop = matchPlaybackStopWord(cleaned, pkt.ownSpokenText);
                     if (!matchedStop.isEmpty()) {
-                        if (isFinal) {
-                            double conf = extractWordConfidence(jsonStr, matchedStop);
-                            if (conf >= MIN_STOP_CONF) {
-                                Log.i(TAG, "Vosk PLAYBACK STOP final [" + matchedStop + "] conf=" + conf + " raw='" + cleaned + "'");
-                                partialStopStreak = 0;
-                                pbRec.reset();
-                                queue.clear();
-                                callback.onCommandDetected("dur", cleaned);
-                            } else {
-                                Log.i(TAG, "Vosk rejected low-conf stop [" + matchedStop + "] conf=" + conf);
-                                partialStopStreak = 0;
-                            }
-                        } else if (isPureStopCommand(cleaned)) {
-                            partialStopStreak++;
-                            if (partialStopStreak >= 2) {
-                                Log.i(TAG, "Vosk PLAYBACK STOP partial [" + matchedStop + "] raw='" + cleaned + "'");
-                                partialStopStreak = 0;
-                                pbRec.reset();
-                                queue.clear();
-                                callback.onCommandDetected("dur", cleaned);
-                            }
-                        } else {
-                            partialStopStreak = 0;
+                        boolean ok = !isFinal || extractWordConfidence(jsonStr, matchedStop) >= MIN_STOP_CONF;
+                        if (ok) {
+                            Log.i(TAG, "Vosk PLAYBACK STOP matched [" + matchedStop + "] raw='" + cleaned + "' (final=" + isFinal + ")");
+                            pbRec.reset();
+                            queue.clear();
+                            callback.onCommandDetected("dur", cleaned);
                         }
-                    } else {
-                        partialStopStreak = 0;
                     }
                 } else if (pkt.paused) {
                     String matchedResume = matchPausedResumeWord(cleaned);

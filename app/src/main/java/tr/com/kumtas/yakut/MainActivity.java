@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView appTitle = new TextView(this);
-        appTitle.setText("KUMTAŞ · YAKUT v8.5");
+        appTitle.setText("KUMTAŞ · YAKUT v8.6");
         appTitle.setTextColor(Color.WHITE);
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);

@@ -797,12 +797,19 @@ public final class FullDuplexAec3Engine {
                         String vadSt = (sileroVad != null) ? sileroVad.getStatus() : "OFF";
                         String voskSt = (voskRecognizer != null) ? voskRecognizer.getStatus() : "OFF";
                         String gateTag = voskGateOpen ? "*" : "";
+                        String heardTag = "";
+                        if (voskRecognizer != null) {
+                            String lh = voskRecognizer.getLastHeard();
+                            if (lh != null && !lh.isEmpty()) {
+                                heardTag = " [" + (lh.length() > 12 ? lh.substring(0, 12) : lh) + "]";
+                            }
+                        }
                         final String diag = aec3Ready
                                 ? String.format(Locale.US,
-                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | VAD:%s Vosk:%s%s",
-                                aecErleDb, aecDelayMs, rawRms, cleanRms, vadSt, voskSt, gateTag)
+                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f | VAD:%s Vosk:%s%s%s",
+                                aecErleDb, aecDelayMs, rawRms, cleanRms, vadSt, voskSt, gateTag, heardTag)
                                 : String.format(Locale.US,
-                                "AEC3:OFF (%s) | Mic:%.3f | VAD:%s Vosk:%s%s", aecNote, cleanRms, vadSt, voskSt, gateTag);
+                                "AEC3:OFF (%s) | Mic:%.3f | VAD:%s Vosk:%s%s%s", aecNote, cleanRms, vadSt, voskSt, gateTag, heardTag);
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
