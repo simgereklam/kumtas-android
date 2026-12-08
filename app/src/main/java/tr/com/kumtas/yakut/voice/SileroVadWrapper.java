@@ -83,7 +83,9 @@ public final class SileroVadWrapper implements AutoCloseable {
         int pos = 0;
         while (pos < len) {
             int copy = Math.min(SILERO_FRAME - accumLen, len - pos);
-            System.arraycopy(samples, pos, accum, accumLen, copy);
+            for (int i = 0; i < copy; i++) {
+                accum[accumLen + i] = Math.max(-1f, Math.min(1f, 2f * samples[pos + i]));
+            }
             accumLen += copy;
             pos += copy;
             if (accumLen >= SILERO_FRAME) {
@@ -136,7 +138,10 @@ public final class SileroVadWrapper implements AutoCloseable {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Throwable t) {
+                ready = false;
+                status = "OFF";
                 Log.w(TAG, "Silero VAD frame error: " + t.getMessage());
+                break;
             }
         }
     }

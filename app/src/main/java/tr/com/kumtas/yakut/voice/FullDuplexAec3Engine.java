@@ -308,7 +308,7 @@ public final class FullDuplexAec3Engine {
     private void ensureVoiceEnginesLoaded() {
         if (released.get()) return;
         if (sileroVad == null) {
-            sileroVad = new SileroVadWrapper(appContext, Mode.AGGRESSIVE, 90, 380, "Yakut-SileroVAD");
+            sileroVad = new SileroVadWrapper(appContext, Mode.NORMAL, 64, 380, "Yakut-SileroVAD");
         }
         if (playbackSileroVad == null) {
             playbackSileroVad = new SileroVadWrapper(appContext, Mode.AGGRESSIVE, 60, 200, "Yakut-PlaybackVAD");
@@ -811,9 +811,8 @@ public final class FullDuplexAec3Engine {
                     boolean strictStandby = !pausedNow && wakeWordStandby;
                     if (sileroReady) {
                         boolean vadSpeech = sileroVad.isSpeechActive();
-                        float vadMinRms = Math.max(strictStandby ? 0.015f : 0.012f, idleNoiseFloor * 2.5f);
                         if (!inUtterance) {
-                            if (vadSpeech && cleanRms >= vadMinRms) {
+                            if (vadSpeech) {
                                 inUtterance = true;
                                 speechStartFrames = 0;
                                 trailingSilenceFrames = 0;
@@ -850,13 +849,12 @@ public final class FullDuplexAec3Engine {
 
                                 int trimTail = Math.max(0, Math.min(uttLen - 3520, 12 * FRAME_16K));
                                 int finalLen = Math.max(0, uttLen - trimTail);
-                                float peak = uttPeakRms;
+
                                 uttLen = 0;
                                 uttPeakRms = 0f;
                                 trailingSilenceFrames = 0;
 
-                                float minPeak = Math.max(strictStandby ? 0.018f : 0.015f, idleNoiseFloor * 2.8f);
-                                if (finalLen >= 3520 && peak >= minPeak) {
+                                if (finalLen >= 3520) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, false));
                                 }
@@ -865,10 +863,10 @@ public final class FullDuplexAec3Engine {
                     } else {
                         // Safe fallback while Silero ONNX initializes during the first ~200ms of startup
                         float startThresh = strictStandby
-                                ? Math.max(0.016f, idleNoiseFloor * 2.8f)
-                                : Math.max(0.013f, idleNoiseFloor * 2.5f);
+                                ? Math.max(0.005f, idleNoiseFloor * 2.4f)
+                                : Math.max(0.004f, idleNoiseFloor * 2.2f);
                         float peakKeep = Math.min(0.018f, uttPeakRms * 0.12f);
-                        float keepThresh = Math.max(Math.max(0.010f, idleNoiseFloor * 2.1f), peakKeep);
+                        float keepThresh = Math.max(Math.max(0.003f, idleNoiseFloor * 1.6f), peakKeep);
 
                         if (!inUtterance) {
                             if (cleanRms >= startThresh && cleanZcr <= 0.60f) {
@@ -916,7 +914,7 @@ public final class FullDuplexAec3Engine {
                                 uttPeakRms = 0f;
                                 trailingSilenceFrames = 0;
 
-                                float minPeak = Math.max(strictStandby ? 0.018f : 0.015f, idleNoiseFloor * 2.8f);
+                                float minPeak = startThresh;
                                 if (finalLen >= 3520 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, false));
