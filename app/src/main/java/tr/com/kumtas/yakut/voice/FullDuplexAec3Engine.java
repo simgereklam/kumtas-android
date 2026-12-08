@@ -691,13 +691,12 @@ public final class FullDuplexAec3Engine {
                         aecLockedNow = bargeIn.isAecSessionLocked();
                     }
 
-                    // ---- C1. Ready-Made Vosk Turkish Streaming Commands ("dur" / "sus" / "yakut" / "devam et" / "konuş") ----
+                    // ---- C1. Ready-Made Vosk Turkish Streaming Commands (Stop: sus/dur/konuşma · Resume: konuş/devam et/anlat) ----
                     String voskCmd = pendingVoskCommand;
                     if (voskCmd != null) {
                         pendingVoskCommand = null;
                         final String heardRaw = pendingVoskRaw;
-                        if (("dur".equals(voskCmd) || "yakut".equals(voskCmd))
-                                && audioPlayingNow && (now - lastVoskFireMs) >= 600L) {
+                        if ("dur".equals(voskCmd) && audioPlayingNow && (now - lastVoskFireMs) >= 600L) {
                             lastVoskFireMs = now;
                             pauseInternal(false);
                             pausedAtMs = now;
@@ -714,9 +713,8 @@ public final class FullDuplexAec3Engine {
                             suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + 550L);
                             if (voskRecognizer != null) voskRecognizer.requestReset();
                             if (sileroVad != null) sileroVad.resetState();
-                            final String cmdToSend = voskCmd;
-                            Log.i(TAG, "Vosk instant PLAYBACK [" + cmdToSend + "] executed (raw='" + heardRaw + "')");
-                            eventExecutor.execute(() -> listener.onKeywordSpotted(cmdToSend));
+                            Log.i(TAG, "Vosk instant PLAYBACK STOP executed (raw='" + heardRaw + "')");
+                            eventExecutor.execute(() -> listener.onKeywordSpotted("dur"));
                             continue;
                         } else if ("devam et".equals(voskCmd) && pausedNow && !audioPlayingNow
                                 && (now - pausedAtMs) >= 550L && (now - lastVoskFireMs) >= 600L) {
