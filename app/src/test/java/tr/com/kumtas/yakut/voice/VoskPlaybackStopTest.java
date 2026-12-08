@@ -16,6 +16,9 @@ public class VoskPlaybackStopTest {
         assertEquals("dur", VoskCommandRecognizer.matchPlaybackStopWord("dur ne", own));
         assertEquals("sus", VoskCommandRecognizer.matchPlaybackStopWord("inşaat sus ya", own));
         assertEquals("durdur", VoskCommandRecognizer.matchPlaybackStopWord("durdur", own));
+        assertEquals("durdu", VoskCommandRecognizer.matchPlaybackStopWord("durdu", own));
+        assertEquals("sus", VoskCommandRecognizer.matchPlaybackStopWord("süs", own));
+        assertEquals("sussun", VoskCommandRecognizer.matchPlaybackStopWord("sussun", own));
         assertEquals("bekle", VoskCommandRecognizer.matchPlaybackStopWord("bekle", own));
         assertEquals("konusma", VoskCommandRecognizer.matchPlaybackStopWord("konuşma", own));
     }

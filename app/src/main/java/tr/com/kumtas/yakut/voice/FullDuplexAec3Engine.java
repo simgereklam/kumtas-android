@@ -741,58 +741,46 @@ public final class FullDuplexAec3Engine {
                     }
 
                     // Stream clean audio to Vosk off-thread:
-                    // - During playback (after AEC3 lock + grace): AEC3 voice-gated 120ms gentle pre-roll + smooth AGC
-                    //   with IN-BAND soft reset (never drops queued packets!).
+                    // - During playback (after AEC3 lock + grace): ZERO-LAG Soft Expander + Smooth AGC!
+                    //   1) Pure AEC3 echo floor (<= 0.0032) -> exact zeros so Kaldi finalizes "dur"/"sus" immediately (0ms hangover!).
+                    //   2) Soft fricative zone (0.0032..0.0070) -> smooth ramp preserves quiet /s/ in "sus" and /d/ onset in "dur"!
+                    //   3) Active voice (>= 0.0070) -> smooth tanh AGC targeting ~0.24 RMS (immune to echo-floor spikes!).
+                    //   4) After 350ms of pure silence -> in-band soft reset so next command starts spotless.
                     // - While paused (after 550ms echo tail): untouched raw mic with 1.6x boost for "devam et"/"konuş".
                     if (voskRecognizer != null && voskRecognizer.isReady()) {
                         if (audioPlayingNow && aecLockedNow && bargeIn.isPastGrace(now, aecErleDb)) {
-                            float gateOpenThresh = Math.max(0.0065f, bargeIn.getCleanEchoFloor() * 2.0f);
-                            float gateKeepThresh = Math.max(0.0045f, bargeIn.getCleanEchoFloor() * 1.4f);
-
-                            if (!voskGateOpen) {
-                                if (cleanRms >= gateOpenThresh) {
-                                    voskGateOpen = true;
-                                    voskGateHoldFrames = 32; // 320ms hangover
-                                    voskSilenceResetFrames = 0;
-                                    float targetGain = 0.22f / Math.max(0.015f, cleanRms);
-                                    voskAgcGain = Math.max(2.5f, Math.min(6.5f, targetGain));
-                                    // Flush 120ms pre-roll with GENTLE 1.8x gain (never blasts background noise by 10x!)
-                                    copyFromRing(preRoll, preRollWrite, voskPreBuf.length, voskPreBuf);
-                                    int currentStart = voskPreBuf.length - FRAME_16K;
-                                    for (int i = 0; i < currentStart; i++) {
-                                        voskPreBuf[i] = (float) Math.tanh(voskPreBuf[i] * 1.8f);
-                                    }
-                                    for (int i = currentStart; i < voskPreBuf.length; i++) {
-                                        voskPreBuf[i] = (float) Math.tanh(voskPreBuf[i] * voskAgcGain);
-                                    }
-                                    voskRecognizer.feedSamples(voskPreBuf, voskPreBuf.length, 1.0f, true, false, currentSpokenText);
-                                } else if (voskSilenceResetFrames > 0) {
-                                    // Feed 280ms of clean zeros so Kaldi finalizes any just-spoken word,
-                                    // then queue IN-BAND soft reset (never clears pending packets!).
+                            final float floorCut = 0.0032f;
+                            final float fullKnee = 0.0070f;
+                            if (cleanRms <= floorCut) {
+                                voskGateOpen = false;
+                                voskAgcGain = voskAgcGain * 0.85f + 3.5f * 0.15f;
+                                if (voskSilenceResetFrames > 0) {
+                                    // Feed immediate pure zeros (0ms hangover!) so Kaldi endpoints "dur"/"sus" right away
                                     voskRecognizer.feedSamples(voskZeroFrame, FRAME_16K, 1.0f, true, false, currentSpokenText);
                                     voskSilenceResetFrames++;
-                                    if (voskSilenceResetFrames > 28) {
+                                    if (voskSilenceResetFrames > 35) {
                                         voskSilenceResetFrames = 0;
                                         voskRecognizer.requestSoftReset(true);
                                     }
                                 }
                             } else {
-                                if (cleanRms >= gateKeepThresh) {
-                                    voskGateHoldFrames = 32;
-                                    float targetGain = Math.max(2.5f, Math.min(6.5f, 0.22f / Math.max(0.015f, cleanRms)));
-                                    voskAgcGain = voskAgcGain * 0.80f + targetGain * 0.20f;
+                                float frameGain;
+                                if (cleanRms < fullKnee) {
+                                    // Smooth soft-expander ramp preserves /s/ fricatives ("sus") & quiet /d/ onset
+                                    float frac = (cleanRms - floorCut) / (fullKnee - floorCut);
+                                    frameGain = frac * 3.8f;
+                                    voskGateOpen = frac >= 0.45f;
                                 } else {
-                                    voskGateHoldFrames--;
-                                    voskAgcGain = voskAgcGain * 0.88f + 1.5f * 0.12f;
+                                    voskGateOpen = true;
+                                    float targetGain = Math.max(2.5f, Math.min(7.0f, 0.24f / Math.max(0.014f, cleanRms)));
+                                    voskAgcGain = voskAgcGain * 0.72f + targetGain * 0.28f;
+                                    frameGain = voskAgcGain;
                                 }
+                                voskSilenceResetFrames = 1;
                                 for (int i = 0; i < FRAME_16K; i++) {
-                                    voskBoostBuf[i] = (float) Math.tanh(activeSig[i] * voskAgcGain);
+                                    voskBoostBuf[i] = (float) Math.tanh(activeSig[i] * frameGain);
                                 }
                                 voskRecognizer.feedSamples(voskBoostBuf, FRAME_16K, 1.0f, true, false, currentSpokenText);
-                                if (voskGateHoldFrames <= 0) {
-                                    voskGateOpen = false;
-                                    voskSilenceResetFrames = 1;
-                                }
                             }
                         } else if (pausedNow && !audioPlayingNow && (now - pausedAtMs) >= 550L) {
                             voskRecognizer.feedSamples(activeSig, FRAME_16K, 1.6f, false, true, "");

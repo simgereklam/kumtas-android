@@ -38,16 +38,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class VoskCommandRecognizer implements AutoCloseable {
     private static final String TAG = "YakutVoskTR";
     private static final String ASSET_MODEL_DIR = "vosk-model-tr";
-    private static final int CHUNK_SAMPLES = 640; // 40ms @ 16 kHz
+    private static final int CHUNK_SAMPLES = 320; // 20ms @ 16 kHz for snappy single-syllable "dur"/"sus"
 
-    // Focused grammars (separate Recognizers sharing ONE Model) so playback stop words never compete with paused resume words
-    private static final String PLAYBACK_GRAMMAR =
-            "[\"dur\", \"durun\", \"durdur\", \"dursana\", \"sus\", \"susun\", \"sussana\", "
-                    + "\"bekle\", \"konuşma\", \"yeter\", \"yakut\", \"[unk]\"]";
+    // Focused candidate words (filtered against model words.txt so OOV words never break Kaldi grammar)
+    private static final String[] PLAYBACK_GRAMMAR_CANDIDATES = {
+            "dur", "durun", "durdur", "durdu", "sus", "susun", "sussun",
+            "bekle", "konuşma", "yeter", "yakut"
+    };
 
-    private static final String PAUSED_GRAMMAR =
-            "[\"devam\", \"devam et\", \"devam edin\", \"konuş\", \"konuşabilirsin\", "
-                    + "\"anlat\", \"yakut\", \"[unk]\"]";
+    private static final String[] PAUSED_GRAMMAR_CANDIDATES = {
+            "devam", "devam et", "devam edin", "konuş", "konuşabilirsin",
+            "anlat", "yakut"
+    };
 
     public interface CommandCallback {
         void onCommandDetected(String command, String rawVoskText);
@@ -76,7 +78,7 @@ public final class VoskCommandRecognizer implements AutoCloseable {
     private final Context appContext;
     private final CommandCallback callback;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-VoskTR"));
-    private final ArrayBlockingQueue<AudioPacket> queue = new ArrayBlockingQueue<>(32);
+    private final ArrayBlockingQueue<AudioPacket> queue = new ArrayBlockingQueue<>(48);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean pendingHardReset = new AtomicBoolean(false);
 
@@ -173,7 +175,8 @@ public final class VoskCommandRecognizer implements AutoCloseable {
 
     private static final java.util.Set<String> PLAYBACK_STOP_WORDS = java.util.Collections.unmodifiableSet(
             new java.util.HashSet<>(Arrays.asList(
-                    "dur", "durun", "durdur", "dursana", "sus", "susun", "sussana", "bekle", "konusma", "yeter"
+                    "dur", "durun", "durdur", "durdu", "dursana",
+                    "sus", "susun", "sussun", "sussana", "bekle", "konusma", "yeter"
             ))
     );
 
@@ -214,6 +217,54 @@ public final class VoskCommandRecognizer implements AutoCloseable {
         return false;
     }
 
+    private static java.util.Set<String> loadModelVocab(File modelDir) {
+        File wordsFile = new File(modelDir, "graph/words.txt");
+        if (!wordsFile.isFile()) {
+            wordsFile = new File(modelDir, "words.txt");
+        }
+        if (!wordsFile.isFile()) return null;
+        java.util.Set<String> vocab = new java.util.HashSet<>();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new java.io.FileInputStream(wordsFile), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                int sp = line.indexOf(' ');
+                String w = (sp > 0 ? line.substring(0, sp) : line).trim();
+                if (!w.isEmpty()) vocab.add(w);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Could not inspect words.txt: " + e.getMessage());
+            return null;
+        }
+        return vocab;
+    }
+
+    private static String buildGrammarJson(String[] candidates, java.util.Set<String> vocab) {
+        StringBuilder sb = new StringBuilder("[");
+        int count = 0;
+        for (String phrase : candidates) {
+            boolean ok = true;
+            if (vocab != null && !vocab.isEmpty()) {
+                for (String w : phrase.split("\\s+")) {
+                    if (!vocab.contains(w)) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if (ok) {
+                if (count > 0) sb.append(", ");
+                sb.append('"').append(phrase).append('"');
+                count++;
+            } else {
+                Log.w(TAG, "Skipped OOV Vosk grammar phrase: " + phrase);
+            }
+        }
+        if (count > 0) sb.append(", ");
+        sb.append("\"[unk]\"]");
+        return sb.toString();
+    }
+
     private void initAndRunLoop() {
         try {
             status = "açılıyor";
@@ -234,8 +285,19 @@ public final class VoskCommandRecognizer implements AutoCloseable {
             Recognizer paRec;
             if (hasDynamicGraph) {
                 try {
-                    pbRec = new Recognizer(loadedModel, 16000.0f, PLAYBACK_GRAMMAR);
-                    paRec = new Recognizer(loadedModel, 16000.0f, PAUSED_GRAMMAR);
+                    java.util.Set<String> vocab = loadModelVocab(modelDir);
+                    String[] pbCandidates = PLAYBACK_GRAMMAR_CANDIDATES;
+                    if (vocab != null && !vocab.isEmpty() && !vocab.contains("sus") && vocab.contains("süs")) {
+                        pbCandidates = Arrays.copyOf(PLAYBACK_GRAMMAR_CANDIDATES, PLAYBACK_GRAMMAR_CANDIDATES.length + 1);
+                        pbCandidates[pbCandidates.length - 1] = "süs";
+                        Log.i(TAG, "'sus' is OOV in words.txt -> added phonetic stand-in 'süs' to playback grammar");
+                    }
+                    String pbGrammar = buildGrammarJson(pbCandidates, vocab);
+                    String paGrammar = buildGrammarJson(PAUSED_GRAMMAR_CANDIDATES, vocab);
+                    Log.i(TAG, "Vosk playback grammar: " + pbGrammar);
+                    Log.i(TAG, "Vosk paused grammar: " + paGrammar);
+                    pbRec = new Recognizer(loadedModel, 16000.0f, pbGrammar);
+                    paRec = new Recognizer(loadedModel, 16000.0f, paGrammar);
                     grammarActive = true;
                 } catch (Throwable t) {
                     Log.w(TAG, "Grammar recognizer unavailable, falling back to full Turkish vocab", t);
