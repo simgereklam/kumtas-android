@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
         styleSystemBars();
 
         pagesView = new KumtasPagesView(this, new KumtasPagesView.PageActionListener() {
@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView appTitle = new TextView(this);
-        appTitle.setText("KUMTAŞ · YAKUT v10.1");
+        appTitle.setText("KUMTAŞ · YAKUT v11.0");
         appTitle.setTextColor(Color.WHITE);
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -319,6 +319,21 @@ public class MainActivity extends Activity {
 
         statusRow.addView(statusBadge);
         statusRow.addView(statusSubtitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button btnDspToggle = createPillButton("DSP: AÇIK", COLOR_GREEN, Color.WHITE);
+        btnDspToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        btnDspToggle.setPadding(dp(7), dp(3), dp(7), dp(3));
+        btnDspToggle.setMinimumHeight(dp(24));
+        btnDspToggle.setOnClickListener(v -> {
+            if (controller == null) return;
+            boolean next = !controller.isHardwareDspMode();
+            controller.setHardwareDspMode(next);
+            setVolumeControlStream(next ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
+            btnDspToggle.setText(next ? "DSP: AÇIK" : "Mod: Medya");
+            btnDspToggle.setBackground(roundedRect(next ? COLOR_GREEN : 0xFF334E6E, dp(8), 0, 0));
+        });
+        statusRow.addView(btnDspToggle, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         dock.addView(statusRow);
 
         micLevelBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);

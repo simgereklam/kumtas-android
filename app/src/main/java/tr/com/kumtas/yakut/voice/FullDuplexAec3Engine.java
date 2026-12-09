@@ -6,6 +6,8 @@ import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.NoiseSuppressor;
 import android.os.Build;
 import android.os.Process;
 import android.os.SystemClock;
@@ -22,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.konovalov.vad.silero.config.Mode;
 
@@ -134,6 +137,11 @@ public final class FullDuplexAec3Engine {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean released = new AtomicBoolean(false);
+    private final AtomicInteger loopGeneration = new AtomicInteger(0);
+
+    // Default ON: Android Hardware DSP VoIP Full-Duplex (WhatsApp / ChatGPT Voice / Gemini Live)
+    private volatile boolean hardwareDspMode = true;
+    private volatile Runnable beforeOpenHook = null;
 
     // Playback state guarded by playLock (acquired only for nanoseconds inside 10ms audio loop)
     private final Object playLock = new Object();
@@ -157,6 +165,18 @@ public final class FullDuplexAec3Engine {
 
     public boolean isRunning() {
         return running.get();
+    }
+
+    public boolean isHardwareDspMode() {
+        return hardwareDspMode;
+    }
+
+    public void setHardwareDspMode(boolean enabled) {
+        this.hardwareDspMode = enabled;
+    }
+
+    public void setBeforeOpenHook(Runnable hook) {
+        this.beforeOpenHook = hook;
     }
 
     public boolean isPlaying() {
@@ -186,15 +206,30 @@ public final class FullDuplexAec3Engine {
     public void start() {
         if (released.get()) return;
         if (!running.compareAndSet(false, true)) return;
-        audioThread.execute(this::runDuplexLoop);
+        final int myGen = loopGeneration.incrementAndGet();
+        audioThread.execute(() -> runDuplexLoop(myGen));
+    }
+
+    /**
+     * Seamlessly tears down the active audio loop on the single URGENT_AUDIO thread and opens
+     * a fresh AudioRecord/AudioTrack pair with the updated audio mode (zero resource collision).
+     */
+    public void restart() {
+        if (released.get()) return;
+        cancelPlayback();
+        running.set(true);
+        final int myGen = loopGeneration.incrementAndGet();
+        audioThread.execute(() -> runDuplexLoop(myGen));
     }
 
     public void stop() {
+        loopGeneration.incrementAndGet();
         running.set(false);
         cancelPlayback();
     }
 
     public void release() {
+        loopGeneration.incrementAndGet();
         released.set(true);
         running.set(false);
         cancelPlayback();
@@ -356,12 +391,18 @@ public final class FullDuplexAec3Engine {
     // Synchronized 10ms Lock-Step Render + Google WebRTC AEC3 + Capture Loop
     // =========================================================================
 
-    private void runDuplexLoop() {
+    private void runDuplexLoop(int myGen) {
         ensureVoiceEnginesLoaded();
 
-        while (running.get() && !released.get()) {
+        while (running.get() && !released.get() && loopGeneration.get() == myGen) {
+            final boolean useHwDsp = hardwareDspMode;
             AudioRecord mic = null;
             AudioTrack speaker = null;
+            AcousticEchoCanceler hwAec = null;
+            NoiseSuppressor hwNs = null;
+            boolean hwAecActive = false;
+            boolean hwNsActive = false;
+            boolean trackIs16k = false;
 
             Aec3Config aecConfig = null;
             Aec3Environment aecEnv = null;
@@ -373,31 +414,23 @@ public final class FullDuplexAec3Engine {
             String aecNote = "OK";
 
             try {
-                // 1. Initialize Google WebRTC C++ AEC3 (16 kHz, mono, 10ms = 160 samples)
-                try {
-                    aecConfig = Aec3_jvmKt.createAec3Config();
-                    aecConfig.setDelayDefaultDelay(65);
-                    aecConfig.setFilterInitialStateSeconds(0.5f);
-                    aecConfig.setFilterConservativeInitialPhase(false);
-                    aecEnv = Aec3_jvmKt.createAec3Environment();
-                    aecFactory = Aec3_jvmKt.createAec3FactoryWithConfig(aecConfig);
-                    aecControl = Aec3_jvmKt.createAec3EchoControl(aecFactory, aecEnv, CAPTURE_RATE, 1, 1);
-                    aecRenderBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
-                    aecCaptureBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
-                    aec3Ready = true;
-                    Log.i(TAG, "Google WebRTC C++ AEC3 initialized cleanly @ 16 kHz mono (defaultDelay=260ms)");
-                } catch (Throwable t) {
-                    aec3Ready = false;
-                    aecNote = t.getClass().getSimpleName() + ": " + t.getMessage();
-                    Log.e(TAG, "WebRTC AEC3 init failed: " + aecNote, t);
+                // 0. Configure AudioManager routing (MODE_IN_COMMUNICATION vs MODE_NORMAL) cleanly before opening HAL streams
+                Runnable hook = beforeOpenHook;
+                if (hook != null) {
+                    hook.run();
                 }
 
-                // 2. Initialize AudioRecord (VOICE_RECOGNITION = clean linear gain, zero Xiaomi VoIP muting)
+                // 1. Initialize AudioRecord:
+                //    - HW_DSP_VOIP: AudioSource.VOICE_COMMUNICATION -> activates Qualcomm Hexagon DSP hardware AEC/Fluence
+                //    - MEDIA_SW_AEC3: AudioSource.VOICE_RECOGNITION -> raw linear gain for software WebRTC AEC3
+                int audioSource = useHwDsp
+                        ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                        : MediaRecorder.AudioSource.VOICE_RECOGNITION;
                 int minRecBuf = AudioRecord.getMinBufferSize(
                         CAPTURE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
                 int recBufBytes = Math.max(minRecBuf * 2, FRAME_16K * 2 * 12);
                 mic = new AudioRecord(
-                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        audioSource,
                         CAPTURE_RATE,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
@@ -407,27 +440,77 @@ public final class FullDuplexAec3Engine {
                     throw new IllegalStateException("Mikrofon başlatılamadı");
                 }
 
-                // 3. Initialize ONE unbroken continuous low-latency 48 kHz USAGE_MEDIA AudioTrack (200ms ring)
-                int minTrackBuf = AudioTrack.getMinBufferSize(
-                        PLAYBACK_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int trackBufBytes = Math.max(minTrackBuf, FRAME_48K * 2 * 20); // ~200ms ring
-                AudioTrack.Builder tb = new AudioTrack.Builder()
-                        .setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build())
-                        .setAudioFormat(new AudioFormat.Builder()
-                                .setSampleRate(PLAYBACK_RATE)
-                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .build())
-                        .setBufferSizeInBytes(trackBufBytes)
-                        .setTransferMode(AudioTrack.MODE_STREAM);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    tb.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
+                // 2. Attach Android Hardware DSP AcousticEchoCanceler + NoiseSuppressor in HW_DSP_VOIP mode
+                //    (Deliberately leaves AGC OFF so residual speaker floor is never amplified between words!)
+                if (useHwDsp) {
+                    int sessionId = mic.getAudioSessionId();
+                    try {
+                        if (AcousticEchoCanceler.isAvailable()) {
+                            hwAec = AcousticEchoCanceler.create(sessionId);
+                            if (hwAec != null) {
+                                hwAec.setEnabled(true);
+                                hwAecActive = hwAec.getEnabled();
+                            }
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "Hardware AcousticEchoCanceler attach warning: " + t.getMessage());
+                    }
+                    try {
+                        if (NoiseSuppressor.isAvailable()) {
+                            hwNs = NoiseSuppressor.create(sessionId);
+                            if (hwNs != null) {
+                                hwNs.setEnabled(true);
+                                hwNsActive = hwNs.getEnabled();
+                            }
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "Hardware NoiseSuppressor attach warning: " + t.getMessage());
+                    }
+                    Log.i(TAG, "HW_DSP_VOIP initialized: hwAec=" + hwAecActive + " hwNs=" + hwNsActive);
                 }
-                speaker = tb.build();
-                if (speaker.getState() != AudioTrack.STATE_INITIALIZED) {
+
+                // 3. Software Google WebRTC C++ AEC3:
+                //    - Always active in MEDIA_SW_AEC3 mode.
+                //    - In HW_DSP_VOIP mode, only engaged as automatic safety net if device lacks Hardware AEC,
+                //      so software nonlinear suppression never crushes human double-talk on top of Qualcomm DSP!
+                final boolean runSwAec3 = !useHwDsp || !hwAecActive;
+                if (runSwAec3) {
+                    try {
+                        aecConfig = Aec3_jvmKt.createAec3Config();
+                        aecConfig.setDelayDefaultDelay(useHwDsp ? 20 : 65);
+                        aecConfig.setFilterInitialStateSeconds(0.5f);
+                        aecConfig.setFilterConservativeInitialPhase(false);
+                        aecEnv = Aec3_jvmKt.createAec3Environment();
+                        aecFactory = Aec3_jvmKt.createAec3FactoryWithConfig(aecConfig);
+                        aecControl = Aec3_jvmKt.createAec3EchoControl(aecFactory, aecEnv, CAPTURE_RATE, 1, 1);
+                        aecRenderBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
+                        aecCaptureBuf = Aec3_jvmKt.createAec3AudioBuffer(CAPTURE_RATE, 1);
+                        aec3Ready = true;
+                        Log.i(TAG, "Google WebRTC C++ AEC3 initialized @ 16 kHz mono (hwDsp=" + useHwDsp + ")");
+                    } catch (Throwable t) {
+                        aec3Ready = false;
+                        aecNote = t.getClass().getSimpleName() + ": " + t.getMessage();
+                        Log.e(TAG, "WebRTC AEC3 init failed: " + aecNote, t);
+                    }
+                } else {
+                    aecNote = hwNsActive ? "HW-DSP+NS" : "HW-DSP";
+                }
+
+                // 4. Initialize ONE unbroken continuous low-latency AudioTrack matched to the active audio path:
+                //    - HW_DSP_VOIP: USAGE_VOICE_COMMUNICATION (routes through Qualcomm ADSP echo reference!)
+                //    - MEDIA_SW_AEC3: USAGE_MEDIA (full-range loudspeaker)
+                int trackUsage = useHwDsp
+                        ? AudioAttributes.USAGE_VOICE_COMMUNICATION
+                        : AudioAttributes.USAGE_MEDIA;
+                speaker = createLowLatencyTrack(trackUsage, PLAYBACK_RATE, FRAME_48K);
+                if (speaker == null || speaker.getState() != AudioTrack.STATE_INITIALIZED) {
+                    if (speaker != null) {
+                        try { speaker.release(); } catch (Exception ignored) {}
+                    }
+                    trackIs16k = true;
+                    speaker = createLowLatencyTrack(trackUsage, CAPTURE_RATE, FRAME_16K);
+                }
+                if (speaker == null || speaker.getState() != AudioTrack.STATE_INITIALIZED) {
                     throw new IllegalStateException("Hoparlör başlatılamadı");
                 }
 
@@ -445,16 +528,19 @@ public final class FullDuplexAec3Engine {
                     throw new IllegalStateException("Mikrofon kaydı başlatılamadı");
                 }
                 short[] warmupMic = new short[FRAME_16K];
-                for (int wIdx = 0; wIdx < 3 && running.get(); wIdx++) {
+                for (int wIdx = 0; wIdx < 3 && running.get() && loopGeneration.get() == myGen; wIdx++) {
                     mic.read(warmupMic, 0, FRAME_16K);
                 }
-                short[] silencePrefill = new short[FRAME_48K * PREFILL_FRAMES];
-                long totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
+                int prefillFrameLen = trackIs16k ? FRAME_16K : FRAME_48K;
+                short[] silencePrefill = new short[prefillFrameLen * PREFILL_FRAMES];
+                long totalWrittenTrack = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
                 speaker.play();
 
-                final boolean fAecReady = aec3Ready;
+                final boolean fAecReady = hwAecActive || aec3Ready;
                 final boolean fVadReady = sileroVad != null && sileroVad.isReady();
-                final String fNote = aecNote;
+                final String fNote = hwAecActive
+                        ? (hwNsActive ? "DSP:HW-AEC+NS" : "DSP:HW-AEC")
+                        : (useHwDsp ? "DSP:SW-AEC3" : ("MEDYA:AEC3" + (aec3Ready ? "" : " (" + aecNote + ")")));
                 eventExecutor.execute(() -> listener.onEngineStarted(fAecReady, fVadReady, fNote));
 
                 // Reusable real-time buffers (zero per-frame heap churn!)
@@ -513,7 +599,7 @@ public final class FullDuplexAec3Engine {
                 long lastDiagMs = 0L;
                 int filled = 0;
 
-                while (running.get() && !released.get()) {
+                while (running.get() && !released.get() && loopGeneration.get() == myGen) {
                     int n = mic.read(micRaw16k, filled, FRAME_16K - filled);
                     if (n < 0) {
                         throw new IllegalStateException("Mikrofon okuma hatası: " + n);
@@ -527,9 +613,9 @@ public final class FullDuplexAec3Engine {
                     long now = SystemClock.elapsedRealtime();
 
                     // ---- A. Pull next 10ms (160 samples @ 16 kHz) of Emel render audio ----
-                    long head48k = speaker.getPlaybackHeadPosition() & 0xFFFFFFFFL;
-                    long queued48k = Math.max(0L, totalWritten48k - head48k);
-                    int queued16k = (int) (queued48k / 3L);
+                    long headTrack = speaker.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+                    long queuedTrack = Math.max(0L, totalWrittenTrack - headTrack);
+                    int queued16k = trackIs16k ? (int) queuedTrack : (int) (queuedTrack / 3L);
 
                     synchronized (playLock) {
                         if (pendingRewindOnPause) {
@@ -544,10 +630,10 @@ public final class FullDuplexAec3Engine {
                     boolean audioPlayingNow = pullRenderFrame16k(render16k);
                     if (audioPlayingNow) {
                         lastAudioActiveMs = now;
-                        // Constant -3 dB headroom (never fluctuates, zero ducking!) keeps phone micro-speaker
-                        // out of nonlinear clipping so WebRTC AEC3 cancels echo cleanly and preserves double-talk.
+                        // Keep speaker out of nonlinear clipping: 0.85x in HW DSP call path, 0.72x in Media SW AEC3
+                        float headroom = useHwDsp ? 0.85f : 0.72f;
                         for (int i = 0; i < FRAME_16K; i++) {
-                            render16k[i] = (short) Math.round(render16k[i] * 0.72f);
+                            render16k[i] = (short) Math.round(render16k[i] * headroom);
                         }
                     }
 
@@ -559,15 +645,20 @@ public final class FullDuplexAec3Engine {
                         }
                     }
 
-                    // Upsample exact 160 @ 16 kHz -> exact 480 @ 48 kHz (zero phase jumps -> rock-solid AEC3 lock!)
-                    prevRenderSample = upsample3x(render16k, play48k, prevRenderSample);
-
-                    int w = speaker.write(play48k, 0, FRAME_48K, AudioTrack.WRITE_NON_BLOCKING);
+                    int w;
+                    if (trackIs16k) {
+                        prevRenderSample = render16k[FRAME_16K - 1];
+                        w = speaker.write(render16k, 0, FRAME_16K, AudioTrack.WRITE_NON_BLOCKING);
+                    } else {
+                        // Upsample exact 160 @ 16 kHz -> exact 480 @ 48 kHz (zero phase jumps -> rock-solid AEC lock!)
+                        prevRenderSample = upsample3x(render16k, play48k, prevRenderSample);
+                        w = speaker.write(play48k, 0, FRAME_48K, AudioTrack.WRITE_NON_BLOCKING);
+                    }
                     if (w > 0) {
-                        totalWritten48k += w;
+                        totalWrittenTrack += w;
                     }
 
-                    // ---- B. Run Google WebRTC C++ AEC3 (160 samples @ 16 kHz, PCM16 float scale) ----
+                    // ---- B. Process Capture: Qualcomm Hardware DSP AEC (HW_DSP_VOIP) OR WebRTC C++ AEC3 ----
                     double sumSqRender = 0.0;
                     double sumSqRaw = 0.0;
                     for (int i = 0; i < FRAME_16K; i++) {
@@ -575,7 +666,7 @@ public final class FullDuplexAec3Engine {
                         float c = micRaw16k[i];
                         renderFloat[i] = r;
                         capFloat[i] = c;
-                        // 1-pole DC blocker (~12 Hz) keeps raw mic zero-mean with zero distortion to human voice
+                        // 1-pole DC blocker (~12 Hz) keeps mic zero-mean with zero distortion to human voice
                         float rn = c / 32768f;
                         float hp = rn - dcPrevX + 0.995f * dcPrevY;
                         dcPrevX = rn;
@@ -588,7 +679,7 @@ public final class FullDuplexAec3Engine {
                     }
                     float rawRms = (float) Math.sqrt(sumSqRaw / FRAME_16K);
 
-                    if (aec3Ready && aecControl != null) {
+                    if (runSwAec3 && aec3Ready && aecControl != null) {
                         aecRenderBuf.writeChannel(0, renderFloat);
                         aecControl.analyzeRender(aecRenderBuf);
 
@@ -610,13 +701,17 @@ public final class FullDuplexAec3Engine {
                             aecDelayMs = m.getDelayMs();
                         }
                     } else {
+                        // In HW_DSP_VOIP mode with hwAecActive=true, rawNorm is ALREADY hardware-echo-cancelled
+                        // by Qualcomm Hexagon DSP without software nonlinear attenuation crushing double-talk!
                         System.arraycopy(rawNorm, 0, cleanNorm, 0, FRAME_16K);
                     }
 
-                    // Use post-AEC3 audio during active playback + full room echo tail (covers Dly:316ms + AudioTrack + room reverb!);
-                    // when Yakut is completely silent, use PURE untouched raw mic PCM so Whisper gets studio clarity!
-                    long echoTailMs = Math.max(1150L, aecDelayMs + 700L);
-                    boolean useAecSignal = audioPlayingNow || (now - lastAudioActiveMs) < echoTailMs;
+                    // Hardware DSP has ~20-50ms loop latency -> 550ms tail is plenty to wipe room reverb;
+                    // Software Media AEC3 has ~316ms loop latency -> keep 1150ms+ tail for zero self-echo.
+                    long echoTailMs = (useHwDsp && hwAecActive)
+                            ? 550L
+                            : Math.max(1150L, aecDelayMs + 700L);
+                    boolean useAecSignal = runSwAec3 && (audioPlayingNow || (now - lastAudioActiveMs) < echoTailMs);
                     float[] activeSig = useAecSignal ? cleanNorm : rawNorm;
                     boolean suppressedEchoTail = !audioPlayingNow && now < suppressSpeechUntilMs;
                     if (wasSuppressed && !suppressedEchoTail) {
@@ -704,30 +799,38 @@ public final class FullDuplexAec3Engine {
 
                         if (!audioPlayingNow && !inUtterance && now >= suppressSpeechUntilMs) {
                             liveBargeIn.observeQuiet(cleanDb30);
-                        } else if (audioPlayingNow && aec3Ready) {
+                        } else if (audioPlayingNow && runSwAec3 && aec3Ready) {
                             liveBargeIn.feed(cleanDb30, refDb30, rawDb30);
                         }
                     }
 
-                    // Stream untouched raw mic audio to idle Silero VAD when silent/paused
+                    // Stream clean mic audio to idle Silero VAD when silent/paused
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
                     if (!audioPlayingNow && !useAecSignal && (inUtterance || now >= suppressSpeechUntilMs) && sileroReady) {
                         sileroVad.feedSamples(activeSig, FRAME_16K);
                     }
 
-                    // ---- Live WebRTC AEC3 + Silero VAD + Adaptive Floor Telemetry ----
+                    // ---- Live HW-DSP / WebRTC AEC3 + Silero VAD + Adaptive Floor Telemetry ----
                     if (now - lastDiagMs >= 260L) {
                         lastDiagMs = now;
                         String vadSt = (sileroVad != null) ? sileroVad.getStatus() : "OFF";
-                        double dispErle = liveBargeIn.getMeasuredErleDb() > 0.0
-                                ? liveBargeIn.getMeasuredErleDb() : aecErleDb;
                         float gateOpenDisp = Math.max(0.0045f, playbackEchoFloor * 2.1f);
-                        final String diag = aec3Ready
-                                ? String.format(Locale.US,
-                                "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f (E:%.3f) | VAD:%s",
-                                dispErle, aecDelayMs, rawRms, cleanRms, gateOpenDisp, vadSt)
-                                : String.format(Locale.US,
-                                "AEC3:OFF (%s) | Mic:%.3f | VAD:%s", aecNote, cleanRms, vadSt);
+                        final String diag;
+                        if (useHwDsp && hwAecActive) {
+                            diag = String.format(Locale.US,
+                                    "DSP:HW-AEC%s | Mic:%.3f (E:%.3f) | VAD:%s",
+                                    hwNsActive ? "+NS" : "", cleanRms, gateOpenDisp, vadSt);
+                        } else if (aec3Ready) {
+                            double dispErle = liveBargeIn.getMeasuredErleDb() > 0.0
+                                    ? liveBargeIn.getMeasuredErleDb() : aecErleDb;
+                            diag = String.format(Locale.US,
+                                    "%s ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f (E:%.3f) | VAD:%s",
+                                    useHwDsp ? "DSP:SW-AEC3" : "MEDYA:AEC3",
+                                    dispErle, aecDelayMs, rawRms, cleanRms, gateOpenDisp, vadSt);
+                        } else {
+                            diag = String.format(Locale.US,
+                                    "AEC:OFF (%s) | Mic:%.3f | VAD:%s", aecNote, cleanRms, vadSt);
+                        }
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
@@ -926,7 +1029,7 @@ public final class FullDuplexAec3Engine {
                     }
                 }
             } catch (Throwable e) {
-                if (running.get() && !released.get()) {
+                if (running.get() && !released.get() && loopGeneration.get() == myGen) {
                     Log.w(TAG, "Duplex audio loop interrupted, recovering...", e);
                     eventExecutor.execute(() -> listener.onError("Ses motoru yenileniyor..."));
                     try {
@@ -937,6 +1040,12 @@ public final class FullDuplexAec3Engine {
                     }
                 }
             } finally {
+                if (hwAec != null) {
+                    try { hwAec.release(); } catch (Exception ignored) {}
+                }
+                if (hwNs != null) {
+                    try { hwNs.release(); } catch (Exception ignored) {}
+                }
                 if (mic != null) {
                     try { mic.stop(); } catch (Exception ignored) {}
                     try { mic.release(); } catch (Exception ignored) {}
@@ -954,6 +1063,34 @@ public final class FullDuplexAec3Engine {
                 closeQuietly(aecEnv);
                 closeQuietly(aecConfig);
             }
+        }
+    }
+
+    private static AudioTrack createLowLatencyTrack(int usage, int sampleRate, int frameSamples) {
+        try {
+            int minTrackBuf = AudioTrack.getMinBufferSize(
+                    sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (minTrackBuf <= 0) return null;
+            int trackBufBytes = Math.max(minTrackBuf, frameSamples * 2 * 20); // ~200ms ring
+            AudioTrack.Builder tb = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(usage)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .build())
+                    .setBufferSizeInBytes(trackBufBytes)
+                    .setTransferMode(AudioTrack.MODE_STREAM);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                tb.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
+            }
+            return tb.build();
+        } catch (Throwable t) {
+            Log.w(TAG, "createLowLatencyTrack failed (usage=" + usage + ", sr=" + sampleRate + "): " + t.getMessage());
+            return null;
         }
     }
 

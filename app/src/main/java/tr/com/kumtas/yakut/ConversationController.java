@@ -81,6 +81,7 @@ public final class ConversationController {
     private volatile boolean greeted = false;
     private volatile boolean pendingBargeInVerify = false;
     private volatile boolean wakeWordOnly = false;
+    private volatile boolean hardwareDspMode = true;
     private volatile long activeListenUntilMs = 0L;
     private volatile long standbySttBackoffUntilMs = 0L;
     private volatile int consecutiveRejectedStandby = 0;
@@ -103,7 +104,7 @@ public final class ConversationController {
         this.duplexEngine = new FullDuplexAec3Engine(context, new FullDuplexAec3Engine.Listener() {
             @Override
             public void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote) {
-                ui.onDiagnostics("AEC3:" + (aec3Ready ? "ON" : "OFF (" + statusNote + ")")
+                ui.onDiagnostics(statusNote
                         + " | VAD:" + (kwsReady ? "Hazır" : "Yükleniyor")
                         + " Seda:" + sedaRecognizer.getStatus());
                 // Speak welcome IMMEDIATELY on high-priority fetchExecutor; warm TLS & prefetch AFTER!
@@ -204,6 +205,14 @@ public final class ConversationController {
                 ui.onError(message);
             }
         });
+
+        this.duplexEngine.setHardwareDspMode(this.hardwareDspMode);
+        this.duplexEngine.setBeforeOpenHook(() -> {
+            VoiceAudioSession.AudioMode mode = hardwareDspMode
+                    ? VoiceAudioSession.AudioMode.HW_DSP_VOIP
+                    : VoiceAudioSession.AudioMode.MEDIA_SW_AEC3;
+            audioSession.start(mode);
+        });
     }
 
     public State getState() {
@@ -212,6 +221,25 @@ public final class ConversationController {
 
     public boolean isListening() {
         return duplexEngine.isRunning();
+    }
+
+    public boolean isHardwareDspMode() {
+        return hardwareDspMode;
+    }
+
+    public void setHardwareDspMode(boolean enabled) {
+        if (this.hardwareDspMode == enabled) return;
+        this.hardwareDspMode = enabled;
+        duplexEngine.setHardwareDspMode(enabled);
+        ui.onCommandTriggered(enabled ? "DSP Modu (Donanımsal AEC)" : "Medya Modu (WebRTC AEC3)");
+        if (duplexEngine.isRunning()) {
+            turnSeq.incrementAndGet();
+            pendingBargeInVerify = false;
+            setState(State.INITIALIZING, enabled
+                    ? "Donanımsal DSP yankı iptali açılıyor..."
+                    : "Medya + WebRTC AEC3 moduna geçiliyor...");
+            duplexEngine.restart();
+        }
     }
 
     public boolean isWakeWordOnly() {
@@ -253,9 +281,13 @@ public final class ConversationController {
     }
 
     public void startSession() {
-        audioSession.start();
+        audioSession.start(hardwareDspMode
+                ? VoiceAudioSession.AudioMode.HW_DSP_VOIP
+                : VoiceAudioSession.AudioMode.MEDIA_SW_AEC3);
         if (state == State.STOPPED || state == State.INITIALIZING) {
-            setState(State.INITIALIZING, "WebRTC AEC3 ve mikrofon açılıyor...");
+            setState(State.INITIALIZING, hardwareDspMode
+                    ? "Donanımsal DSP yankı iptali ve mikrofon açılıyor..."
+                    : "WebRTC AEC3 ve mikrofon açılıyor...");
         }
         duplexEngine.start();
     }
