@@ -371,6 +371,22 @@ public final class FullDuplexAec3Engine {
         return Math.min(echoTailMs, Math.max(80L, bufferedMs + Math.max(0, delayMs) + 40L));
     }
 
+    interface SpeakerWriter {
+        int write(short[] samples, int offset, int count);
+    }
+
+    static void writeCompleteFrame(SpeakerWriter writer, short[] frame) {
+        int offset = 0;
+        while (offset < frame.length) {
+            int remaining = frame.length - offset;
+            int written = writer.write(frame, offset, remaining);
+            if (written <= 0 || written > remaining) {
+                throw new IllegalStateException("Hoparlör yazma hatası: " + written);
+            }
+            offset += written;
+        }
+    }
+
     private void runDuplexLoop() {
         ensureVoiceEnginesLoaded();
 
@@ -466,6 +482,7 @@ public final class FullDuplexAec3Engine {
                 short[] silencePrefill = new short[FRAME_48K * PREFILL_FRAMES];
                 long totalWritten48k = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
                 speaker.play();
+                final SpeakerWriter speakerWriter = speaker::write;
 
                 final boolean fAecReady = aec3Ready;
                 final boolean fVadReady = sileroVad != null && sileroVad.isReady();
@@ -581,10 +598,9 @@ public final class FullDuplexAec3Engine {
                     // Upsample exact 160 @ 16 kHz -> exact 480 @ 48 kHz (zero phase jumps -> rock-solid AEC3 lock!)
                     prevRenderSample = upsample3x(render16k, play48k, prevRenderSample);
 
-                    int w = speaker.write(play48k, 0, FRAME_48K, AudioTrack.WRITE_NON_BLOCKING);
-                    if (w > 0) {
-                        totalWritten48k += w;
-                    }
+                    // Submit the same complete frame that AEC3 will use as its render reference.
+                    writeCompleteFrame(speakerWriter, play48k);
+                    totalWritten48k += play48k.length;
 
                     // ---- B. Run Google WebRTC C++ AEC3 (160 samples @ 16 kHz, PCM16 float scale) ----
                     double sumSqRender = 0.0;

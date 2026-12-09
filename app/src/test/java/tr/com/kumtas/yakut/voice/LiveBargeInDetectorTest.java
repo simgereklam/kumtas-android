@@ -188,4 +188,25 @@ public class LiveBargeInDetectorTest {
         assertEquals(1150L, FullDuplexAec3Engine.listenDelayAfterPlayback(false, true, 1150, 1280, 312));
         assertEquals(1150L, FullDuplexAec3Engine.listenDelayAfterPlayback(true, false, 1150, 1280, 312));
     }
+    @Test
+    public void shortSpeakerWritesPreserveEverySampleInOrder() {
+        short[] frame = new short[480];
+        for (short i = 0; i < frame.length; i++) frame[i] = i;
+        short[] received = new short[480];
+        int[] count = {0};
+        FullDuplexAec3Engine.writeCompleteFrame((samples, offset, remaining) -> {
+            int written = Math.min(73, remaining);
+            System.arraycopy(samples, offset, received, count[0], written);
+            count[0] += written;
+            return written;
+        }, frame);
+        assertEquals(frame.length, count[0]);
+        org.junit.Assert.assertArrayEquals(frame, received);
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void incompleteSpeakerFrameCannotAdvanceEchoReference() {
+        FullDuplexAec3Engine.writeCompleteFrame((samples, offset, remaining) ->
+                offset == 0 ? 80 : 0, new short[480]);
+    }
 }
