@@ -98,6 +98,7 @@ public final class ConversationController {
     private volatile long standbySttBackoffUntilMs = 0L;
     private volatile int consecutiveRejectedStandby = 0;
     private volatile long lastPlaybackEndedMs = 0L;
+    private volatile String lastStopSource = "";
     private volatile String lastSpokenSentence = "";
     private volatile String recentSpokenCombined = "";
     private final java.util.Deque<String> recentSpokenQueue = new java.util.ArrayDeque<>(4);
@@ -200,7 +201,7 @@ public final class ConversationController {
                 String tag = (lh != null && !lh.isEmpty())
                         ? " [" + (lh.length() > 14 ? lh.substring(0, 14) : lh) + "]"
                         : "";
-                ui.onDiagnostics(diagLine + " Seda:" + sedaRecognizer.getStatus() + tag);
+                ui.onDiagnostics(diagLine + " Seda:" + sedaRecognizer.getStatus() + tag + lastStopSource);
             }
 
             @Override
@@ -209,8 +210,8 @@ public final class ConversationController {
             }
 
             @Override
-            public void onSpeechSegment(float[] samples16k, boolean triggeredByBargeIn) {
-                handleCapturedSegment(samples16k, triggeredByBargeIn);
+            public void onSpeechSegment(float[] samples16k, boolean triggeredByBargeIn, boolean keywordAllowed) {
+                handleCapturedSegment(samples16k, triggeredByBargeIn, keywordAllowed);
             }
 
             @Override
@@ -429,7 +430,7 @@ public final class ConversationController {
 
     // ---- On-Device Seda v0.2 (sherpa-onnx) + Whisper Large v3 Turbo Hybrid STT ----
 
-    private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn) {
+    private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn, boolean keywordAllowed) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
         if (samples16k == null || samples16k.length == 0) return;
 
@@ -439,12 +440,12 @@ public final class ConversationController {
             final int epoch = playbackEpoch.get();
             if (state != State.SPEAKING) return;
             final String ownAtCapture = recentSpokenCombined;
-            if (stopKeywords.isReady()) {
+            if (keywordAllowed && stopKeywords.isReady()) {
                 keywordExecutor.execute(() -> {
                     if (epoch != playbackEpoch.get()) return;
                     try {
                         String keyword = stopKeywords.detectPlaybackStop(samples16k);
-                        acceptPlaybackStop(keyword, epoch, ownAtCapture);
+                        acceptPlaybackStop(keyword, epoch, ownAtCapture, "KWS");
                     } catch (RuntimeException e) {
                         Log.w(TAG, "Playback keyword recognition failed", e);
                     }
@@ -454,7 +455,7 @@ public final class ConversationController {
                 sedaStopExecutor.execute(() -> {
                     if (epoch != playbackEpoch.get()) return;
                     String heard = repairKumtasTranscript(sedaRecognizer.transcribeClip(samples16k));
-                    acceptPlaybackStop(heard, epoch, ownAtCapture);
+                    acceptPlaybackStop(heard, epoch, ownAtCapture, "Seda");
                 });
             }
             return;
@@ -592,11 +593,12 @@ public final class ConversationController {
         return knowledgeBase.loadBundledMp3(phrase);
     }
 
-    private void acceptPlaybackStop(String heard, int epoch, String ownAtCapture) {
+    private void acceptPlaybackStop(String heard, int epoch, String ownAtCapture, String source) {
         if (heard.isEmpty()) return;
         synchronized (lock) {
             if (epoch == playbackEpoch.get() && state == State.SPEAKING) {
                 handleWhisperText(heard, true, ownAtCapture);
+                if (state == State.PAUSED_MUTED) lastStopSource = " | Son duruş: " + source;
             }
         }
     }

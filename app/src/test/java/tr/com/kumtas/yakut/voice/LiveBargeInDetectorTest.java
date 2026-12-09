@@ -166,4 +166,18 @@ public class LiveBargeInDetectorTest {
         assertEquals("kurumsal", ConversationController.repairKumtasTranscript("kurum sal"));
         assertEquals("projelerimiz", ConversationController.repairKumtasTranscript("proje lerimiz"));
     }
+    @Test
+    public void quietConfirmedSpeechIsCapturedEvenAboveTheOldNoiseFloor() {
+        assertTrue(FullDuplexAec3Engine.shouldCapturePlayback(0.004f, 0.02f, true, false));
+        assertTrue(FullDuplexAec3Engine.shouldCapturePlayback(0.004f, 0.02f, false, true));
+        assertFalse(FullDuplexAec3Engine.shouldCapturePlayback(0.004f, 0.02f, false, false));
+    }
+
+    @Test
+    public void loudUnconfirmedClipCanReachSedaButCannotStopOnKeywordScoreAlone() {
+        assertTrue(FullDuplexAec3Engine.shouldCapturePlayback(0.03f, 0.02f, false, false));
+        assertFalse(FullDuplexAec3Engine.allowPlaybackKeyword(false, true));
+        assertFalse(FullDuplexAec3Engine.allowPlaybackKeyword(true, false));
+        assertTrue(FullDuplexAec3Engine.allowPlaybackKeyword(true, true));
+    }
 }

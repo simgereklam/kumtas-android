@@ -78,7 +78,7 @@ public final class FullDuplexAec3Engine {
         void onSpeechActivity(boolean speakingNow);
         void onDiagnostics(String diagLine);
         boolean onKeywordSpotted(String keyword);
-        void onSpeechSegment(float[] samples16k, boolean triggeredByBargeIn);
+        void onSpeechSegment(float[] samples16k, boolean duringPlayback, boolean keywordAllowed);
         void onError(String message);
     }
 
@@ -356,6 +356,14 @@ public final class FullDuplexAec3Engine {
     // Synchronized 10ms Lock-Step Render + Google WebRTC AEC3 + Capture Loop
     // =========================================================================
 
+    static boolean shouldCapturePlayback(float rms, float threshold, boolean speech, boolean nearVoice) {
+        return rms >= threshold || speech || nearVoice;
+    }
+
+    static boolean allowPlaybackKeyword(boolean clipHasSpeech, boolean echoCancellationReady) {
+        return clipHasSpeech && echoCancellationReady;
+    }
+
     private void runDuplexLoop() {
         ensureVoiceEnginesLoaded();
 
@@ -489,6 +497,9 @@ public final class FullDuplexAec3Engine {
                 float playbackEchoFloor = 0.003f;
                 long playbackSpeechStartMs = 0L;
                 long lastPlaybackDispatchMs = 0L;
+                boolean clipHasSpeech = false;
+                long nearVoiceAt = -10000L;
+                int playbackClips = 0;
 
                 // Production 4-gate room-adaptive LiveBargeInDetector (30ms frame accumulator = 3 x 10ms)
                 LiveBargeInDetector liveBargeIn = new LiveBargeInDetector();
@@ -658,6 +669,8 @@ public final class FullDuplexAec3Engine {
                         if (audioPlayingNow) {
                             lastPlaybackDispatchMs = 0L;
                             playbackEchoFloor = 0.003f;
+                            nearVoiceAt = -10000L;
+                            clipHasSpeech = false;
                             liveBargeIn.newReply();
                             if (sileroVad != null) sileroVad.resetState();
                             if (playbackSileroVad != null) playbackSileroVad.resetState();
@@ -707,7 +720,7 @@ public final class FullDuplexAec3Engine {
                         if (!audioPlayingNow && !inUtterance && now >= suppressSpeechUntilMs) {
                             liveBargeIn.observeQuiet(cleanDb30);
                         } else if (audioPlayingNow && aec3Ready) {
-                            liveBargeIn.feed(cleanDb30, refDb30, rawDb30);
+                            if (liveBargeIn.feed(cleanDb30, refDb30, rawDb30)) nearVoiceAt = now;
                         }
                     }
 
@@ -730,7 +743,8 @@ public final class FullDuplexAec3Engine {
                                 dispErle, aecDelayMs, rawRms, cleanRms, gateOpenDisp, vadSt)
                                 : String.format(Locale.US,
                                 "AEC3:OFF (%s) | Mic:%.3f | VAD:%s", aecNote, cleanRms, vadSt);
-                        eventExecutor.execute(() -> listener.onDiagnostics(diag));
+                        final String status = diag + " | Komut kaydı: " + playbackClips;
+                        eventExecutor.execute(() -> listener.onDiagnostics(status));
                     }
 
                     // ---- C2. During PLAYBACK: ADAPTIVE POST-AEC3 GATE -> LOCAL OFFLINE SEDA (~35ms!) ----
@@ -739,7 +753,13 @@ public final class FullDuplexAec3Engine {
                     // reaches Seda immediately regardless of phone volume or room ERLE.
                     if (audioPlayingNow) {
                         playbackActiveFrames++;
-                        if (!inPlaybackSpeech) {
+                        boolean speech = false;
+                        if (playbackSileroVad != null && playbackSileroVad.isReady()) {
+                            playbackSileroVad.feedSamples(cleanNorm, FRAME_16K);
+                            speech = playbackSileroVad.isSpeechActive();
+                        }
+                        boolean nearVoice = now - nearVoiceAt <= 100L;
+                        if (!inPlaybackSpeech && !speech && !nearVoice) {
                             if (cleanRms < playbackEchoFloor) {
                                 playbackEchoFloor = playbackEchoFloor * 0.78f + cleanRms * 0.22f;
                             } else if (cleanRms < playbackEchoFloor * 2.0f) {
@@ -753,7 +773,7 @@ public final class FullDuplexAec3Engine {
                         float gateClose = Math.max(0.0032f, playbackEchoFloor * 1.55f);
 
                         if (!inPlaybackSpeech) {
-                            if (playbackActiveFrames >= 8 && (now - lastPlaybackDispatchMs) >= 100L && cleanRms >= gateOpen) {
+                            if (playbackActiveFrames >= 8 && (now - lastPlaybackDispatchMs) >= 100L && shouldCapturePlayback(cleanRms, gateOpen, speech, nearVoice)) {
                                 playbackStartFrames++;
                                 if (playbackStartFrames >= 2) {
                                     int preSamples = FRAME_16K * 34; // 340ms pre-roll preserves full /d/ and /s/ onset
@@ -761,6 +781,7 @@ public final class FullDuplexAec3Engine {
                                     playbackUttLen = preSamples;
                                     inPlaybackSpeech = true;
                                     playbackStartFrames = 0;
+                                    clipHasSpeech = speech || nearVoice;
                                     playbackPeakRms = cleanRms;
                                     playbackSilenceFrames = 0;
                                     playbackSpeechStartMs = now;
@@ -774,9 +795,10 @@ public final class FullDuplexAec3Engine {
                                 System.arraycopy(cleanNorm, 0, playbackUttBuf, playbackUttLen, copy);
                                 playbackUttLen += copy;
                             }
+                            clipHasSpeech |= speech || nearVoice;
                             if (cleanRms > playbackPeakRms) playbackPeakRms = cleanRms;
 
-                            if (cleanRms >= gateClose) {
+                            if (nearVoice || cleanRms >= gateClose) {
                                 playbackSilenceFrames = 0;
                             } else {
                                 playbackSilenceFrames++;
@@ -792,13 +814,15 @@ public final class FullDuplexAec3Engine {
                                 playbackPeakRms = 0f;
                                 playbackSilenceFrames = 0;
 
-                                if (finalLen >= 2400 && peak >= gateOpen) {
+                                if (finalLen >= 2400 && (clipHasSpeech || peak >= gateOpen)) {
                                     lastPlaybackDispatchMs = now;
                                     final float[] clip = Arrays.copyOf(playbackUttBuf, finalLen);
                                     Log.i(TAG, String.format(Locale.US,
                                             "Playback clip -> local Seda len=%dms peak=%.3f floor=%.3f",
                                             finalLen / 16, peak, playbackEchoFloor));
-                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, true));
+                                    playbackClips++;
+                                    final boolean keywordAllowed = allowPlaybackKeyword(clipHasSpeech, aec3Ready);
+                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, true, keywordAllowed));
                                 }
                             }
                         }
@@ -858,7 +882,7 @@ public final class FullDuplexAec3Engine {
 
                                 if (finalLen >= 3520) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
-                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, false));
+                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, false, false));
                                 }
                             }
                         }
@@ -919,7 +943,7 @@ public final class FullDuplexAec3Engine {
                                 float minPeak = startThresh;
                                 if (finalLen >= 3520 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
-                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, false));
+                                    eventExecutor.execute(() -> listener.onSpeechSegment(clip, false, false));
                                 }
                             }
                         }
