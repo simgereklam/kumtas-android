@@ -656,6 +656,8 @@ public final class FullDuplexAec3Engine {
                         bargeSumSqRef = 0.0;
                         bargeSumSqRaw = 0.0;
                         if (audioPlayingNow) {
+                            lastPlaybackDispatchMs = 0L;
+                            playbackEchoFloor = 0.003f;
                             liveBargeIn.newReply();
                             if (sileroVad != null) sileroVad.resetState();
                             if (playbackSileroVad != null) playbackSileroVad.resetState();
@@ -721,7 +723,7 @@ public final class FullDuplexAec3Engine {
                         String vadSt = (sileroVad != null) ? sileroVad.getStatus() : "OFF";
                         double dispErle = liveBargeIn.getMeasuredErleDb() > 0.0
                                 ? liveBargeIn.getMeasuredErleDb() : aecErleDb;
-                        float gateOpenDisp = Math.max(0.0045f, playbackEchoFloor * 2.1f);
+                        float gateOpenDisp = Math.max(0.0030f, playbackEchoFloor * 1.85f);
                         final String diag = aec3Ready
                                 ? String.format(Locale.US,
                                 "AEC3:ON ERLE:%.0fdB Dly:%dms | Ham:%.3f Tmz:%.3f (E:%.3f) | VAD:%s",
@@ -747,13 +749,13 @@ public final class FullDuplexAec3Engine {
                             if (playbackEchoFloor > 0.018f) playbackEchoFloor = 0.018f;
                         }
 
-                        float gateOpen = Math.max(0.0045f, playbackEchoFloor * 2.1f);
+                        float gateOpen = Math.max(0.0030f, playbackEchoFloor * 1.85f);
                         float gateClose = Math.max(0.0032f, playbackEchoFloor * 1.55f);
 
                         if (!inPlaybackSpeech) {
-                            if (playbackActiveFrames >= 25 && (now - lastPlaybackDispatchMs) >= 350L && cleanRms >= gateOpen) {
+                            if (playbackActiveFrames >= 8 && (now - lastPlaybackDispatchMs) >= 100L && cleanRms >= gateOpen) {
                                 playbackStartFrames++;
-                                if (playbackStartFrames >= 3) {
+                                if (playbackStartFrames >= 2) {
                                     int preSamples = FRAME_16K * 34; // 340ms pre-roll preserves full /d/ and /s/ onset
                                     copyFromRing(preRoll, preRollWrite, preSamples, playbackUttBuf);
                                     playbackUttLen = preSamples;
@@ -780,7 +782,7 @@ public final class FullDuplexAec3Engine {
                                 playbackSilenceFrames++;
                             }
 
-                            if (((now - playbackSpeechStartMs) >= 140L && playbackSilenceFrames >= 40)
+                            if (((now - playbackSpeechStartMs) >= 140L && playbackSilenceFrames >= 15)
                                     || playbackUttLen >= playbackUttBuf.length) {
                                 inPlaybackSpeech = false;
                                 int trimTail = Math.max(0, (playbackSilenceFrames - 5) * FRAME_16K);
@@ -790,7 +792,7 @@ public final class FullDuplexAec3Engine {
                                 playbackPeakRms = 0f;
                                 playbackSilenceFrames = 0;
 
-                                if (finalLen >= 2400 && peak >= Math.max(0.005f, playbackEchoFloor * 2.0f)) {
+                                if (finalLen >= 2400 && peak >= gateOpen) {
                                     lastPlaybackDispatchMs = now;
                                     final float[] clip = Arrays.copyOf(playbackUttBuf, finalLen);
                                     Log.i(TAG, String.format(Locale.US,

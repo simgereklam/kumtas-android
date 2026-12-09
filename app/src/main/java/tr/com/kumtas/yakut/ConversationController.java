@@ -10,6 +10,9 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,6 +20,7 @@ import java.util.regex.Pattern;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
 import tr.com.kumtas.yakut.voice.CommandParser;
+import tr.com.kumtas.yakut.voice.CustomKwsRecognizer;
 import tr.com.kumtas.yakut.voice.FullDuplexAec3Engine;
 import tr.com.kumtas.yakut.voice.KumtasKnowledgeBase;
 import tr.com.kumtas.yakut.voice.SedaTurkishRecognizer;
@@ -68,9 +72,18 @@ public final class ConversationController {
     private final VoiceAudioSession audioSession;
     private final SedaTurkishRecognizer sedaRecognizer;
     private final FullDuplexAec3Engine duplexEngine;
+    private final CustomKwsRecognizer stopKeywords;
+    private final AtomicInteger playbackEpoch = new AtomicInteger();
+
+    private static ExecutorService stopWorker(String name) {
+        return new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(1),
+                task -> new Thread(task, name), new ThreadPoolExecutor.DiscardOldestPolicy());
+    }
+
 
     private final ExecutorService sttExecutor = Executors.newFixedThreadPool(3, r -> new Thread(r, "Yakut-WhisperSTT"));
-    private final ExecutorService sedaStopExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-SedaStop"));
+    private final ExecutorService sedaStopExecutor = stopWorker("Yakut-SedaStop");
+    private final ExecutorService keywordExecutor = stopWorker("Yakut-Keywords");
     private final ExecutorService chatExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Chat"));
 
     private final AtomicInteger turnSeq = new AtomicInteger(0);
@@ -99,6 +112,7 @@ public final class ConversationController {
         this.knowledgeBase = new KumtasKnowledgeBase(context);
         this.audioSession = new VoiceAudioSession(context);
         this.sedaRecognizer = new SedaTurkishRecognizer(context);
+        this.stopKeywords = new CustomKwsRecognizer(context.getAssets(), "models/kws_tr_commands.tflite");
 
         this.duplexEngine = new FullDuplexAec3Engine(context, new FullDuplexAec3Engine.Listener() {
             @Override
@@ -276,7 +290,9 @@ public final class ConversationController {
     public void release() {
         stopSession();
         sttExecutor.shutdownNow();
+        keywordExecutor.shutdownNow();
         sedaStopExecutor.shutdownNow();
+        stopKeywords.close();
         chatExecutor.shutdownNow();
         sedaRecognizer.close();
         duplexEngine.release();
@@ -419,20 +435,28 @@ public final class ConversationController {
 
         // Fast-path during PLAYBACK: run 100% offline local Seda on its own dedicated thread
         // so "dur"/"sus" NEVER waits behind cloud Whisper HTTP calls or sttInFlight!
-        if (triggeredByBargeIn && sedaRecognizer.isReady()) {
+        if (triggeredByBargeIn) {
+            final int epoch = playbackEpoch.get();
+            if (state != State.SPEAKING) return;
             final String ownAtCapture = recentSpokenCombined;
-            final long t0 = SystemClock.elapsedRealtime();
-            sedaStopExecutor.execute(() -> {
-                try {
-                    String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
-                    long sedaMs = SystemClock.elapsedRealtime() - t0;
-                    String sedaClean = repairKumtasTranscript(sedaRaw);
-                    Log.i(TAG, "Seda instant playback stop-check in " + sedaMs + "ms: " + sedaClean);
-                    handleWhisperText(sedaClean, true, ownAtCapture);
-                } catch (Throwable t) {
-                    Log.w(TAG, "Seda playback stop-check error: " + t.getMessage());
-                }
-            });
+            if (stopKeywords.isReady()) {
+                keywordExecutor.execute(() -> {
+                    if (epoch != playbackEpoch.get()) return;
+                    try {
+                        String keyword = stopKeywords.detectPlaybackStop(samples16k);
+                        acceptPlaybackStop(keyword, epoch, ownAtCapture);
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Playback keyword recognition failed", e);
+                    }
+                });
+            }
+            if (sedaRecognizer.isReady()) {
+                sedaStopExecutor.execute(() -> {
+                    if (epoch != playbackEpoch.get()) return;
+                    String heard = repairKumtasTranscript(sedaRecognizer.transcribeClip(samples16k));
+                    acceptPlaybackStop(heard, epoch, ownAtCapture);
+                });
+            }
             return;
         }
 
@@ -464,13 +488,6 @@ public final class ConversationController {
                     String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
                     long sedaMs = SystemClock.elapsedRealtime() - sttStartMs;
                     sedaClean = repairKumtasTranscript(sedaRaw);
-
-                    // During PLAYBACK: 100% OFFLINE stop-only check (ZERO internet wait, ZERO 429, ZERO self-talking!)
-                    if (triggeredByBargeIn) {
-                        Log.i(TAG, "Seda playback stop-check in " + sedaMs + "ms: " + sedaClean);
-                        handleWhisperText(sedaClean, true, ownAtCapture);
-                        return;
-                    }
 
                     // Silent / paused post-playback self-echo filter
                     if (!sedaClean.isEmpty() && !ownAtCapture.isEmpty()
@@ -575,6 +592,15 @@ public final class ConversationController {
         return knowledgeBase.loadBundledMp3(phrase);
     }
 
+    private void acceptPlaybackStop(String heard, int epoch, String ownAtCapture) {
+        if (heard.isEmpty()) return;
+        synchronized (lock) {
+            if (epoch == playbackEpoch.get() && state == State.SPEAKING) {
+                handleWhisperText(heard, true, ownAtCapture);
+            }
+        }
+    }
+
     private void handleWhisperText(String rawText, boolean triggeredByBargeIn, String ownText) {
         // 1. STRICT STOP-ONLY PLAYBACK GATE:
         //    While Emel is speaking, ONLY explicit stop commands ("dur", "sus", "süs", "konuşma", "bekle", "yeter")
@@ -587,10 +613,8 @@ public final class ConversationController {
             }
             CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, state == State.PAUSED_MUTED, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
-                if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
-                    ui.onPartialHeard("Komut: " + rawText);
-                    triggerPauseStop();
-                }
+                ui.onPartialHeard("Komut: " + rawText);
+                triggerPauseStop();
             } else {
                 Log.i(TAG, "Playback stop-only gate ignored non-stop text: " + rawText);
             }
@@ -1033,6 +1057,7 @@ public final class ConversationController {
     }
 
     private void setState(State next, String subtitle) {
+        if (state == State.SPEAKING && next != State.SPEAKING) playbackEpoch.incrementAndGet();
         this.state = next;
         if (duplexEngine != null) {
             duplexEngine.setExternalPausedState(next == State.PAUSED_MUTED);

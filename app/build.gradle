@@ -63,8 +63,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 24
         targetSdk 35
-        versionCode 56
-        versionName '10.3-mikrofon'
+        versionCode 57
+        versionName '10.4-dur-sus'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'

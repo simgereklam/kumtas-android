@@ -284,6 +284,22 @@ public final class CustomKwsRecognizer implements AutoCloseable {
         return runAndDecide(assistantSpeaking, assistantPaused, false);
     }
 
+    /** Center an echo-cancelled command clip in the one-second training window. */
+    public synchronized String detectPlaybackStop(float[] clip) {
+        if (!isReady() || clip.length == 0) return "";
+        float[] window = new float[16000];
+        int count = Math.min(window.length, clip.length);
+        int start = (clip.length - count) / 2;
+        int offset = (window.length - count) / 2;
+        float peak = 0f;
+        for (int i = 0; i < count; i++) peak = Math.max(peak, Math.abs(clip[start + i]));
+        if (peak == 0f) return "";
+        float gain = Math.min(12f, 0.8f / peak);
+        for (int i = 0; i < count; i++) window[offset + i] = clip[start + i] * gain;
+        clearStreak();
+        return detectCommand(window, true, false);
+    }
+
     private String runAndDecide(boolean assistantSpeaking, boolean assistantPaused, boolean wakeWordStandby) {
         interpreter.run(input, output);
         float[] scores = output[0];
