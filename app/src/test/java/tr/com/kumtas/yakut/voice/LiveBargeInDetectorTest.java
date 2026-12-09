@@ -180,4 +180,12 @@ public class LiveBargeInDetectorTest {
         assertFalse(FullDuplexAec3Engine.allowPlaybackKeyword(true, false));
         assertTrue(FullDuplexAec3Engine.allowPlaybackKeyword(true, true));
     }
+    @Test
+    public void pausedListeningUsesMeasuredTailAfterEveryStop() {
+        for (int turn = 0; turn < 8; turn++) {
+            assertEquals(432L, FullDuplexAec3Engine.listenDelayAfterPlayback(true, true, 1150, 1280, 312));
+        }
+        assertEquals(1150L, FullDuplexAec3Engine.listenDelayAfterPlayback(false, true, 1150, 1280, 312));
+        assertEquals(1150L, FullDuplexAec3Engine.listenDelayAfterPlayback(true, false, 1150, 1280, 312));
+    }
 }

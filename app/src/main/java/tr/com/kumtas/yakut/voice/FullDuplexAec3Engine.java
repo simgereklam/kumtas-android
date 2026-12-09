@@ -360,8 +360,15 @@ public final class FullDuplexAec3Engine {
         return rms >= threshold || speech || nearVoice;
     }
 
-    static boolean allowPlaybackKeyword(boolean clipHasSpeech, boolean echoCancellationReady) {
-        return clipHasSpeech && echoCancellationReady;
+    static boolean allowPlaybackKeyword(boolean nearVoiceDetected, boolean echoCancellationReady) {
+        return nearVoiceDetected && echoCancellationReady;
+    }
+
+    static long listenDelayAfterPlayback(boolean paused, boolean aecReady, long echoTailMs,
+                                         int queuedSamples, int delayMs) {
+        if (!paused || !aecReady) return echoTailMs;
+        long bufferedMs = (long) queuedSamples * 1000 / CAPTURE_RATE;
+        return Math.min(echoTailMs, Math.max(80L, bufferedMs + Math.max(0, delayMs) + 40L));
     }
 
     private void runDuplexLoop() {
@@ -498,6 +505,7 @@ public final class FullDuplexAec3Engine {
                 long playbackSpeechStartMs = 0L;
                 long lastPlaybackDispatchMs = 0L;
                 boolean clipHasSpeech = false;
+                boolean clipHasNearVoice = false;
                 long nearVoiceAt = -10000L;
                 int playbackClips = 0;
 
@@ -699,7 +707,8 @@ public final class FullDuplexAec3Engine {
                             if (playbackSileroVad != null) playbackSileroVad.resetState();
                             // Wipe rolling preRoll and suppress C3 through full room echo tail so Emel NEVER hears herself!
                             Arrays.fill(preRoll, 0f);
-                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
+                            suppressSpeechUntilMs = now + listenDelayAfterPlayback(pausedNow, aec3Ready,
+                                    echoTailMs, queued16k, aecDelayMs);
                         }
                     }
 
@@ -726,7 +735,7 @@ public final class FullDuplexAec3Engine {
 
                     // Stream untouched raw mic audio to idle Silero VAD when silent/paused
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
-                    if (!audioPlayingNow && !useAecSignal && (inUtterance || now >= suppressSpeechUntilMs) && sileroReady) {
+                    if (!audioPlayingNow && (!useAecSignal || (pausedNow && aec3Ready)) && (inUtterance || now >= suppressSpeechUntilMs) && sileroReady) {
                         sileroVad.feedSamples(activeSig, FRAME_16K);
                     }
 
@@ -743,7 +752,7 @@ public final class FullDuplexAec3Engine {
                                 dispErle, aecDelayMs, rawRms, cleanRms, gateOpenDisp, vadSt)
                                 : String.format(Locale.US,
                                 "AEC3:OFF (%s) | Mic:%.3f | VAD:%s", aecNote, cleanRms, vadSt);
-                        final String status = diag + " | Komut kaydı: " + playbackClips;
+                        final String status = "Komut kaydı: " + playbackClips + " | " + diag;
                         eventExecutor.execute(() -> listener.onDiagnostics(status));
                     }
 
@@ -781,6 +790,7 @@ public final class FullDuplexAec3Engine {
                                     playbackUttLen = preSamples;
                                     inPlaybackSpeech = true;
                                     playbackStartFrames = 0;
+                                    clipHasNearVoice = nearVoice;
                                     clipHasSpeech = speech || nearVoice;
                                     playbackPeakRms = cleanRms;
                                     playbackSilenceFrames = 0;
@@ -795,6 +805,7 @@ public final class FullDuplexAec3Engine {
                                 System.arraycopy(cleanNorm, 0, playbackUttBuf, playbackUttLen, copy);
                                 playbackUttLen += copy;
                             }
+                            clipHasNearVoice |= nearVoice;
                             clipHasSpeech |= speech || nearVoice;
                             if (cleanRms > playbackPeakRms) playbackPeakRms = cleanRms;
 
@@ -821,7 +832,7 @@ public final class FullDuplexAec3Engine {
                                             "Playback clip -> local Seda len=%dms peak=%.3f floor=%.3f",
                                             finalLen / 16, peak, playbackEchoFloor));
                                     playbackClips++;
-                                    final boolean keywordAllowed = allowPlaybackKeyword(clipHasSpeech, aec3Ready);
+                                    final boolean keywordAllowed = allowPlaybackKeyword(clipHasNearVoice, aec3Ready);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, true, keywordAllowed));
                                 }
                             }

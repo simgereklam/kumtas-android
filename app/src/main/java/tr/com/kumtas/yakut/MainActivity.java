@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView appTitle = new TextView(this);
-        appTitle.setText("KUMTAŞ · YAKUT v10.1");
+        appTitle.setText("KUMTAŞ · YAKUT v" + BuildConfig.VERSION_NAME);
         appTitle.setTextColor(Color.WHITE);
         appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         appTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -364,8 +364,7 @@ public class MainActivity extends Activity {
         diagView.setTextColor(0xFF7DD3FC);
         diagView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
         diagView.setTypeface(Typeface.MONOSPACE);
-        diagView.setSingleLine(true);
-        diagView.setEllipsize(TextUtils.TruncateAt.END);
+        diagView.setSingleLine(false);
         LinearLayout.LayoutParams diagLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         diagLp.setMargins(0, 0, 0, dp(6));
