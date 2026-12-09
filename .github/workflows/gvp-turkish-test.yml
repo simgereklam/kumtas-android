@@ -18,7 +18,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - name: Checkout upstream GVP
         run: git clone --depth 1 https://github.com/m15-ai/droidkaigi2026-app-gvp.git gvp
       - name: Inject Turkish KWS and standalone launcher
