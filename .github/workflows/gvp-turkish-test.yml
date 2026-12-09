@@ -1,0 +1,50 @@
+name: GVP Turkish Yakut APK Test
+on:
+  workflow_dispatch:
+  push:
+    branches: [yakut-offline-audio-test]
+    paths:
+      - '.github/workflows/gvp-turkish-test.yml'
+      - 'gvp-test/YakutTurkishTestActivity.kt'
+      - 'app/src/main/java/tr/com/kumtas/yakut/voice/CustomKwsRecognizer.java'
+      - 'app/src/main/assets/models/kws_tr_commands.tflite'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Checkout upstream GVP
+        run: git clone --depth 1 https://github.com/m15-ai/droidkaigi2026-app-gvp.git gvp
+      - name: Inject Turkish KWS and standalone launcher
+        run: |
+          mkdir -p gvp/app/src/main/java/tr/com/kumtas/yakut/voice
+          mkdir -p gvp/app/src/main/assets/models
+          cp app/src/main/java/tr/com/kumtas/yakut/voice/CustomKwsRecognizer.java gvp/app/src/main/java/tr/com/kumtas/yakut/voice/
+          cp app/src/main/assets/models/kws_tr_commands.tflite gvp/app/src/main/assets/models/
+          cp gvp-test/YakutTurkishTestActivity.kt gvp/app/src/main/java/com/m15/gvp/
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle=Path('gvp/app/build.gradle.kts')
+          s=gradle.read_text()
+          s=s.replace('implementation(files("libs/sherpa-onnx-1.13.2.aar"))','implementation(files("libs/sherpa-onnx-1.13.2.aar"))\n    implementation("org.tensorflow:tensorflow-lite:2.16.1")')
+          s=s.replace('applicationId = "com.m15.gvp"','applicationId = "tr.com.kumtas.yakut.gvp.test"')
+          gradle.write_text(s)
+          manifest=Path('gvp/app/src/main/AndroidManifest.xml')
+          s=manifest.read_text().replace('android:name=".MainActivity"','android:name=".YakutTurkishTestActivity"')
+          s=s.replace('android:label="@string/app_name"','android:label="Yakut GVP Türkçe Test"')
+          manifest.write_text(s)
+          PY
+      - name: Build APK
+        working-directory: gvp
+        run: chmod +x gradlew && ./gradlew :app:assembleDebug --stacktrace --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yakut-gvp-turkce-test-apk
+          path: gvp/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
