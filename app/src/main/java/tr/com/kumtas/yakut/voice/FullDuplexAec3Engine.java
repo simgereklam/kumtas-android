@@ -356,6 +356,11 @@ public final class FullDuplexAec3Engine {
     // Synchronized 10ms Lock-Step Render + Google WebRTC AEC3 + Capture Loop
     // =========================================================================
 
+    // About +3 dB for quiet microphone samples, tapering to unity at full scale.
+    static float boostMicrophone(float sample) {
+        return sample + 0.4125f * sample * (1f - Math.abs(sample));
+    }
+
     static boolean shouldCapturePlayback(float rms, float threshold, boolean speech, boolean nearVoice) {
         return rms >= threshold || speech || nearVoice;
     }
@@ -660,10 +665,14 @@ public final class FullDuplexAec3Engine {
                     wasSuppressed = suppressedEchoTail;
 
                     double sumSqClean = 0.0;
+                    double sumSqBeforeGain = 0.0;
                     int zeroCrossings = 0;
                     float prevClean = activeSig[0];
                     for (int i = 0; i < FRAME_16K; i++) {
-                        float s = activeSig[i];
+                        float original = activeSig[i];
+                        sumSqBeforeGain += original * original;
+                        float s = boostMicrophone(original);
+                        activeSig[i] = s;
                         sumSqClean += s * s;
                         if (i > 0 && ((prevClean >= 0f && s < 0f) || (prevClean < 0f && s >= 0f))) {
                             zeroCrossings++;
@@ -729,7 +738,7 @@ public final class FullDuplexAec3Engine {
                     }
 
                     // ---- C1. Telemetry ERLE tracker (30ms frames = 3 x 10ms) ----
-                    bargeSumSqClean += sumSqClean;
+                    bargeSumSqClean += sumSqBeforeGain;
                     bargeSumSqRef += sumSqRender;
                     bargeSumSqRaw += sumSqRaw;
                     bargeSubCount++;

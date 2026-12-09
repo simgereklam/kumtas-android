@@ -209,4 +209,17 @@ public class LiveBargeInDetectorTest {
         FullDuplexAec3Engine.writeCompleteFrame((samples, offset, remaining) ->
                 offset == 0 ? 80 : 0, new short[480]);
     }
+    @Test
+    public void microphoneGainRaisesQuietSpeechAndPreservesPeakHeadroom() {
+        assertEquals(0.01408f, FullDuplexAec3Engine.boostMicrophone(0.01f), 0.00001f);
+        assertEquals(-0.01408f, FullDuplexAec3Engine.boostMicrophone(-0.01f), 0.00001f);
+        assertEquals(0f, FullDuplexAec3Engine.boostMicrophone(0f), 0f);
+        assertEquals(1f, FullDuplexAec3Engine.boostMicrophone(1f), 0f);
+        assertEquals(-1f, FullDuplexAec3Engine.boostMicrophone(-1f), 0f);
+        for (int i = 1; i < 1000; i++) {
+            float sample = i / 1000f;
+            float boosted = FullDuplexAec3Engine.boostMicrophone(sample);
+            assertTrue(boosted > sample && boosted < 1f);
+        }
+    }
 }
