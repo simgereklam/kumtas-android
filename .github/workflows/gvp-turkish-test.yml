@@ -31,7 +31,7 @@ jobs:
           from pathlib import Path
           gradle=Path('gvp/app/build.gradle.kts')
           s=gradle.read_text()
-          s=s.replace('implementation(files("libs/sherpa-onnx-1.13.2.aar"))','implementation(files("libs/sherpa-onnx-1.13.2.aar"))\n    implementation("org.tensorflow:tensorflow-lite:2.16.1")')
+          s=s.replace('implementation(files("libs/sherpa-onnx-1.13.2.aar"))','implementation(files("libs/sherpa-onnx-1.13.2.aar"))\n    implementation("com.google.ai.edge.litert:litert:2.1.0")')
           s=s.replace('applicationId = "com.m15.gvp"','applicationId = "tr.com.kumtas.yakut.gvp.test"')
           gradle.write_text(s)
           manifest=Path('gvp/app/src/main/AndroidManifest.xml')
