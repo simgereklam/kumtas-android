@@ -1,0 +1,92 @@
+name: LiveKit Yakut Test APK
+
+on:
+  push:
+    branches: [livekit-android-test]
+    paths:
+      - '.github/workflows/livekit-android-test.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout existing Kumtas APK project (read only)
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 36
+        run: yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null || true
+
+      - name: Download official LiveKit Android starter (pinned)
+        run: |
+          git clone https://github.com/livekit-examples/agent-starter-android.git livekit-client
+          git -C livekit-client checkout 1d72d52142ca35e508498596363c421d397d8d24
+
+      - name: Configure separate Yakut LiveKit test app
+        env:
+          LIVEKIT_TOKEN_SERVER_ID: ${{ secrets.LIVEKIT_TOKEN_SERVER_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, re, shutil
+          from pathlib import Path
+
+          token_id = os.environ.get('LIVEKIT_TOKEN_SERVER_ID', '')
+          if not re.fullmatch(r'[A-Za-z0-9_-]{8,128}', token_id):
+              raise SystemExit('Missing/invalid LIVEKIT_TOKEN_SERVER_ID. Configure this in GitHub Actions secrets.')
+
+          root = Path('livekit-client')
+          token_path = root / 'app/src/main/java/io/livekit/android/example/voiceassistant/TokenExt.kt'
+          token_text = token_path.read_text()
+          needle = 'const val tokenServerId = ""'
+          assert needle in token_text, 'LiveKit starter token configuration changed'
+          token_path.write_text(token_text.replace(needle, 'const val tokenServerId = "' + token_id + '"', 1))
+
+          gradle_path = root / 'app/build.gradle.kts'
+          gradle_text = gradle_path.read_text()
+          needle = 'applicationId = "io.livekit.android.example.voiceassistant"'
+          assert needle in gradle_text, 'LiveKit starter applicationId changed'
+          gradle_text = gradle_text.replace(needle, 'applicationId = "tr.com.kumtas.yakut.livekit"', 1)
+          gradle_path.write_text(gradle_text)
+
+          strings_path = root / 'app/src/main/res/values/strings.xml'
+          strings_text = strings_path.read_text()
+          strings_path.write_text(strings_text.replace('LiveKit Agents Example', 'KUMTAS YAKUT LIVEKIT TEST'))
+
+          manifest_path = root / 'app/src/main/AndroidManifest.xml'
+          manifest = manifest_path.read_text()
+          assert '<application' in manifest
+          manifest = manifest.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <application', 1)
+          manifest = manifest.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/kumtas"', 1)
+          manifest_path.write_text(manifest)
+
+          source_logo = Path('app/src/main/res/drawable/kumtas.png')
+          assert source_logo.exists(), 'Existing Kumtas logo is missing'
+          shutil.copyfile(source_logo, root / 'app/src/main/res/drawable/kumtas.png')
+          print('LiveKit test configured; existing Java APK code remains untouched.')
+          PY
+
+      - name: Build debug APK
+        working-directory: livekit-client
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Rename test APK
+        run: |
+          cp livekit-client/app/build/outputs/apk/debug/app-debug.apk Kumtas-Yakut-LiveKit-TEST.apk
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kumtas-Yakut-LiveKit-TEST
+          path: Kumtas-Yakut-LiveKit-TEST.apk
+          retention-days: 7
