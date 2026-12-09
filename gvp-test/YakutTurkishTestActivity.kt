@@ -30,6 +30,8 @@ class YakutTurkishTestActivity : Activity() {
     private var speaking = false
     private var paused = false
     private var lastCommandAt = 0L
+    private var lastMeterAt = 0L
+    private var maxRms = 0f
     private val script = "Merhaba, ben Yakut. Kumtaş İnşaat hakkında bilgi verebilirim. Beni dur veya sus diyerek durdurabilir, devam et diyerek konuşmamı sürdürebilirsiniz."
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,12 +76,19 @@ class YakutTurkishTestActivity : Activity() {
                 val samples = FloatArray(pcm.size) { pcm[it] / 32768f }
                 recognizer.feedSamples(samples, samples.size)
                 val now = android.os.SystemClock.elapsedRealtime()
+                if (rms > maxRms) maxRms = rms
+                if (now - lastMeterAt >= 700L) {
+                    lastMeterAt = now
+                    val level = maxRms
+                    maxRms = 0f
+                    ui.post { status.text = "Algılanan: $count | Mikrofon RMS: %.4f | %s".format(level, if (speaking) "Konuşuyor" else "Bekliyor") }
+                }
                 if (now - lastCheck < 120L) return@start
                 lastCheck = now
                 var power = 0.0
                 for (sample in samples) power += sample * sample
                 val rms = sqrt(power / samples.size).toFloat()
-                val command = recognizer.detectCurrentWindow(speaking, paused, true, rms, if (speaking) 0.012f else 0.006f)
+                val command = recognizer.detectCurrentWindow(speaking, paused, true, rms, 0.001f)
                 if (command.isNotBlank() && now - lastCommandAt > 650L) {
                     lastCommandAt = now
                     ui.post { onCommand(command) }
