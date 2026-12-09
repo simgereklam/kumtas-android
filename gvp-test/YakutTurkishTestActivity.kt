@@ -76,6 +76,9 @@ class YakutTurkishTestActivity : Activity() {
                 val samples = FloatArray(pcm.size) { pcm[it] / 32768f }
                 recognizer.feedSamples(samples, samples.size)
                 val now = android.os.SystemClock.elapsedRealtime()
+                var power = 0.0
+                for (sample in samples) power += sample * sample
+                val rms = sqrt(power / samples.size).toFloat()
                 if (rms > maxRms) maxRms = rms
                 if (now - lastMeterAt >= 700L) {
                     lastMeterAt = now
@@ -85,9 +88,6 @@ class YakutTurkishTestActivity : Activity() {
                 }
                 if (now - lastCheck < 120L) return@start
                 lastCheck = now
-                var power = 0.0
-                for (sample in samples) power += sample * sample
-                val rms = sqrt(power / samples.size).toFloat()
                 val command = recognizer.detectCurrentWindow(speaking, paused, true, rms, 0.001f)
                 if (command.isNotBlank() && now - lastCommandAt > 650L) {
                     lastCommandAt = now
