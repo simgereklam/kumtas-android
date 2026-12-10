@@ -385,7 +385,7 @@ public final class ConversationController {
         }
     }
 
-    public static final boolean VOICE_PAGE_NAVIGATION_ENABLED = false;
+    public static final boolean VOICE_PAGE_NAVIGATION_ENABLED = true;
 
     public void speakPageSummary(String currentUrl) {
         String key = topicKeyForPagePath(currentUrl);
@@ -638,8 +638,10 @@ public final class ConversationController {
                 return;
             }
 
-            // Full question spoken mid-interruption -> answer immediately without hijacking website navigation!
-            if (normQ.length() >= 4) {
+            // Full question or direct page command spoken mid-interruption -> answer / open page immediately!
+            String directPage = VOICE_PAGE_NAVIGATION_ENABLED ? matchNavigationPage(question) : null;
+            boolean isDirectPageCmd = directPage != null && isExplicitPageCommand(question);
+            if (isDirectPageCmd || normQ.length() >= 4) {
                 ui.onPartialHeard(rawText);
                 submitUserQuestion(question);
                 return;
@@ -907,16 +909,13 @@ public final class ConversationController {
 
         ui.onChatMessage(true, question);
 
-        // Voice page-opening is intentionally disabled: website stays on the page chosen manually by the user.
-        if (VOICE_PAGE_NAVIGATION_ENABLED) {
-            String matchedPage = matchNavigationPage(question);
-            boolean explicitPage = matchedPage != null && isExplicitPageCommand(question);
-            if (explicitPage) {
-                ui.onNavigatePage(matchedPage);
-                if ("sohbet.html".equals(matchedPage)) {
-                    enterIdleState();
-                    return;
-                }
+        String matchedPage = VOICE_PAGE_NAVIGATION_ENABLED ? matchNavigationPage(question) : null;
+        boolean explicitPage = matchedPage != null && isExplicitPageCommand(question);
+        if (explicitPage) {
+            ui.onNavigatePage(matchedPage);
+            if ("sohbet.html".equals(matchedPage)) {
+                enterIdleState();
+                return;
             }
         }
 
@@ -931,6 +930,16 @@ public final class ConversationController {
             appendHistory(question, joined.toString());
             speakPhrasesDirectly(localPhrases, false);
             return;
+        }
+
+        if (explicitPage) {
+            String pageKey = topicKeyForPagePath(matchedPage);
+            String pagePhrase = knowledgeBase.getPhrase(pageKey, "");
+            if (!pagePhrase.isEmpty()) {
+                appendHistory(question, pagePhrase);
+                speakPhrasesDirectly(Collections.singletonList(pagePhrase), false);
+                return;
+            }
         }
 
         // 2. Conversational answer -> /chat (with live web/weather research when needed!) + live Emel TTS
