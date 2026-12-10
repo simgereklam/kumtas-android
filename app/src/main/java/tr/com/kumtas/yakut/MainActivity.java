@@ -235,13 +235,13 @@ public class MainActivity extends Activity {
         root.addView(offlineBanner, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // 3. Auto-fading floating caption toast (top-center pill so 3D Yakut on bottom-left stays unobstructed)
+        // 3. Auto-fading floating caption toast (bottom-right above WhatsApp so top header & 3D Yakut stay unobstructed)
         floatingCaption = new TextView(this);
         floatingCaption.setTextColor(Color.WHITE);
-        floatingCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        floatingCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         floatingCaption.setTypeface(Typeface.DEFAULT_BOLD);
-        floatingCaption.setPadding(dp(12), dp(7), dp(12), dp(7));
-        floatingCaption.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f));
+        floatingCaption.setPadding(dp(11), dp(6), dp(11), dp(6));
+        floatingCaption.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.54f));
         floatingCaption.setSingleLine(true);
         floatingCaption.setEllipsize(TextUtils.TruncateAt.END);
         floatingCaption.setBackground(roundedRect(0xE806182C, dp(16), dp(1), 0x6600D9FF));
@@ -251,8 +251,8 @@ public class MainActivity extends Activity {
         }
         FrameLayout.LayoutParams capLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        capLp.setMargins(dp(16), dp(14), dp(16), 0);
+                Gravity.BOTTOM | Gravity.END);
+        capLp.setMargins(dp(16), 0, dp(16), dp(72));
         root.addView(floatingCaption, capLp);
 
         // 4. Sleek Floating Yakut Pill (bottom-left — symmetrical opposite of website's bottom-right WhatsApp button!)
@@ -517,24 +517,53 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Mobile-first CSS polish + visual-only 3D Animated Yakut character injection:
-     * - Prevents horizontal overflow wobble on narrow phone screens.
-     * - Hides any duplicate legacy web Yakut widget container.
+     * Mobile-first layout & 3D Yakut polish for the Kumtaş website inside Android WebView (v12.4):
+     * - Removes top header preview videos (.header-preview-videos).
+     * - Restores the full original dark-blue wrapped menu bar so all pages & CTA are visible cleanly.
+     * - Crops hero SVG whitespace and fits the homepage Logo + Banner to 100% of the first screen
+     *   with zero empty gap underneath, while keeping the headline cleanly beside the enlarged 3D Yakut.
      * - Injects local /__kumtas_apk_assets/yakut-3d-stage.js synced to native Android voice state & lip-sync.
      */
     private void injectMobilePolish(WebView view) {
         String safeState = lastYakut3dState != null ? lastYakut3dState : "listening";
+        String css = ""
+                + "html,body{overflow-x:hidden!important;max-width:100vw!important;-webkit-tap-highlight-color:transparent;}"
+                + "body{padding-bottom:76px!important;}"
+                + "#yakut-v9,.yakut-widget,.yakut-fab{display:none!important;}"
+                + "html.kumtas-android-web body .header .header-preview-videos{display:none!important;}"
+                + "html.kumtas-android-web body .header{padding:0!important;background:linear-gradient(125deg,#eafaff 0%,#bde9ff 48%,#168bd3 100%)!important;}"
+                + "html.kumtas-android-web body .header .navwrap{width:100%!important;max-width:100%!important;padding:6px 8px 8px!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:6px!important;height:auto!important;}"
+                + "html.kumtas-android-web body .header .brand-company{grid-column:1!important;grid-row:1!important;justify-self:center!important;width:auto!important;margin:0 auto!important;}"
+                + "html.kumtas-android-web body .header .navwrap .menu{grid-column:1/-1!important;grid-row:2!important;display:flex!important;flex-wrap:wrap!important;justify-content:center!important;align-items:center!important;gap:3px 4px!important;overflow:visible!important;width:100%!important;margin:0!important;padding:6px 6px!important;border-radius:12px!important;background:linear-gradient(180deg,#167dd3,#063d87 40%,#05265f 65%,#0755a6)!important;box-shadow:0 3px 10px rgba(7,85,166,0.34)!important;}"
+                + "html.kumtas-android-web body .header .navwrap .menu a,html.kumtas-android-web body .header .navwrap .menu a[href=\"iletisim.html\"]{color:#fff!important;-webkit-text-fill-color:#fff!important;text-shadow:none!important;font-size:11.5px!important;font-weight:700!important;line-height:1.2!important;padding:5px 7px!important;white-space:nowrap!important;flex:0 0 auto!important;border-radius:7px!important;border-bottom:0!important;margin:0!important;text-transform:none!important;}"
+                + "html.kumtas-android-web body .header .navwrap .menu a.active,html.kumtas-android-web body .header .navwrap .menu a:hover{background:rgba(255,255,255,0.22)!important;}"
+                + "html.kumtas-android-web body .header .navwrap .menu .nav-cta{display:inline-flex!important;background:#00d9ff!important;color:#06336d!important;-webkit-text-fill-color:#06336d!important;font-weight:800!important;padding:5px 9px!important;border-radius:8px!important;}"
+                + "html.kumtas-android-web body .hero{display:flex!important;flex-direction:column!important;justify-content:space-between!important;align-items:center!important;min-height:calc(100dvh - var(--apk-header-h,132px))!important;padding:10px 0 74px!important;margin:0!important;background:linear-gradient(180deg,#ffffff 0%,#f5faff 76%,#e7f4ff 100%)!important;border-bottom:0!important;box-sizing:border-box!important;}"
+                + "html.kumtas-android-web body .hero .hero-banner{flex:0 0 auto!important;width:100%!important;height:auto!important;min-height:0!important;padding:8px 16px 4px!important;margin:0!important;display:flex!important;align-items:center!important;justify-content:center!important;background:transparent!important;overflow:visible!important;}"
+                + "html.kumtas-android-web body .hero .hero-company-logo{width:min(86vw,345px)!important;max-width:90vw!important;height:auto!important;max-height:42dvh!important;flex:none!important;display:block!important;margin:0 auto!important;background:transparent!important;animation:none!important;transform:none!important;}"
+                + "html.kumtas-android-web body .hero>.container{width:100%!important;flex:1 1 auto!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;padding:0!important;margin:0!important;}"
+                + "html.kumtas-android-web body .hero .hero-bottom-area{width:100%!important;padding:6px 16px 8px 46vw!important;margin:0!important;gap:0!important;align-items:flex-start!important;text-align:left!important;justify-content:center!important;}"
+                + "html.kumtas-android-web body .hero .hero-bottom-area h1{font-size:clamp(19px,5.2vw,24px)!important;line-height:1.25!important;font-weight:900!important;color:#064583!important;margin:0!important;padding:0!important;text-align:left!important;}"
+                + "html.kumtas-android-web body .section{padding:22px 0!important;}"
+                + ".float-wa{right:16px!important;bottom:18px!important;padding:11px 16px!important;font-size:13.5px!important;}";
+
         String js = "(function(){"
                 + "document.documentElement.classList.add('kumtas-android-web');"
-                + "if(!document.getElementById('kumtas-mobile-apk-css')){"
-                + "var st=document.createElement('style');"
-                + "st.id='kumtas-mobile-apk-css';"
-                + "st.textContent='html,body{overflow-x:hidden!important;max-width:100vw!important;-webkit-tap-highlight-color:transparent;}'"
-                + "+'body{padding-bottom:78px!important;}'"
-                + "+'#yakut-v9,.yakut-widget,.yakut-fab{display:none!important;}'"
-                + "+'.float-wa{right:16px!important;bottom:18px!important;padding:11px 16px!important;font-size:13.5px!important;}';"
-                + "document.head.appendChild(st);"
+                + "document.querySelectorAll('.header-preview-videos').forEach(function(el){"
+                + "el.querySelectorAll('video').forEach(function(v){try{v.pause();v.removeAttribute('src');}catch(_){}});"
+                + "el.remove();"
+                + "});"
+                + "var st=document.getElementById('kumtas-mobile-apk-css');"
+                + "if(!st){st=document.createElement('style');st.id='kumtas-mobile-apk-css';document.head.appendChild(st);}"
+                + "st.textContent='" + css.replace("\\", "\\\\").replace("'", "\\'") + "';"
+                + "var heroSvg=document.querySelector('.hero-company-logo');"
+                + "if(heroSvg){heroSvg.setAttribute('viewBox','395 52 882 812');}"
+                + "function syncHeaderHeight(){"
+                + "var hdr=document.querySelector('.header');"
+                + "if(hdr){document.documentElement.style.setProperty('--apk-header-h',Math.ceil(hdr.getBoundingClientRect().height)+'px');}"
                 + "}"
+                + "syncHeaderHeight();setTimeout(syncHeaderHeight,180);"
+                + "if(!window.__kumtasApkHdrBound){window.__kumtasApkHdrBound=true;window.addEventListener('resize',syncHeaderHeight);}"
                 + "document.querySelectorAll('video').forEach(function(v){v.muted=true;v.defaultMuted=true;});"
                 + "window.__kumtasNativeYakutPending={state:'" + safeState + "',amp:0,visible:" + (!chatSheetOpen) + "};"
                 + "if(!document.getElementById('kumtas-native-yakut-3d-script')){"

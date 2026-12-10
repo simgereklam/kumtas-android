@@ -40,10 +40,10 @@
       st.id = 'kumtas-native-yakut-3d-css';
       st.textContent =
         '#kumtas-native-yakut-3d{' +
-        'position:fixed;left:-10px;bottom:56px;' +
-        'width:clamp(165px,44vw,225px);height:clamp(245px,38dvh,330px);' +
+        'position:fixed;left:-18px;bottom:42px;' +
+        'width:clamp(210px,55vw,285px);height:clamp(320px,47dvh,430px);' +
         'z-index:105;pointer-events:none;will-change:transform;' +
-        'filter:drop-shadow(0 6px 12px rgba(0,28,50,0.42));' +
+        'filter:drop-shadow(0 8px 14px rgba(0,28,50,0.44));' +
         '}' +
         '#kumtas-native-yakut-3d canvas{display:block;width:100%;height:100%;}';
       document.head.appendChild(st);
@@ -118,9 +118,9 @@
       var bbox = new THREE.Box3().setFromObject(model);
       var size = bbox.getSize(new THREE.Vector3());
       var center = bbox.getCenter(new THREE.Vector3());
-      var normalScale = 1.55 / Math.max(size.y, 0.01);
+      var normalScale = 1.72 / Math.max(size.y, 0.01);
       model.scale.setScalar(normalScale);
-      model.position.set(-center.x * normalScale, -center.y * normalScale, -center.z * normalScale);
+      model.position.set(-center.x * normalScale, -center.y * normalScale - 0.05, -center.z * normalScale);
 
       // Add Kumtaş İnşaat chest emblem onto Spine02
       try {
