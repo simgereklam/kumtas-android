@@ -15,7 +15,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - name: Clone open-source Pipecat Android client
         run: git clone --depth 1 https://github.com/m15-ai/droidkaigi2026-app-pipecat.git pica
       - name: Create independent Kumtas Yakut package
