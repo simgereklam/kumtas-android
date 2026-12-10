@@ -142,7 +142,6 @@ jobs:
                   'assets/vad/silero_vad.onnx',
                   'assets/yakut-sesler/manifest.json',
                   'assets/yakut-sesler/site-voice.json',
-                  'assets/yakut-3d/yakut-3d-overlay.html',
                   'assets/yakut-3d/yakut-3d-stage.js',
                   'assets/yakut-3d/three.module.min.js',
                   'assets/yakut-3d/GLTFLoader.js',
