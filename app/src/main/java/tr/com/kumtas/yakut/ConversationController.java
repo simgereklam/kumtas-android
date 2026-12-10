@@ -385,6 +385,13 @@ public final class ConversationController {
         }
     }
 
+    public static final boolean VOICE_PAGE_NAVIGATION_ENABLED = false;
+
+    public void speakPageSummary(String currentUrl) {
+        String key = topicKeyForPagePath(currentUrl);
+        speakTopicByKey(key);
+    }
+
     public void speakTopicByKey(String topicKey) {
         if (topicKey == null || topicKey.trim().isEmpty()) return;
         String phrase = knowledgeBase.getPhrase(topicKey, "");
@@ -497,7 +504,8 @@ public final class ConversationController {
                         CommandParser.WakeWordResult localWake = CommandParser.extractWakeWord(sedaClean);
                         String candidate = localWake.matched ? localWake.remainder : sedaClean;
                         boolean isBareYakut = triggeredByBargeIn && localWake.matched && localWake.remainder.isEmpty();
-                        boolean isDirectPage = matchNavigationPage(candidate) != null && isExplicitPageCommand(candidate);
+                        boolean isDirectPage = VOICE_PAGE_NAVIGATION_ENABLED
+                                && matchNavigationPage(candidate) != null && isExplicitPageCommand(candidate);
                         List<String> bundledHit = (!pausedNow && cur != State.SPEAKING) || triggeredByBargeIn
                                 ? knowledgeBase.matchQuestion(candidate) : null;
                         boolean hasBundledHit = bundledHit != null && !bundledHit.isEmpty();
@@ -590,7 +598,7 @@ public final class ConversationController {
         // 1. NATURAL BARGE-IN RESULT (Yakut was already silenced in ~155ms by Silero VAD!):
         //    - "dur" / "sus" / "bekle" -> stay paused with exact cursor saved for "devam et" or new question.
         //    - Bare "Yakut" / "Pardon" -> stay SILENT in active listening waiting for the user's question!
-        //    - "Kurumsal" / "Yakut, kentsel dönüşüm nedir?" / ANY full question -> answer IMMEDIATELY!
+        //    - ANY full question -> answer IMMEDIATELY (no automatic website page switching!).
         if (triggeredByBargeIn) {
             pendingBargeInVerify = false;
             if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
@@ -630,10 +638,8 @@ public final class ConversationController {
                 return;
             }
 
-            // Full question or direct page command spoken mid-interruption -> answer / navigate immediately!
-            String directPage = matchNavigationPage(question);
-            boolean isDirectPageCmd = directPage != null && isExplicitPageCommand(question);
-            if (isDirectPageCmd || normQ.length() >= 4) {
+            // Full question spoken mid-interruption -> answer immediately without hijacking website navigation!
+            if (normQ.length() >= 4) {
                 ui.onPartialHeard(rawText);
                 submitUserQuestion(question);
                 return;
@@ -686,10 +692,9 @@ public final class ConversationController {
             }
         }
 
-        // Check if user addressed "Yakut" explicitly (optional!) OR issued an explicit page command ("kurumsal", "kurumsal sayfasını aç", etc.)
         CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
         String candidateText = wake.matched ? wake.remainder : rawText;
-        String directPage = matchNavigationPage(candidateText);
+        String directPage = VOICE_PAGE_NAVIGATION_ENABLED ? matchNavigationPage(candidateText) : null;
         boolean isDirectPageCmd = directPage != null && isExplicitPageCommand(candidateText);
 
         if (paused) {
@@ -725,7 +730,6 @@ public final class ConversationController {
             }
         }
 
-        // Explicit page commands ("kurumsal", "kurumsal sayfasını aç", "projelerimiz", etc.) NEVER require "Yakut"!
         if (isDirectPageCmd) {
             consecutiveRejectedStandby = 0;
             standbySttBackoffUntilMs = 0L;
@@ -822,7 +826,7 @@ public final class ConversationController {
     /**
      * Repairs common Whisper Turkish phonetic misspellings and word splits
      * (e.g. "Komutaj inşaat" -> "Kumtaş İnşaat", "kurum sal" -> "kurumsal") so local 0ms
-     * page navigation, knowledge matching, and /chat recognize commands reliably.
+     * knowledge matching and /chat recognize commands reliably.
      */
     public static String repairKumtasTranscript(String rawText) {
         if (rawText == null || rawText.isEmpty()) return "";
@@ -897,20 +901,22 @@ public final class ConversationController {
         synchronized (lock) {
             heldPausedSentences = null;
             pendingBargeInVerify = false;
-            // Consume the 1-turn active window so after answering, Yakut returns to "Yakut" standby!
             activeListenUntilMs = 0L;
         }
         duplexEngine.cancelPlayback();
 
         ui.onChatMessage(true, question);
 
-        String matchedPage = matchNavigationPage(question);
-        boolean explicitPage = matchedPage != null && isExplicitPageCommand(question);
-        if (explicitPage) {
-            ui.onNavigatePage(matchedPage);
-            if ("sohbet.html".equals(matchedPage)) {
-                enterIdleState();
-                return;
+        // Voice page-opening is intentionally disabled: website stays on the page chosen manually by the user.
+        if (VOICE_PAGE_NAVIGATION_ENABLED) {
+            String matchedPage = matchNavigationPage(question);
+            boolean explicitPage = matchedPage != null && isExplicitPageCommand(question);
+            if (explicitPage) {
+                ui.onNavigatePage(matchedPage);
+                if ("sohbet.html".equals(matchedPage)) {
+                    enterIdleState();
+                    return;
+                }
             }
         }
 
@@ -925,16 +931,6 @@ public final class ConversationController {
             appendHistory(question, joined.toString());
             speakPhrasesDirectly(localPhrases, false);
             return;
-        }
-
-        if (explicitPage) {
-            String pageKey = topicKeyForPagePath(matchedPage);
-            String pagePhrase = knowledgeBase.getPhrase(pageKey, "");
-            if (!pagePhrase.isEmpty()) {
-                appendHistory(question, pagePhrase);
-                speakPhrasesDirectly(Collections.singletonList(pagePhrase), false);
-                return;
-            }
         }
 
         // 2. Conversational answer -> /chat (with live web/weather research when needed!) + live Emel TTS

@@ -92,5 +92,6 @@ public class SedaCommandRoutingTest {
             t += 32L;
         }
         assertTrue("5 consecutive human-voice frames (160ms) must fire barge-in", fired);
+        assertTrue("Voice page navigation must be disabled as requested", !ConversationController.VOICE_PAGE_NAVIGATION_ENABLED);
     }
 }
