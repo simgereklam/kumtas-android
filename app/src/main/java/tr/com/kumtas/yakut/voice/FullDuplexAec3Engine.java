@@ -79,6 +79,7 @@ public final class FullDuplexAec3Engine {
         void onPlaybackResumed();
         void onPlaybackFinished(boolean completedNaturally);
         void onMicLevel(float level01);
+        default void onSpeakerLevel(float level01) {}
         void onSpeechActivity(boolean speakingNow);
         void onDiagnostics(String diagLine);
         boolean onKeywordSpotted(String keyword);
@@ -604,6 +605,7 @@ public final class FullDuplexAec3Engine {
 
                 long frameCounter = 0L;
                 long lastMeterMs = 0L;
+                long lastSpeakerMeterMs = 0L;
                 long lastDiagMs = 0L;
                 int filled = 0;
 
@@ -683,7 +685,14 @@ public final class FullDuplexAec3Engine {
                         sumSqRender += (r / 32768.0) * (r / 32768.0);
                         sumSqRaw += hp * hp;
                     }
+                    float renderRms = (float) Math.sqrt(sumSqRender / FRAME_16K);
                     float rawRms = (float) Math.sqrt(sumSqRaw / FRAME_16K);
+
+                    if (audioPlayingNow && (now - lastSpeakerMeterMs >= 55L)) {
+                        lastSpeakerMeterMs = now;
+                        final float spkLvl = Math.min(1.0f, renderRms * 6.5f);
+                        eventExecutor.execute(() -> listener.onSpeakerLevel(spkLvl));
+                    }
 
                     if (runSwAec3 && aec3Ready && aecControl != null) {
                         int liveBufDelayMs = Math.max(10, Math.min(450, (queued16k / 16) + 20));
@@ -773,11 +782,14 @@ public final class FullDuplexAec3Engine {
                             speechStartFrames = 0;
                             trailingSilenceFrames = 0;
                             bargeInHoldFrames = 0;
-                        } else if (!naturalBargeHandoff) {
-                            // Normal playback finish or manual pause: wipe echo tail cleanly
-                            if (sileroVad != null) sileroVad.resetState();
-                            Arrays.fill(preRoll, 0f);
-                            suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
+                        } else {
+                            eventExecutor.execute(() -> listener.onSpeakerLevel(0f));
+                            if (!naturalBargeHandoff) {
+                                // Normal playback finish or manual pause: wipe echo tail cleanly
+                                if (sileroVad != null) sileroVad.resetState();
+                                Arrays.fill(preRoll, 0f);
+                                suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
+                            }
                         }
                     }
 

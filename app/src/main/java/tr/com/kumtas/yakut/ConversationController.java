@@ -47,6 +47,7 @@ public final class ConversationController {
     public interface UiCallbacks {
         void onStateChanged(State state, String subtitle);
         void onMicLevel(float level01);
+        default void onSpeakerLevel(float level01) {}
         void onPartialHeard(String partialText);
         void onDiagnostics(String diagLine);
         void onCommandTriggered(String commandLabel);
@@ -172,6 +173,11 @@ public final class ConversationController {
             @Override
             public void onMicLevel(float level01) {
                 ui.onMicLevel(level01);
+            }
+
+            @Override
+            public void onSpeakerLevel(float level01) {
+                ui.onSpeakerLevel(level01);
             }
 
             @Override

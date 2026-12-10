@@ -17,6 +17,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -39,24 +40,30 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Kumtaş İnşaat | Yakut v12.2 — Mobile-First Full-Screen Original Website + Floating Yakut Assistant.
+ * Kumtaş İnşaat | Yakut v12.3 — Mobile-First Original Website + Animated 3D Yakut + Floating Pill.
  *
  * - Full-screen original Kumtaş website (https://xn--kentseldnm-lcb7ea99k.com.tr/) with clean
  *   mobile viewport polish and zero bulky bottom bars or Sus/Dur/Devam Et button clutter.
- * - Sleek floating Yakut status pill on the bottom-left (opposite the site's bottom-right WhatsApp
- *   button) backed by proven 154ms Silero VAD natural barge-in + Qualcomm HW-DSP AEC.
- * - Supports hands-free Turkish voice conversation AND voice page opening on the real website
- *   ("Kurumsal", "Projelerimiz", "Örnek proje", "Kentsel dönüşüm", "İletişim", "Bahçelievler", etc.).
+ * - Real 3D animated Yakut character (yakut_v10.glb bundled locally in APK for instant loading)
+ *   standing above the bottom-left Yakut pill, synced in real time to native Emel audio for
+ *   lip-sync, speaking gestures, blinking, and Kumtaş chest emblem — with ZERO web audio/mic.
+ * - Backed by proven 154ms Silero VAD natural barge-in + Qualcomm HW-DSP AEC + voice page opening.
  */
 public class MainActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 101;
 
     private static final String SITE_HOST = "xn--kentseldnm-lcb7ea99k.com.tr";
     private static final String SITE_BASE = "https://" + SITE_HOST + "/";
+    private static final String APK_ASSET_PREFIX = "/__kumtas_apk_assets/";
     private static final Pattern WEB_YAKUT_JS = Pattern.compile(".*/yakut-[^/]+\\.js$", Pattern.CASE_INSENSITIVE);
 
     private static final int COLOR_NAVY_DARK = 0xFF06182C;
@@ -75,7 +82,7 @@ public class MainActivity extends Activity {
     private ProgressBar webProgress;
     private LinearLayout offlineBanner;
 
-    // Floating mobile Yakut UI (bottom-left pill + auto-hiding caption + collapsible chat sheet)
+    // Floating mobile Yakut UI (bottom-left pill + auto-hiding top caption + collapsible chat sheet)
     private LinearLayout floatingYakutPill;
     private View yakutStatusDot;
     private TextView yakutPillLabel;
@@ -92,6 +99,8 @@ public class MainActivity extends Activity {
     private boolean permissionInFlight = false;
     private boolean userStoppedMic = false;
     private Runnable hideCaptionRunnable;
+    private String lastYakut3dState = "listening";
+    private long lastYakut3dAmpPushMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -118,6 +127,15 @@ public class MainActivity extends Activity {
                         yakutStatusDot.setScaleY(scale);
                     }
                 });
+            }
+
+            @Override
+            public void onSpeakerLevel(float level01) {
+                long now = SystemClock.elapsedRealtime();
+                if (level01 <= 0.001f || now - lastYakut3dAmpPushMs >= 55L) {
+                    lastYakut3dAmpPushMs = now;
+                    uiHandler.post(() -> pushNativeYakut3d(null, level01));
+                }
             }
 
             @Override
@@ -217,13 +235,13 @@ public class MainActivity extends Activity {
         root.addView(offlineBanner, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // 3. Auto-fading floating caption toast above bottom-left Yakut pill
+        // 3. Auto-fading floating caption toast (top-center pill so 3D Yakut on bottom-left stays unobstructed)
         floatingCaption = new TextView(this);
         floatingCaption.setTextColor(Color.WHITE);
         floatingCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         floatingCaption.setTypeface(Typeface.DEFAULT_BOLD);
         floatingCaption.setPadding(dp(12), dp(7), dp(12), dp(7));
-        floatingCaption.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.72f));
+        floatingCaption.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f));
         floatingCaption.setSingleLine(true);
         floatingCaption.setEllipsize(TextUtils.TruncateAt.END);
         floatingCaption.setBackground(roundedRect(0xE806182C, dp(16), dp(1), 0x6600D9FF));
@@ -233,8 +251,8 @@ public class MainActivity extends Activity {
         }
         FrameLayout.LayoutParams capLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.START);
-        capLp.setMargins(dp(16), 0, dp(16), dp(74));
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        capLp.setMargins(dp(16), dp(14), dp(16), 0);
         root.addView(floatingCaption, capLp);
 
         // 4. Sleek Floating Yakut Pill (bottom-left — symmetrical opposite of website's bottom-right WhatsApp button!)
@@ -372,13 +390,23 @@ public class MainActivity extends Activity {
                 Uri uri = request != null ? request.getUrl() : null;
                 if (uri != null && isSiteHost(uri.getHost())) {
                     String path = uri.getPath();
-                    if (path != null && WEB_YAKUT_JS.matcher(path).matches()) {
-                        // Native Android Yakut owns microphone, HW-DSP AEC, Silero VAD, and Emel audio exclusively.
-                        return new WebResourceResponse(
-                                "application/javascript",
-                                "utf-8",
-                                new ByteArrayInputStream("/* handled natively by Kumtas Yakut v12.2 APK */\n".getBytes(StandardCharsets.UTF_8))
-                        );
+                    if (path != null) {
+                        // 1. Serve bundled native 3D Yakut stage & GLB directly from APK assets FIRST
+                        //    (must run BEFORE WEB_YAKUT_JS so yakut-3d-stage.js is never blocked!)
+                        if (path.startsWith(APK_ASSET_PREFIX)) {
+                            WebResourceResponse localResp = serveApk3dAsset(path.substring(APK_ASSET_PREFIX.length()));
+                            if (localResp != null) {
+                                return localResp;
+                            }
+                        }
+                        // 2. Block legacy web voice scripts so native HW-DSP AEC + 154ms Silero VAD owns mic/audio exclusively
+                        if (WEB_YAKUT_JS.matcher(path).matches()) {
+                            return new WebResourceResponse(
+                                    "application/javascript",
+                                    "utf-8",
+                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v12.3 APK */\n".getBytes(StandardCharsets.UTF_8))
+                            );
+                        }
                     }
                 }
                 return super.shouldInterceptRequest(view, request);
@@ -462,13 +490,40 @@ public class MainActivity extends Activity {
         });
     }
 
+    private WebResourceResponse serveApk3dAsset(String assetName) {
+        String assetPath;
+        String mimeType;
+        String encoding;
+        if ("yakut-3d-stage.js".equals(assetName)) {
+            assetPath = "yakut-3d/yakut-3d-stage.js";
+            mimeType = "application/javascript";
+            encoding = "utf-8";
+        } else if ("yakut_v10.glb".equals(assetName)) {
+            assetPath = "yakut-3d/yakut_v10.glb";
+            mimeType = "model/gltf-binary";
+            encoding = null;
+        } else {
+            return null;
+        }
+        try {
+            InputStream is = getAssets().open(assetPath);
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Access-Control-Allow-Origin", "*");
+            headers.put("Cache-Control", "public, max-age=86400");
+            return new WebResourceResponse(mimeType, encoding, 200, "OK", headers, is);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /**
-     * Mobile-first CSS polish for the original Kumtaş website inside Android WebView:
+     * Mobile-first CSS polish + visual-only 3D Animated Yakut character injection:
      * - Prevents horizontal overflow wobble on narrow phone screens.
-     * - Hides any duplicate web Yakut widget container.
-     * - Adds clean bottom breathing room so floating Yakut & WhatsApp buttons never cover footer links.
+     * - Hides any duplicate legacy web Yakut widget container.
+     * - Injects local /__kumtas_apk_assets/yakut-3d-stage.js synced to native Android voice state & lip-sync.
      */
     private void injectMobilePolish(WebView view) {
+        String safeState = lastYakut3dState != null ? lastYakut3dState : "listening";
         String js = "(function(){"
                 + "document.documentElement.classList.add('kumtas-android-web');"
                 + "if(!document.getElementById('kumtas-mobile-apk-css')){"
@@ -481,8 +536,37 @@ public class MainActivity extends Activity {
                 + "document.head.appendChild(st);"
                 + "}"
                 + "document.querySelectorAll('video').forEach(function(v){v.muted=true;v.defaultMuted=true;});"
+                + "window.__kumtasNativeYakutPending={state:'" + safeState + "',amp:0,visible:" + (!chatSheetOpen) + "};"
+                + "if(!document.getElementById('kumtas-native-yakut-3d-script')){"
+                + "var sc=document.createElement('script');"
+                + "sc.id='kumtas-native-yakut-3d-script';"
+                + "sc.src='" + APK_ASSET_PREFIX + "yakut-3d-stage.js';"
+                + "document.body.appendChild(sc);"
+                + "}else if(window.__kumtasNativeYakut){"
+                + "window.__kumtasNativeYakut('" + (chatSheetOpen ? "hide" : "show") + "',0);"
+                + "window.__kumtasNativeYakut('" + safeState + "',0);"
+                + "}"
                 + "})();";
         view.evaluateJavascript(js, null);
+    }
+
+    private void pushNativeYakut3d(String stateName, float amp) {
+        if (webView == null) return;
+        String ampStr = String.format(Locale.US, "%.3f", Math.max(0f, Math.min(1f, amp)));
+        String js;
+        if (stateName != null) {
+            if ("hide".equals(stateName) || "show".equals(stateName)) {
+                boolean vis = "show".equals(stateName);
+                js = "window.__kumtasNativeYakutPending=Object.assign(window.__kumtasNativeYakutPending||{},{visible:" + vis + "});"
+                        + "if(window.__kumtasNativeYakut)window.__kumtasNativeYakut('" + stateName + "',0);";
+            } else {
+                js = "window.__kumtasNativeYakutPending=Object.assign(window.__kumtasNativeYakutPending||{},{state:'" + stateName + "',amp:" + ampStr + "});"
+                        + "if(window.__kumtasNativeYakut)window.__kumtasNativeYakut('" + stateName + "'," + ampStr + ");";
+            }
+        } else {
+            js = "if(window.__kumtasNativeYakut)window.__kumtasNativeYakut(null," + ampStr + ");";
+        }
+        webView.evaluateJavascript(js, null);
     }
 
     private void navigateWebsitePage(String pagePath) {
@@ -556,7 +640,11 @@ public class MainActivity extends Activity {
         floatingYakutPill.setVisibility(open ? View.GONE : View.VISIBLE);
         if (open) {
             floatingCaption.setVisibility(View.GONE);
+            pushNativeYakut3d("hide", 0f);
             chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+        } else {
+            pushNativeYakut3d("show", 0f);
+            pushNativeYakut3d(lastYakut3dState, 0f);
         }
     }
 
@@ -577,34 +665,44 @@ public class MainActivity extends Activity {
         }
         int accent;
         String label;
+        String avatarState;
         boolean micActive = (state != ConversationController.State.STOPPED);
 
         switch (state) {
             case IDLE_LISTENING:
                 accent = COLOR_GREEN;
                 label = "Yakut · Dinliyor";
+                avatarState = "listening";
                 break;
             case SPEAKING:
                 accent = COLOR_BLUE;
                 label = "Yakut · Konuşuyor";
+                avatarState = "speaking";
                 break;
             case PAUSED_MUTED:
                 accent = COLOR_ORANGE;
                 label = "Yakut · Dinliyor";
+                avatarState = "paused";
                 break;
             case THINKING:
                 accent = COLOR_SLATE;
                 label = "Yakut · Yanıtlıyor";
+                avatarState = "thinking";
                 break;
             case STOPPED:
                 accent = COLOR_RED;
                 label = "Yakut · Kapalı";
+                avatarState = "stopped";
                 break;
             default:
                 accent = COLOR_CYAN;
                 label = "Yakut · Hazırlanıyor";
+                avatarState = "listening";
                 break;
         }
+
+        lastYakut3dState = avatarState;
+        pushNativeYakut3d(avatarState, 0f);
 
         yakutPillLabel.setText(label);
         yakutStatusDot.setBackground(circle(accent));

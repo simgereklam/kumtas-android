@@ -26,7 +26,7 @@ jobs:
         run: |
           rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler app/src/main/assets/kumtas-images
           git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git /tmp/kentseldonusum-voice
-          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png
+          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /yakut_v10.glb /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q Pillow
           python3 - <<'PY'
           import json, re, shutil
@@ -57,6 +57,13 @@ jobs:
                   total += src_mp3.stat().st_size
           print(f'Bundled {copied} Emel MP3 recordings ({total/1048576:.2f} MB) + {len(site_voice)} site topics')
           assert copied >= 150, f'Too few MP3s bundled: {copied}'
+
+          AVATAR_DEST = Path('app/src/main/assets/yakut-3d')
+          AVATAR_DEST.mkdir(parents=True, exist_ok=True)
+          src_glb = SRC / 'yakut_v10.glb'
+          assert src_glb.is_file() and src_glb.stat().st_size > 5_000_000, f'Missing yakut_v10.glb: {src_glb}'
+          shutil.copy2(src_glb, AVATAR_DEST / 'yakut_v10.glb')
+          print(f'Bundled 3D Yakut GLB ({src_glb.stat().st_size/1048576:.2f} MB)')
 
           IMG_DEST = Path('app/src/main/assets/kumtas-images')
           IMG_DEST.mkdir(parents=True, exist_ok=True)
@@ -119,8 +126,12 @@ jobs:
                   'assets/vad/silero_vad.onnx',
                   'assets/yakut-sesler/manifest.json',
                   'assets/yakut-sesler/site-voice.json',
+                  'assets/yakut-3d/yakut-3d-stage.js',
+                  'assets/yakut-3d/yakut_v10.glb',
               ]:
                   assert required in names, f'Missing asset: {required}'
+              glb_size = z.getinfo('assets/yakut-3d/yakut_v10.glb').file_size
+              assert glb_size > 5_000_000, f'3D Yakut GLB too small: {glb_size}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
               assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
               imgs = [n for n in names if n.startswith('assets/kumtas-images/') and n.endswith('.webp')]
@@ -129,7 +140,7 @@ jobs:
               assert 'lib/arm64-v8a/libsherpa-onnx-jni.so' in names, 'Missing arm64-v8a sherpa-onnx native lib'
               assert 'lib/arm64-v8a/libwebrtc_aec3_jni.so' in names, 'Missing arm64-v8a WebRTC AEC3 native lib'
               assert 'lib/armeabi-v7a/libwebrtc_aec3_jni.so' in names, 'Missing armeabi-v7a WebRTC AEC3 native lib'
-          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} Kumtas WebP photos + Silero VAD + Seda + WebRTC AEC3 JNI.')
+          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} Kumtas WebP photos + 3D Yakut ({glb_size/1048576:.2f} MB) + Silero VAD + Seda + WebRTC AEC3 JNI.')
           PY
 
       - name: Rename APK
