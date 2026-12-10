@@ -388,6 +388,8 @@ public class MainActivity extends Activity {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         }
 
+        webView.clearCache(true);
+
         webView.addJavascriptInterface(new Object() {
             @JavascriptInterface
             public void setMenuOpen(boolean open) {
@@ -416,7 +418,7 @@ public class MainActivity extends Activity {
                             return new WebResourceResponse(
                                     "application/javascript",
                                     "utf-8",
-                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v12.6 APK */\n".getBytes(StandardCharsets.UTF_8))
+                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v12.7 APK */\n".getBytes(StandardCharsets.UTF_8))
                             );
                         }
                     }
@@ -541,7 +543,7 @@ public class MainActivity extends Activity {
             InputStream is = getAssets().open(assetPath);
             Map<String, String> headers = new HashMap<>();
             headers.put("Access-Control-Allow-Origin", "*");
-            headers.put("Cache-Control", "public, max-age=86400");
+            headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
             return new WebResourceResponse(mimeType, encoding, 200, "OK", headers, is);
         } catch (IOException e) {
             return null;
@@ -549,13 +551,13 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Mobile-first layout & 100% offline 3D Yakut injection for Kumtaş website inside Android WebView (v12.6):
+     * Mobile-first layout & 100% offline 3D Yakut injection for Kumtaş website inside Android WebView (v12.7):
      * - Removes top header preview videos (.header-preview-videos).
      * - Replaces cramped inline mobile links with a sleek compact top header + BIG "☰ Menü" button
      *   that opens a large thumb-friendly 2-column menu drawer on every page.
      * - Removes fixed SVG width/height attributes and crops viewBox so the homepage KUMTAŞ İNŞAAT
      *   logo renders HUGE (92vw edge-to-edge) with zero bottom gap underneath.
-     * - Injects offline /__kumtas_apk_assets/yakut-3d-stage.js on EVERY page immediately.
+     * - Injects offline /__kumtas_apk_assets/yakut-3d-stage.js?v=127 on EVERY page immediately.
      */
     private void injectMobilePolish(WebView view) {
         String safeState = lastYakut3dState != null ? lastYakut3dState : "listening";
@@ -638,7 +640,7 @@ public class MainActivity extends Activity {
                 + "if(!document.getElementById('kumtas-native-yakut-3d-script')){"
                 + "var sc=document.createElement('script');"
                 + "sc.id='kumtas-native-yakut-3d-script';"
-                + "sc.src='" + APK_ASSET_PREFIX + "yakut-3d-stage.js';"
+                + "sc.src='" + APK_ASSET_PREFIX + "yakut-3d-stage.js?v=127';"
                 + "document.body.appendChild(sc);"
                 + "}else if(window.__kumtasNativeYakut){"
                 + "window.__kumtasNativeYakut('" + (avatarVisible ? "show" : "hide") + "',0);"

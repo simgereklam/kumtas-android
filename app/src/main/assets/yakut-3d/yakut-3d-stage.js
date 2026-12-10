@@ -81,10 +81,10 @@
   }
 
   async function fetchModelBuffer() {
-    var urls = ['/__kumtas_apk_assets/yakut_v10.glb', '/yakut_v10.glb'];
+    var urls = ['/__kumtas_apk_assets/yakut_v10.glb?v=127', '/yakut_v10.glb'];
     for (var i = 0; i < urls.length; i++) {
       try {
-        var r = await fetch(urls[i], { priority: 'high' });
+        var r = await fetch(urls[i], { priority: 'high', cache: 'no-store' });
         if (r.ok) return await r.arrayBuffer();
       } catch (_) {}
     }
