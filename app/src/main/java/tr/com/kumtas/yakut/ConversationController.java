@@ -137,7 +137,7 @@ public final class ConversationController {
                     }
                 }
                 pendingBargeInVerify = false;
-                setState(State.SPEAKING, "Konuşuyor — durdurmak için \"dur\" veya \"sus\" deyin");
+                setState(State.SPEAKING, "Konuşuyor — araya girip konuşabilir veya \"dur\" diyebilirsiniz");
             }
 
             @Override
@@ -145,17 +145,19 @@ public final class ConversationController {
                 lastPlaybackEndedMs = SystemClock.elapsedRealtime();
                 if (triggeredByBargeIn) {
                     pendingBargeInVerify = true;
-                    setState(State.PAUSED_MUTED, "Sizi dinliyorum...");
+                    activeListenUntilMs = SystemClock.elapsedRealtime() + 20_000L;
+                    ui.onCommandTriggered("Araya girildi");
+                    setState(State.PAUSED_MUTED, "Araya girdiniz — sorunuzu dinliyorum...");
                 } else {
                     pendingBargeInVerify = false;
-                    setState(State.PAUSED_MUTED, "Duraklatıldı — \"devam et\" veya \"konuş\" deyin");
+                    setState(State.PAUSED_MUTED, "Duraklatıldı — soru sorabilir veya \"devam et\" diyebilirsiniz");
                 }
             }
 
             @Override
             public void onPlaybackResumed() {
                 pendingBargeInVerify = false;
-                setState(State.SPEAKING, "Devam ediyor — durdurmak için \"dur\" veya \"sus\" deyin");
+                setState(State.SPEAKING, "Devam ediyor — araya girip konuşabilir veya \"dur\" diyebilirsiniz");
             }
 
             @Override
@@ -443,30 +445,11 @@ public final class ConversationController {
         return false;
     }
 
-    // ---- On-Device Seda v0.2-tiny (sherpa-onnx) + Whisper Large v3 Turbo Hybrid STT ----
+    // ---- On-Device Seda + Whisper Large v3 Turbo Hybrid STT (Supports Seamless Barge-In Q&A!) ----
 
     private void handleCapturedSegment(float[] samples16k, boolean triggeredByBargeIn) {
         if (state == State.STOPPED || state == State.INITIALIZING) return;
         if (samples16k == null || samples16k.length == 0) return;
-
-        // Fast-path during PLAYBACK: run 100% offline local Seda on its own dedicated thread
-        // so "dur"/"sus" NEVER waits behind cloud Whisper HTTP calls or sttInFlight!
-        if (triggeredByBargeIn && sedaRecognizer.isReady()) {
-            final String ownAtCapture = recentSpokenCombined;
-            final long t0 = SystemClock.elapsedRealtime();
-            sedaStopExecutor.execute(() -> {
-                try {
-                    String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
-                    long sedaMs = SystemClock.elapsedRealtime() - t0;
-                    String sedaClean = repairKumtasTranscript(sedaRaw);
-                    Log.i(TAG, "Seda instant playback stop-check in " + sedaMs + "ms: " + sedaClean);
-                    handleWhisperText(sedaClean, true, ownAtCapture);
-                } catch (Throwable t) {
-                    Log.w(TAG, "Seda playback stop-check error: " + t.getMessage());
-                }
-            });
-            return;
-        }
 
         boolean isStandbyCheck = !triggeredByBargeIn && !isActiveListenWindowOpen() && state == State.IDLE_LISTENING;
         if (isStandbyCheck && SystemClock.elapsedRealtime() < standbySttBackoffUntilMs) {
@@ -477,67 +460,61 @@ public final class ConversationController {
         }
 
         sttInFlight.incrementAndGet();
-        // NEVER flash "Anlaşılıyor..." during playback — keeps screen spotless if background noise is rejected!
-        if (!triggeredByBargeIn && (isActiveListenWindowOpen() || state == State.PAUSED_MUTED)) {
+        if (triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED) {
             ui.onPartialHeard("Anlaşılıyor...");
         }
         final boolean nearRecentPlayback = (SystemClock.elapsedRealtime() - lastPlaybackEndedMs) < 2500L;
-        final String ownAtCapture = triggeredByBargeIn
-                ? recentSpokenCombined
-                : (nearRecentPlayback ? recentSpokenCombined : "");
+        final String ownAtCapture = (triggeredByBargeIn || nearRecentPlayback) ? recentSpokenCombined : "";
         final long sttStartMs = SystemClock.elapsedRealtime();
 
         sttExecutor.execute(() -> {
             String sedaClean = "";
             try {
-                // 1. Run on-device atasoglu/seda-v0.2-tiny (sherpa-onnx C++) FIRST (~40-90ms, 100% offline!)
+                // 1. Run fast on-device Seda (~50ms, 100% offline) first for instant stop/resume/page/bundled answers
                 boolean sedaReady = sedaRecognizer.isReady();
                 if (sedaReady) {
                     String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
                     long sedaMs = SystemClock.elapsedRealtime() - sttStartMs;
                     sedaClean = repairKumtasTranscript(sedaRaw);
 
-                    // During PLAYBACK: 100% OFFLINE stop-only check (ZERO internet wait, ZERO 429, ZERO self-talking!)
-                    if (triggeredByBargeIn) {
-                        Log.i(TAG, "Seda playback stop-check in " + sedaMs + "ms: " + sedaClean);
-                        handleWhisperText(sedaClean, true, ownAtCapture);
-                        return;
-                    }
-
-                    // Silent / paused post-playback self-echo filter
+                    // Silent / paused / post-barge self-echo filter
                     if (!sedaClean.isEmpty() && !ownAtCapture.isEmpty()
                             && CommandParser.isLikelySelfEcho(sedaClean, ownAtCapture)) {
                         Log.i(TAG, "Seda ignored post-playback self-echo (" + sedaMs + "ms): " + sedaClean);
-                        ui.onPartialHeard("");
-                        return;
+                        if (!triggeredByBargeIn) {
+                            ui.onPartialHeard("");
+                            return;
+                        }
+                        sedaClean = "";
                     }
 
-                    // Instant ~50ms offline execution for control commands, direct pages, and bundled Kumtaş knowledge!
+                    // Instant ~50ms offline route for stop/resume, bare "Yakut", direct pages, and bundled Kumtaş knowledge
                     if (!sedaClean.isEmpty()) {
                         State cur = state;
                         boolean pausedNow = (cur == State.PAUSED_MUTED);
                         CommandParser.ParsedCommand localCmd = CommandParser.parse(
-                                sedaClean, false, cur == State.SPEAKING || cur == State.THINKING, pausedNow, ownAtCapture);
+                                sedaClean, false, triggeredByBargeIn || cur == State.SPEAKING || cur == State.THINKING, pausedNow, ownAtCapture);
                         CommandParser.WakeWordResult localWake = CommandParser.extractWakeWord(sedaClean);
                         String candidate = localWake.matched ? localWake.remainder : sedaClean;
+                        boolean isBareYakut = triggeredByBargeIn && localWake.matched && localWake.remainder.isEmpty();
                         boolean isDirectPage = matchNavigationPage(candidate) != null && isExplicitPageCommand(candidate);
-                        List<String> bundledHit = (!pausedNow && cur != State.SPEAKING)
+                        List<String> bundledHit = (!pausedNow && cur != State.SPEAKING) || triggeredByBargeIn
                                 ? knowledgeBase.matchQuestion(candidate) : null;
                         boolean hasBundledHit = bundledHit != null && !bundledHit.isEmpty();
 
-                        if (localCmd.action != CommandParser.Action.NONE || isDirectPage || hasBundledHit) {
-                            if (isActiveListenWindowOpen() || pausedNow) {
+                        if (localCmd.action != CommandParser.Action.NONE || isBareYakut || isDirectPage || hasBundledHit) {
+                            if (triggeredByBargeIn || isActiveListenWindowOpen() || pausedNow) {
                                 ui.onPartialHeard(sedaClean + " (" + sedaMs + "ms · Seda)");
                             }
-                            Log.i(TAG, "Seda instant local route in " + sedaMs + "ms: " + sedaClean);
-                            handleWhisperText(sedaClean, false, ownAtCapture);
+                            Log.i(TAG, "Seda instant local route in " + sedaMs + "ms (barge=" + triggeredByBargeIn + "): " + sedaClean);
+                            handleWhisperText(sedaClean, triggeredByBargeIn, ownAtCapture);
                             return;
                         }
                     }
                 }
 
-                // 2. General open-ended questions (or startup fallback before Seda finishes loading):
-                //    Refine with Whisper Large v3 Turbo, with automatic offline Seda fallback on 429/network error!
+                // 2. Full open-ended Turkish questions (including mid-speech barge-in questions!):
+                //    Transcribe accurately with Whisper Large v3 Turbo, with automatic offline Seda fallback!
                 String text = YakutApiClient.transcribeWhisper(samples16k);
                 long sttMs = SystemClock.elapsedRealtime() - sttStartMs;
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
@@ -545,37 +522,39 @@ public final class ConversationController {
                     clean = sedaClean;
                 }
 
-                if (!triggeredByBargeIn) {
-                    boolean isEcho = !clean.isEmpty() && !ownAtCapture.isEmpty()
-                            && CommandParser.isLikelySelfEcho(clean, ownAtCapture);
-                    if (isEcho) {
-                        Log.i(TAG, "Ignored post-playback self-echo: " + clean);
-                        ui.onPartialHeard("");
-                        return;
+                boolean isEcho = !clean.isEmpty() && !ownAtCapture.isEmpty()
+                        && CommandParser.isLikelySelfEcho(clean, ownAtCapture);
+                if (isEcho) {
+                    Log.i(TAG, "Ignored post-playback self-echo: " + clean);
+                    ui.onPartialHeard("");
+                    if (triggeredByBargeIn) {
+                        handleWhisperText("", true, ownAtCapture);
                     }
-                    boolean showHeard = (isActiveListenWindowOpen() || state == State.PAUSED_MUTED)
-                            && !CommandParser.isWhisperHallucination(clean);
-                    if (showHeard) {
-                        ui.onPartialHeard(clean.isEmpty() ? "" : (clean + " (" + sttMs + "ms)"));
-                    }
+                    return;
+                }
+                boolean showHeard = (triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED)
+                        && !CommandParser.isWhisperHallucination(clean);
+                if (showHeard) {
+                    ui.onPartialHeard(clean.isEmpty() ? "" : (clean + " (" + sttMs + "ms)"));
                 }
 
-                Log.i(TAG, "Whisper heard in " + sttMs + "ms (duringPlayback=" + triggeredByBargeIn + "): " + clean);
+                Log.i(TAG, "Whisper heard in " + sttMs + "ms (barge=" + triggeredByBargeIn + "): " + clean);
                 handleWhisperText(clean, triggeredByBargeIn, ownAtCapture);
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? "" : e.getMessage();
                 Log.w(TAG, "Whisper /stop-stt error: " + msg);
-                // Seamless offline fallback to Seda transcript whenever Whisper is busy (429) or network hiccups!
-                if (!sedaClean.isEmpty() && !triggeredByBargeIn) {
+                if (!sedaClean.isEmpty()) {
                     long totalMs = SystemClock.elapsedRealtime() - sttStartMs;
-                    if (isActiveListenWindowOpen() || state == State.PAUSED_MUTED) {
+                    if (triggeredByBargeIn || isActiveListenWindowOpen() || state == State.PAUSED_MUTED) {
                         ui.onPartialHeard(sedaClean + " (" + totalMs + "ms · Seda)");
                     }
                     Log.i(TAG, "Fell back to local Seda transcript: " + sedaClean);
-                    handleWhisperText(sedaClean, false, ownAtCapture);
+                    handleWhisperText(sedaClean, triggeredByBargeIn, ownAtCapture);
                     return;
                 }
-                if (!triggeredByBargeIn) {
+                if (triggeredByBargeIn) {
+                    handleWhisperText("", true, ownAtCapture);
+                } else {
                     ui.onPartialHeard("");
                 }
                 if (msg.contains("429")) {
@@ -608,24 +587,60 @@ public final class ConversationController {
     }
 
     private void handleWhisperText(String rawText, boolean triggeredByBargeIn, String ownText) {
-        // 1. STRICT STOP-ONLY PLAYBACK GATE:
-        //    While Emel is speaking, ONLY explicit stop commands ("dur", "sus", "süs", "konuşma", "bekle", "yeter")
-        //    are acted on. We NEVER call submitUserQuestion() or answer anything heard during playback,
-        //    making self-talking / stop-restart loops 100% impossible!
+        // 1. NATURAL BARGE-IN RESULT (Yakut was already silenced in ~155ms by Silero VAD!):
+        //    - "dur" / "sus" / "bekle" -> stay paused with exact cursor saved for "devam et" or new question.
+        //    - Bare "Yakut" / "Pardon" -> stay SILENT in active listening waiting for the user's question!
+        //    - "Kurumsal" / "Yakut, kentsel dönüşüm nedir?" / ANY full question -> answer IMMEDIATELY!
         if (triggeredByBargeIn) {
             pendingBargeInVerify = false;
             if (rawText.isEmpty() || CommandParser.isWhisperHallucination(rawText)) {
+                setState(State.PAUSED_MUTED, "Sizi dinliyorum — sorunuzu söyleyin veya \"devam et\" deyin");
                 return;
             }
-            CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, state == State.PAUSED_MUTED, ownText);
+
+            CommandParser.ParsedCommand cmd = CommandParser.parse(rawText, false, true, true, ownText);
             if (cmd.action == CommandParser.Action.PAUSE_STOP) {
                 if (!isDuplicateCommand(CommandParser.Action.PAUSE_STOP)) {
                     ui.onPartialHeard("Komut: " + rawText);
-                    triggerPauseStop();
+                    ui.onCommandTriggered("Sus / Dur");
                 }
-            } else {
-                Log.i(TAG, "Playback stop-only gate ignored non-stop text: " + rawText);
+                setState(State.PAUSED_MUTED, "Duraklatıldı — soru sorabilir veya \"devam et\" diyebilirsiniz");
+                return;
             }
+            if (cmd.action == CommandParser.Action.RESUME) {
+                if (!isDuplicateCommand(CommandParser.Action.RESUME)) {
+                    ui.onPartialHeard("Komut: " + rawText);
+                    triggerResume();
+                }
+                return;
+            }
+
+            CommandParser.WakeWordResult wake = CommandParser.extractWakeWord(rawText);
+            String question = wake.matched ? wake.remainder : rawText;
+            String normQ = CommandParser.normalize(question);
+
+            // Bare "Yakut" / "Hey Yakut" / "Pardon" -> stay quietly paused and listen for the user's question!
+            if ((wake.matched && normQ.isEmpty())
+                    || normQ.equals("pardon") || normQ.equals("afedersin") || normQ.equals("affedersin")
+                    || normQ.equals("alo") || normQ.equals("hey")) {
+                activeListenUntilMs = SystemClock.elapsedRealtime() + 20_000L;
+                ui.onCommandTriggered("Yakut dinliyor");
+                ui.onPartialHeard("Yakut dinliyor — sorunuzu söyleyin");
+                setState(State.PAUSED_MUTED, "Sizi dinliyorum — sorunuzu söyleyin (veya \"devam et\")");
+                return;
+            }
+
+            // Full question or direct page command spoken mid-interruption -> answer / navigate immediately!
+            String directPage = matchNavigationPage(question);
+            boolean isDirectPageCmd = directPage != null && isExplicitPageCommand(question);
+            if (isDirectPageCmd || normQ.length() >= 4) {
+                ui.onPartialHeard(rawText);
+                submitUserQuestion(question);
+                return;
+            }
+
+            // Short ambiguous utterance -> remain quietly ready for the user's question or "devam et"
+            setState(State.PAUSED_MUTED, "Sizi dinliyorum — sorunuzu söyleyin (veya \"devam et\")");
             return;
         }
 
@@ -657,7 +672,6 @@ public final class ConversationController {
         }
         if (cmd.action == CommandParser.Action.SPEAK) {
             if (!cmd.remainder.isEmpty()) {
-                // Only allow "konuş <soru>" without "Yakut" when wakeWordOnly is OFF or "Yakut" was spoken
                 if (!wakeWordOnly || CommandParser.extractWakeWord(rawText).matched) {
                     if (!isDuplicateCommand(CommandParser.Action.SPEAK)) {
                         triggerSpeak(cmd.remainder);
@@ -689,8 +703,14 @@ public final class ConversationController {
                 submitUserQuestion(wake.remainder);
                 return;
             }
-            // When wakeWordOnly is OFF (default), allow asking a fresh question directly while paused too!
-            if (!wakeWordOnly && CommandParser.normalize(rawText).length() >= 5) {
+            if (wake.matched && wake.remainder.isEmpty()) {
+                activeListenUntilMs = SystemClock.elapsedRealtime() + 20_000L;
+                ui.onCommandTriggered("Yakut dinliyor");
+                setState(State.PAUSED_MUTED, "Sizi dinliyorum — sorunuzu söyleyin (veya \"devam et\")");
+                return;
+            }
+            // When paused, allow asking a fresh question directly without needing "Yakut"
+            if (!wakeWordOnly && CommandParser.normalize(rawText).length() >= 4) {
                 ui.onPartialHeard(rawText);
                 submitUserQuestion(rawText);
                 return;
@@ -1035,6 +1055,7 @@ public final class ConversationController {
                 || n.equals("ana sayfa") || n.equals("anasayfa") || n.equals("sohbet")
                 || n.equals("kurumsal") || n.equals("hakkimizda") || n.equals("hakkinizda")
                 || n.equals("proje") || n.equals("projeler") || n.equals("projelerimiz")
+                || n.equals("ornek proje") || n.equals("ornek projeler")
                 || n.equals("kentsel donusum")
                 || n.equals("hizmet") || n.equals("hizmetler") || n.equals("hizmetlerimiz")
                 || n.equals("bolge") || n.equals("bolgeler") || n.equals("bolgelerimiz")

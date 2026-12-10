@@ -116,6 +116,7 @@ jobs:
               names = z.namelist()
               for required in [
                   'assets/models/kws_tr_commands.tflite',
+                  'assets/vad/silero_vad.onnx',
                   'assets/yakut-sesler/manifest.json',
                   'assets/yakut-sesler/site-voice.json',
               ]:
@@ -125,9 +126,10 @@ jobs:
               imgs = [n for n in names if n.startswith('assets/kumtas-images/') and n.endswith('.webp')]
               assert len(imgs) >= 20, f'Expected >=20 bundled Kumtas WebP photos, found {len(imgs)}'
               assert any(n.endswith('/libLiteRt.so') or 'litert' in n.lower() for n in names), 'Missing LiteRT native lib'
+              assert 'lib/arm64-v8a/libsherpa-onnx-jni.so' in names, 'Missing arm64-v8a sherpa-onnx native lib'
               assert 'lib/arm64-v8a/libwebrtc_aec3_jni.so' in names, 'Missing arm64-v8a WebRTC AEC3 native lib'
               assert 'lib/armeabi-v7a/libwebrtc_aec3_jni.so' in names, 'Missing armeabi-v7a WebRTC AEC3 native lib'
-          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} Kumtas WebP photos + WebRTC AEC3 JNI.')
+          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} Kumtas WebP photos + Silero VAD + Seda + WebRTC AEC3 JNI.')
           PY
 
       - name: Rename APK

@@ -105,12 +105,12 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
         }
         if (peak < 0.003f) return new float[0];
 
-        float gain = (peak < 0.85f) ? Math.min(35.0f, 0.85f / peak) : 1.0f;
+        float gain = (peak < 0.82f) ? Math.min(20.0f, 0.82f / peak) : 1.0f;
         float[] out = new float[samples16k.length];
         for (int i = 0; i < samples16k.length; i++) {
             float v = samples16k[i] * gain;
-            if (v > 1.0f) v = 1.0f;
-            else if (v < -1.0f) v = -1.0f;
+            if (v > 0.90f) v = 0.90f;
+            else if (v < -0.90f) v = -0.90f;
             out[i] = v;
         }
         return out;
