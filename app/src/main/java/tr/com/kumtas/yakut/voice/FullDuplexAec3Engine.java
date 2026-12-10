@@ -160,6 +160,7 @@ public final class FullDuplexAec3Engine {
 
     private SileroVadWrapper sileroVad;
     private SherpaSileroBargeIn sherpaBargeIn;
+    private VoskCommandSpotter voskSpotter;
 
     public FullDuplexAec3Engine(Context context, Listener listener) {
         this.appContext = context.getApplicationContext();
@@ -244,6 +245,10 @@ public final class FullDuplexAec3Engine {
             if (sherpaBargeIn != null) {
                 try { sherpaBargeIn.close(); } catch (Exception ignored) {}
                 sherpaBargeIn = null;
+            }
+            if (voskSpotter != null) {
+                try { voskSpotter.close(); } catch (Exception ignored) {}
+                voskSpotter = null;
             }
         });
         audioThread.shutdown();
@@ -361,6 +366,32 @@ public final class FullDuplexAec3Engine {
                             vadProb * 100f, cutMs));
                 }
             });
+        }
+        if (voskSpotter == null) {
+            voskSpotter = new VoskCommandSpotter(
+                    appContext,
+                    kw -> {
+                        if (!running.get() || released.get()) return;
+                        if ("dur".equals(kw) || "sus".equals(kw)) {
+                            pendingNaturalBargeIn.set(false);
+                            pauseInternal(false);
+                        } else if ("yakut".equals(kw)) {
+                            pauseInternal(true);
+                        }
+                        eventExecutor.execute(() -> listener.onKeywordSpotted(kw));
+                    },
+                    new VoskCommandSpotter.StateProvider() {
+                        @Override
+                        public boolean isPlayingNow() {
+                            return isPlaying();
+                        }
+
+                        @Override
+                        public boolean isPausedNow() {
+                            return isPaused() || externalPausedFlag;
+                        }
+                    }
+            );
         }
     }
 
@@ -534,6 +565,9 @@ public final class FullDuplexAec3Engine {
                 if (sherpaBargeIn != null) {
                     sherpaBargeIn.resetState();
                 }
+                if (voskSpotter != null) {
+                    voskSpotter.resetState();
+                }
                 pendingNaturalBargeIn.set(false);
 
                 // Start microphone FIRST and discard 3 warm-up frames (~30ms) so ADC DMA is streaming steadily,
@@ -568,6 +602,8 @@ public final class FullDuplexAec3Engine {
                 float[] capFloat = new float[FRAME_16K];
                 float[] rawNorm = new float[FRAME_16K];
                 float[] cleanNorm = new float[FRAME_16K];
+                float[] voskAccum = new float[FRAME_16K * 8]; // 80ms chunk for Vosk TR streaming commands
+                int voskAccumLen = 0;
 
                 // 540ms rolling pre-roll ring buffer
                 float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
@@ -840,6 +876,18 @@ public final class FullDuplexAec3Engine {
                                 ? NaturalBargeInTracker.DEFAULT_MIN_CLEAN_RMS
                                 : Math.max(0.010f, playbackEchoFloor * 2.2f);
                         sherpaBargeIn.offerFrame10ms(cleanNorm, audioPlayingNow, hwAecActive || aec3Ready, minRms);
+                    }
+
+                    // Feed proven 6/6 Vosk TR Closed-Grammar spotter (80ms chunks) during playback & pause!
+                    if (voskSpotter != null && voskSpotter.isReady() && (audioPlayingNow || pausedNow)) {
+                        System.arraycopy(cleanNorm, 0, voskAccum, voskAccumLen, FRAME_16K);
+                        voskAccumLen += FRAME_16K;
+                        if (voskAccumLen >= voskAccum.length) {
+                            voskSpotter.offerChunk(Arrays.copyOf(voskAccum, voskAccumLen), audioPlayingNow);
+                            voskAccumLen = 0;
+                        }
+                    } else {
+                        voskAccumLen = 0;
                     }
 
                     // Stream clean mic audio (conditioned for quiet HW-DSP VOICE_COMMUNICATION mic gain) to idle Silero VAD

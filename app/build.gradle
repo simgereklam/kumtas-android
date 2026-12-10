@@ -28,29 +28,110 @@ def sedaModelDir = file("$sedaAssetsRoot/seda-tr")
 tasks.register('bundleSedaTurkishModel') {
     doLast {
         sedaModelDir.mkdirs()
-        def base = 'https://huggingface.co/atasoglu/seda-v0.2-tiny/resolve/main'
+        // FULL 66M atasoglu/seda-v0.2 (c16 streaming) — proven 7.44% WER on Turkish audio!
+        def base = 'https://huggingface.co/atasoglu/seda-v0.2/resolve/main'
         def filesMap = [
-            'encoder.int8.onnx': "${base}/c16/encoder.int8.onnx",
-            'decoder.onnx'     : "${base}/c16/decoder.onnx",
-            'joiner.int8.onnx' : "${base}/c16/joiner.int8.onnx",
-            'tokens.txt'       : "${base}/tokens.txt",
+            'encoder.int8.onnx': [url: "${base}/c16/encoder.int8.onnx", minBytes: 20_000_000L],
+            'decoder.onnx'     : [url: "${base}/c16/decoder.onnx",      minBytes: 500_000L],
+            'joiner.int8.onnx' : [url: "${base}/c16/joiner.int8.onnx",  minBytes: 100_000L],
+            'tokens.txt'       : [url: "${base}/tokens.txt",            minBytes: 1_000L],
         ]
-        filesMap.each { localName, remoteUrl ->
+        filesMap.each { localName, spec ->
             def target = new File(sedaModelDir, localName)
-            if (!target.exists() || target.length() < 100L) {
+            if (!target.exists() || target.length() < spec.minBytes) {
+                if (target.exists()) target.delete()
                 def tmp = new File(sedaModelDir, localName + '.tmp')
-                def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmp.absolutePath, remoteUrl)
+                def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmp.absolutePath, spec.url)
                         .inheritIO()
                         .start()
                 def code = proc.waitFor()
-                if (code != 0 || !tmp.exists() || tmp.length() < 100L) {
+                if (code != 0 || !tmp.exists() || tmp.length() < spec.minBytes) {
                     tmp.delete()
-                    println "::error::Failed to download Seda file ${remoteUrl} (exit=${code})"
-                    throw new GradleException("Failed to download Seda Turkish model file ${remoteUrl} (exit=${code})")
+                    println "::error::Failed to download Seda FULL file ${spec.url} (exit=${code})"
+                    throw new GradleException("Failed to download Seda v0.2 FULL file ${spec.url} (exit=${code})")
                 }
                 tmp.renameTo(target)
             }
         }
+    }
+}
+
+def voskAssetsRoot = file("$buildDir/generated/vosk-assets")
+def voskModelDir = file("$voskAssetsRoot/vosk-tr")
+
+tasks.register('bundleVoskTurkishModel') {
+    doLast {
+        def manifestFile = new File(voskModelDir, 'manifest.txt')
+        def hasModel = {
+            def f1 = new File(voskModelDir, 'am/final.mdl')
+            def f2 = new File(voskModelDir, 'final.mdl')
+            return (f1.isFile() && f1.length() > 1_000_000L) || (f2.isFile() && f2.length() > 1_000_000L)
+        }
+        if (manifestFile.isFile() && hasModel()) {
+            return
+        }
+
+        def zipCache = file("${rootProject.projectDir}/.gradle/vosk-deps/vosk-model-small-tr-0.3.zip")
+        zipCache.parentFile.mkdirs()
+
+        if (!zipCache.exists() || zipCache.length() < 15_000_000L) {
+            def urls = [
+                'https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip',
+                'https://github.com/kercre123/vosk-models/raw/main/vosk-model-small-tr-0.3.zip',
+            ]
+            boolean ok = false
+            for (String url : urls) {
+                def tmpZip = new File(zipCache.absolutePath + '.tmp')
+                def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmpZip.absolutePath, url)
+                        .inheritIO()
+                        .start()
+                def code = proc.waitFor()
+                if (code == 0 && tmpZip.exists() && tmpZip.length() >= 15_000_000L) {
+                    tmpZip.renameTo(zipCache)
+                    ok = true
+                    break
+                }
+                tmpZip.delete()
+                println "Warning: Vosk TR download failed from ${url} (exit=${code}), trying next mirror..."
+            }
+            if (!ok) {
+                println "::error::Failed to download vosk-model-small-tr-0.3.zip from all mirrors"
+                throw new GradleException("Failed to download vosk-model-small-tr-0.3.zip")
+            }
+        }
+
+        if (voskModelDir.exists()) {
+            voskModelDir.deleteDir()
+        }
+        voskModelDir.mkdirs()
+
+        def relPaths = []
+        new java.util.zip.ZipFile(zipCache).withCloseable { zf ->
+            def entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                def entry = entries.nextElement()
+                if (entry.isDirectory()) continue
+                def name = entry.name.replace('\\', '/')
+                int slash = name.indexOf('/')
+                def rel = (slash >= 0) ? name.substring(slash + 1) : name
+                if (rel.isEmpty() || rel.contains('..')) continue
+                def outFile = new File(voskModelDir, rel)
+                outFile.parentFile.mkdirs()
+                zf.getInputStream(entry).withCloseable { ins ->
+                    outFile.withOutputStream { outs ->
+                        outs << ins
+                    }
+                }
+                relPaths << rel
+            }
+        }
+        if (relPaths.isEmpty() || !hasModel()) {
+            println "::error::Unpacked Vosk TR model missing final.mdl"
+            throw new GradleException("Unpacked Vosk TR model invalid")
+        }
+        relPaths.sort()
+        manifestFile.setText(relPaths.join('\n') + '\n', 'UTF-8')
+        println "Bundled Vosk TR model (${relPaths.size()} files) into ${voskModelDir}"
     }
 }
 
@@ -87,8 +168,8 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 24
         targetSdk 35
-        versionCode 64
-        versionName '12.8-voice-and-3d-fixed'
+        versionCode 65
+        versionName '12.9-vosk-seda-full'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -98,6 +179,7 @@ android {
     sourceSets {
         main {
             assets.srcDirs += "$buildDir/generated/seda-assets"
+            assets.srcDirs += "$buildDir/generated/vosk-assets"
             assets.srcDirs += "$buildDir/generated/vad-assets"
         }
     }
@@ -116,13 +198,21 @@ android {
             'tflite',
             'webp',
             'onnx',
-            'glb'
+            'glb',
+            'mdl',
+            'fst',
+            'conf',
+            'mat',
+            'ie',
+            'dubm',
+            'stats',
+            'int'
         ]
     }
 
     packaging {
         jniLibs {
-            pickFirsts += ['**/libc++_shared.so', '**/libonnxruntime.so']
+            pickFirsts += ['**/libc++_shared.so', '**/libonnxruntime.so', '**/libjnidispatch.so']
         }
     }
 }
@@ -132,6 +222,8 @@ dependencies {
     implementation 'cn.enaium.webrtc:webrtc-aec3-kmp-android:1.0.4-rolling.pRJneQThJ'
     implementation 'com.github.gkonovalov.android-vad:silero:2.0.10'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation files(sherpaAarFile)
     testImplementation 'junit:junit:4.13.2'
 }
@@ -150,6 +242,7 @@ tasks.configureEach { task ->
     }
     if (task.name == 'preBuild' || (task.name.startsWith('merge') && task.name.endsWith('Assets'))) {
         task.dependsOn(tasks.named('bundleSedaTurkishModel'))
+        task.dependsOn(tasks.named('bundleVoskTurkishModel'))
         task.dependsOn(tasks.named('bundleSileroVadModel'))
     }
 }

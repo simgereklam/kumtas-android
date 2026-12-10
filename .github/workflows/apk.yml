@@ -147,21 +147,26 @@ jobs:
                   'assets/yakut-3d/GLTFLoader.js',
                   'assets/yakut-3d/BufferGeometryUtils.js',
                   'assets/yakut-3d/yakut_v10.glb',
+                  'assets/vosk-tr/manifest.txt',
+                  'assets/seda-tr/encoder.int8.onnx',
               ]:
                   assert required in names, f'Missing asset: {required}'
               glb_size = z.getinfo('assets/yakut-3d/yakut_v10.glb').file_size
               three_size = z.getinfo('assets/yakut-3d/three.module.min.js').file_size
+              seda_enc = z.getinfo('assets/seda-tr/encoder.int8.onnx').file_size
               assert glb_size > 5_000_000, f'3D Yakut GLB too small: {glb_size}'
               assert three_size > 400_000, f'three.module.min.js too small: {three_size}'
+              assert seda_enc > 20_000_000, f'Expected Seda FULL 66M encoder (>20MB), got {seda_enc}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
               assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
               imgs = [n for n in names if n.startswith('assets/kumtas-images/') and n.endswith('.webp')]
               assert len(imgs) >= 20, f'Expected >=20 bundled Kumtas WebP photos, found {len(imgs)}'
               assert any(n.endswith('/libLiteRt.so') or 'litert' in n.lower() for n in names), 'Missing LiteRT native lib'
               assert 'lib/arm64-v8a/libsherpa-onnx-jni.so' in names, 'Missing arm64-v8a sherpa-onnx native lib'
+              assert 'lib/arm64-v8a/libvosk.so' in names, 'Missing arm64-v8a Vosk native lib'
               assert 'lib/arm64-v8a/libwebrtc_aec3_jni.so' in names, 'Missing arm64-v8a WebRTC AEC3 native lib'
               assert 'lib/armeabi-v7a/libwebrtc_aec3_jni.so' in names, 'Missing armeabi-v7a WebRTC AEC3 native lib'
-          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} WebP photos + Offline 3D Yakut ({glb_size/1048576:.2f} MB + Three.js {three_size/1024:.0f} KB) + Silero VAD + Seda + WebRTC AEC3.')
+          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} WebP photos + Offline 3D Yakut ({glb_size/1048576:.2f} MB) + Vosk TR + Seda FULL ({seda_enc/1048576:.1f} MB) + Silero VAD + WebRTC AEC3.')
           PY
 
       - name: Rename APK

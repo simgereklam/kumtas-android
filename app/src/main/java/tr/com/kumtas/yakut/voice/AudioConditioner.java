@@ -107,4 +107,16 @@ public final class AudioConditioner {
         }
         return out;
     }
+
+    public static short[] floatToPcm16(float[] in) {
+        if (in == null || in.length == 0) return new short[0];
+        short[] out = new short[in.length];
+        for (int i = 0; i < in.length; i++) {
+            float v = in[i];
+            if (v > 1f) v = 1f;
+            else if (v < -1f) v = -1f;
+            out[i] = (short) Math.round(v * 32767f);
+        }
+        return out;
+    }
 }
