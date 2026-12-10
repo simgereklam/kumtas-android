@@ -42,6 +42,7 @@
         'position:fixed!important;left:-16px!important;bottom:44px!important;' +
         'width:clamp(205px,55vw,280px)!important;height:clamp(315px,46dvh,420px)!important;' +
         'z-index:9000!important;pointer-events:none!important;will-change:transform;' +
+        'opacity:1!important;visibility:visible!important;' +
         'filter:drop-shadow(0 8px 14px rgba(0,28,50,0.44));' +
         '}' +
         '#kumtas-native-yakut-3d canvas{display:block!important;width:100%!important;height:100%!important;background:transparent!important;}';
@@ -81,7 +82,7 @@
   }
 
   async function fetchModelBuffer() {
-    var urls = ['/__kumtas_apk_assets/yakut_v10.glb?v=127', '/yakut_v10.glb'];
+    var urls = ['/__kumtas_apk_assets/yakut_v10.glb?v=128', '/yakut_v10.glb'];
     for (var i = 0; i < urls.length; i++) {
       try {
         var r = await fetch(urls[i], { priority: 'high', cache: 'no-store' });
@@ -111,6 +112,18 @@
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.3;
+
+      var disposed = false;
+      function cleanupWebGl() {
+        if (disposed) return;
+        disposed = true;
+        try {
+          renderer.dispose();
+          renderer.forceContextLoss();
+        } catch (_) {}
+      }
+      window.addEventListener('pagehide', cleanupWebGl, { once: true });
+      window.addEventListener('beforeunload', cleanupWebGl, { once: true });
 
       canvas.addEventListener('webglcontextlost', function (ev) {
         ev.preventDefault();

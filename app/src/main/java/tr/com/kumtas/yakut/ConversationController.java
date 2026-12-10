@@ -482,11 +482,12 @@ public final class ConversationController {
 
         sttExecutor.execute(() -> {
             String sedaClean = "";
+            float[] asrSamples = tr.com.kumtas.yakut.voice.AudioConditioner.conditionClip(samples16k);
             try {
                 // 1. Run fast on-device Seda (~50ms, 100% offline) first for instant stop/resume/page/bundled answers
                 boolean sedaReady = sedaRecognizer.isReady();
                 if (sedaReady) {
-                    String sedaRaw = sedaRecognizer.transcribeClip(samples16k);
+                    String sedaRaw = sedaRecognizer.transcribeClip(asrSamples);
                     long sedaMs = SystemClock.elapsedRealtime() - sttStartMs;
                     sedaClean = repairKumtasTranscript(sedaRaw);
 
@@ -529,7 +530,7 @@ public final class ConversationController {
 
                 // 2. Full open-ended Turkish questions (including mid-speech barge-in questions!):
                 //    Transcribe accurately with Whisper Large v3 Turbo, with automatic offline Seda fallback!
-                String text = YakutApiClient.transcribeWhisper(samples16k);
+                String text = YakutApiClient.transcribeWhisper(asrSamples);
                 long sttMs = SystemClock.elapsedRealtime() - sttStartMs;
                 String clean = repairKumtasTranscript(text == null ? "" : text.trim());
                 if (clean.isEmpty() && !sedaClean.isEmpty()) {

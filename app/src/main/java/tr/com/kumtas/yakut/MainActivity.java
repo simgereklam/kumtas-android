@@ -404,9 +404,10 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request != null ? request.getUrl() : null;
-                if (uri != null && isSiteHost(uri.getHost())) {
+                if (uri != null) {
                     String path = uri.getPath();
                     if (path != null) {
+                        // Always serve our private local 3D APK assets regardless of www/punycode host alias!
                         if (path.startsWith(APK_ASSET_PREFIX)) {
                             WebResourceResponse localResp = serveApk3dAsset(path.substring(APK_ASSET_PREFIX.length()));
                             if (localResp != null) {
@@ -414,11 +415,11 @@ public class MainActivity extends Activity {
                             }
                         }
                         // Block legacy web voice scripts so native HW-DSP AEC + 154ms Silero VAD owns mic/audio exclusively
-                        if (WEB_YAKUT_JS.matcher(path).matches()) {
+                        if (isSiteHost(uri.getHost()) && WEB_YAKUT_JS.matcher(path).matches()) {
                             return new WebResourceResponse(
                                     "application/javascript",
                                     "utf-8",
-                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v12.7 APK */\n".getBytes(StandardCharsets.UTF_8))
+                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v12.8 APK */\n".getBytes(StandardCharsets.UTF_8))
                             );
                         }
                     }
@@ -446,16 +447,22 @@ public class MainActivity extends Activity {
             public void onPageCommitVisible(WebView view, String url) {
                 super.onPageCommitVisible(view, url);
                 if (url != null) currentPageUrl = url;
-                // Inject mobile layout, hamburger menu & offline 3D Yakut the instant DOM becomes visible!
-                injectMobilePolish(view);
+                // Apply mobile CSS & hamburger header immediately (zero FOUC), wait for onPageFinished to start WebGL cleanly
+                injectMobilePolish(view, false);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url != null) currentPageUrl = url;
+                webMenuOpen = false;
                 webProgress.setVisibility(View.GONE);
-                injectMobilePolish(view);
+                injectMobilePolish(view, true);
+                uiHandler.postDelayed(() -> {
+                    if (webView != null) {
+                        injectMobilePolish(webView, true);
+                    }
+                }, 500L);
             }
 
             @Override
@@ -551,15 +558,15 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Mobile-first layout & 100% offline 3D Yakut injection for Kumtaş website inside Android WebView (v12.7):
+     * Mobile-first layout & 100% offline 3D Yakut injection for Kumtaş website inside Android WebView (v12.8):
      * - Removes top header preview videos (.header-preview-videos).
      * - Replaces cramped inline mobile links with a sleek compact top header + BIG "☰ Menü" button
      *   that opens a large thumb-friendly 2-column menu drawer on every page.
      * - Removes fixed SVG width/height attributes and crops viewBox so the homepage KUMTAŞ İNŞAAT
      *   logo renders HUGE (92vw edge-to-edge) with zero bottom gap underneath.
-     * - Injects offline /__kumtas_apk_assets/yakut-3d-stage.js?v=127 on EVERY page immediately.
+     * - Cleanly injects offline /__kumtas_apk_assets/yakut-3d-stage.js?v=128 on EVERY page after DOM ready.
      */
-    private void injectMobilePolish(WebView view) {
+    private void injectMobilePolish(WebView view, boolean load3dAvatar) {
         String safeState = lastYakut3dState != null ? lastYakut3dState : "listening";
         boolean avatarVisible = !chatSheetOpen && !webMenuOpen;
         String css = ""
@@ -593,6 +600,19 @@ public class MainActivity extends Activity {
                 + "html.kumtas-android-web body .hero .hero-bottom-area h1{font-size:clamp(19px,5.2vw,24px)!important;line-height:1.25!important;font-weight:900!important;color:#064583!important;margin:0!important;padding:0!important;text-align:left!important;}"
                 + "html.kumtas-android-web body .section{padding:22px 0!important;}"
                 + ".float-wa{right:16px!important;bottom:18px!important;padding:11px 16px!important;font-size:13.5px!important;}";
+
+        String avatarInject = load3dAvatar
+                ? ("window.__kumtasNativeYakutPending={state:'" + safeState + "',amp:0,visible:" + avatarVisible + "};"
+                + "if(!document.getElementById('kumtas-native-yakut-3d-script')){"
+                + "var sc=document.createElement('script');"
+                + "sc.id='kumtas-native-yakut-3d-script';"
+                + "sc.src='" + APK_ASSET_PREFIX + "yakut-3d-stage.js?v=128';"
+                + "document.body.appendChild(sc);"
+                + "}else if(window.__kumtasNativeYakut){"
+                + "window.__kumtasNativeYakut('" + (avatarVisible ? "show" : "hide") + "',0);"
+                + "window.__kumtasNativeYakut('" + safeState + "',0);"
+                + "}")
+                : "";
 
         String js = "(function(){"
                 + "if(!document.body)return;"
@@ -636,16 +656,7 @@ public class MainActivity extends Activity {
                 + "syncHeaderHeight();setTimeout(syncHeaderHeight,180);"
                 + "if(!window.__kumtasApkHdrBound){window.__kumtasApkHdrBound=true;window.addEventListener('resize',syncHeaderHeight);}"
                 + "document.querySelectorAll('video').forEach(function(v){v.muted=true;v.defaultMuted=true;});"
-                + "window.__kumtasNativeYakutPending={state:'" + safeState + "',amp:0,visible:" + avatarVisible + "};"
-                + "if(!document.getElementById('kumtas-native-yakut-3d-script')){"
-                + "var sc=document.createElement('script');"
-                + "sc.id='kumtas-native-yakut-3d-script';"
-                + "sc.src='" + APK_ASSET_PREFIX + "yakut-3d-stage.js?v=127';"
-                + "document.body.appendChild(sc);"
-                + "}else if(window.__kumtasNativeYakut){"
-                + "window.__kumtasNativeYakut('" + (avatarVisible ? "show" : "hide") + "',0);"
-                + "window.__kumtasNativeYakut('" + safeState + "',0);"
-                + "}"
+                + avatarInject
                 + "})();";
         view.evaluateJavascript(js, null);
     }

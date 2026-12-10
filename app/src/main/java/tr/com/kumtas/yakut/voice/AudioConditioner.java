@@ -70,4 +70,41 @@ public final class AudioConditioner {
         }
         return out;
     }
+
+    /**
+     * Peak-safe whole-utterance normalization for ASR (Seda & Whisper):
+     * boosts quiet HW-DSP VOICE_COMMUNICATION speech (0.003-0.010 RMS on Redmi Note 10 Pro)
+     * up to ~0.11 RMS while guaranteeing zero clipping (peak <= 0.85f) and leaving digital silence untouched.
+     */
+    public static float[] conditionClip(float[] clip) {
+        if (clip == null || clip.length == 0) {
+            return new float[0];
+        }
+        double sumSq = 0.0;
+        float peak = 0f;
+        for (float v : clip) {
+            sumSq += (double) v * (double) v;
+            float a = Math.abs(v);
+            if (a > peak) peak = a;
+        }
+        float rms = (float) Math.sqrt(sumSq / clip.length);
+        if (rms < SILENCE_RMS_FLOOR && peak < SILENCE_PEAK_FLOOR) {
+            return clip;
+        }
+        float targetRms = 0.11f;
+        float maxGain = 14.0f;
+        float maxSafeGain = 0.85f / Math.max(peak, 1e-4f);
+        float gain = Math.min(maxGain, Math.min(maxSafeGain, targetRms / Math.max(rms, 1e-4f)));
+        if (gain <= 1.05f) {
+            return clip;
+        }
+        float[] out = new float[clip.length];
+        for (int i = 0; i < clip.length; i++) {
+            float v = clip[i] * gain;
+            if (v > 0.90f) v = 0.90f;
+            else if (v < -0.90f) v = -0.90f;
+            out[i] = v;
+        }
+        return out;
+    }
 }

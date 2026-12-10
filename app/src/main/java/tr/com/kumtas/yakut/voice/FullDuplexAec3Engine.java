@@ -346,7 +346,7 @@ public final class FullDuplexAec3Engine {
     private void ensureVoiceEnginesLoaded() {
         if (released.get()) return;
         if (sileroVad == null) {
-            sileroVad = new SileroVadWrapper(appContext, Mode.AGGRESSIVE, 90, 380, "Yakut-SileroVAD");
+            sileroVad = new SileroVadWrapper(appContext, Mode.NORMAL, 80, 320, "Yakut-SileroVAD");
         }
         if (sherpaBargeIn == null) {
             sherpaBargeIn = new SherpaSileroBargeIn(appContext, (vadProb, speechOnsetMs, detectedMs) -> {
@@ -587,6 +587,7 @@ public final class FullDuplexAec3Engine {
 
                 // Production 4-gate room-adaptive LiveBargeInDetector (30ms frame accumulator = 3 x 10ms)
                 LiveBargeInDetector liveBargeIn = new LiveBargeInDetector();
+                AudioConditioner idleVadConditioner = new AudioConditioner();
                 int bargeSubCount = 0;
                 double bargeSumSqClean = 0.0;
                 double bargeSumSqRef = 0.0;
@@ -841,10 +842,13 @@ public final class FullDuplexAec3Engine {
                         sherpaBargeIn.offerFrame10ms(cleanNorm, audioPlayingNow, hwAecActive || aec3Ready, minRms);
                     }
 
-                    // Stream clean mic audio to idle Silero VAD when silent/paused OR capturing post-barge-in question
+                    // Stream clean mic audio (conditioned for quiet HW-DSP VOICE_COMMUNICATION mic gain) to idle Silero VAD
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
                     if (!audioPlayingNow && (inUtterance || (!useAecSignal && now >= suppressSpeechUntilMs)) && sileroReady) {
-                        sileroVad.feedSamples(activeSig, FRAME_16K);
+                        float[] vadInput = (useHwDsp && hwAecActive)
+                                ? idleVadConditioner.process(activeSig, false, 1.0f)
+                                : activeSig;
+                        sileroVad.feedSamples(vadInput, FRAME_16K);
                     }
 
                     // ---- Live HW-DSP / WebRTC AEC3 + Neural Silero VAD Telemetry ----
@@ -892,7 +896,10 @@ public final class FullDuplexAec3Engine {
                     boolean strictStandby = !pausedNow && wakeWordStandby;
                     if (sileroReady) {
                         boolean vadSpeech = sileroVad.isSpeechActive();
-                        float vadMinRms = Math.max(strictStandby ? 0.014f : 0.008f, idleNoiseFloor * 2.2f);
+                        float baseStartRms = (useHwDsp && hwAecActive)
+                                ? (strictStandby ? 0.0055f : 0.0022f)
+                                : (strictStandby ? 0.012f : 0.006f);
+                        float vadMinRms = Math.max(baseStartRms, idleNoiseFloor * 2.0f);
                         if (!inUtterance) {
                             if (vadSpeech && cleanRms >= vadMinRms) {
                                 inUtterance = true;
@@ -901,7 +908,7 @@ public final class FullDuplexAec3Engine {
                                 speechStartFrames = 0;
                                 trailingSilenceFrames = 0;
                                 uttPeakRms = cleanRms;
-                                int preSamples = FRAME_16K * 28; // 280ms pre-roll so first syllable never clips
+                                int preSamples = FRAME_16K * 30; // 300ms pre-roll so first syllable never clips
                                 copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
                                 uttLen = preSamples;
                                 if (!strictStandby) {
@@ -909,8 +916,8 @@ public final class FullDuplexAec3Engine {
                                 }
                             } else if (!vadSpeech) {
                                 idleNoiseFloor = idleNoiseFloor * 0.96f + cleanRms * 0.04f;
-                                if (idleNoiseFloor < 0.0012f) idleNoiseFloor = 0.0012f;
-                                if (idleNoiseFloor > 0.025f) idleNoiseFloor = 0.025f;
+                                if (idleNoiseFloor < 0.0005f) idleNoiseFloor = 0.0005f;
+                                if (idleNoiseFloor > 0.020f) idleNoiseFloor = 0.020f;
                             }
                         } else {
                             int copy = Math.min(FRAME_16K, uttBuf.length - uttLen);
@@ -920,7 +927,7 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
 
-                            boolean energyActive = cleanRms >= Math.max(0.0045f, idleNoiseFloor * 2.0f);
+                            boolean energyActive = cleanRms >= Math.max(0.0025f, idleNoiseFloor * 1.9f);
                             boolean stillTalking = vadSpeech || (uttTriggeredByBargeIn && energyActive);
                             if (bargeInHoldFrames > 0) {
                                 bargeInHoldFrames--;
@@ -931,7 +938,7 @@ public final class FullDuplexAec3Engine {
                                 trailingSilenceFrames++;
                             }
 
-                            int requiredSilence = uttTriggeredByBargeIn ? 18 : 8;
+                            int requiredSilence = uttTriggeredByBargeIn ? 24 : 30;
                             if ((bargeInHoldFrames == 0 && !stillTalking && trailingSilenceFrames >= requiredSilence)
                                     || uttLen >= uttBuf.length) {
                                 final boolean fromBarge = uttTriggeredByBargeIn;
@@ -946,9 +953,12 @@ public final class FullDuplexAec3Engine {
                                 uttPeakRms = 0f;
                                 trailingSilenceFrames = 0;
 
+                                float basePeak = (useHwDsp && hwAecActive)
+                                        ? (strictStandby ? 0.0065f : 0.0030f)
+                                        : (strictStandby ? 0.014f : 0.008f);
                                 float minPeak = fromBarge
-                                        ? 0.004f
-                                        : Math.max(strictStandby ? 0.016f : 0.010f, idleNoiseFloor * 2.4f);
+                                        ? 0.0025f
+                                        : Math.max(basePeak, idleNoiseFloor * 2.1f);
                                 if (finalLen >= 3200 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, fromBarge));
