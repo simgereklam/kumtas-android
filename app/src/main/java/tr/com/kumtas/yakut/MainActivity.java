@@ -330,7 +330,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         FrameLayout.LayoutParams heroBgLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        heroBgLp.topMargin = dp(60);
+        heroBgLp.topMargin = dp(66);
         root.addView(heroPosterView, heroBgLp);
 
         // 0B. 100% Native 60fps Hardware TextureView + MediaPlayer Hero Video (zero WebView <video> bugs!)
@@ -357,7 +357,7 @@ public class MainActivity extends Activity {
         });
         FrameLayout.LayoutParams heroVidLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        heroVidLp.topMargin = dp(60);
+        heroVidLp.topMargin = dp(66);
         root.addView(heroVideoView, heroVidLp);
 
         // 1. Transparent Persistent Shell WebView (header + centered big logo + 3D Yakut + subpages)
@@ -475,7 +475,7 @@ public class MainActivity extends Activity {
         headTitles.setOrientation(LinearLayout.VERTICAL);
 
         TextView sheetTitle = new TextView(this);
-        sheetTitle.setText("Yakut Sesli Asistan · v14.0");
+        sheetTitle.setText("Yakut Sesli Asistan · v14.1");
         sheetTitle.setTextColor(Color.WHITE);
         sheetTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         sheetTitle.setTypeface(Typeface.DEFAULT_BOLD);

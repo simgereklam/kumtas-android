@@ -10,7 +10,7 @@
     --navy-900: #05265f;
     --blue-600: #0755a6;
     --cyan-400: #00d9ff;
-    --header-h: 60px;
+    --header-h: 66px;
   }
 
   * {
@@ -28,7 +28,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
 
-  /* ---- 1. Persistent Top Header: Original Logo + Ücretsiz Başvuru (tel) + Hamburger Menü ---- */
+  /* ---- 1. Persistent Top Header: Larger Original Logo + Ücretsiz Başvuru (tel) + Hamburger Menü ---- */
   #apk-header {
     position: fixed;
     top: 0;
@@ -49,7 +49,7 @@
   #apk-brand {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     min-width: 0;
     flex: 1 1 auto;
     cursor: pointer;
@@ -57,8 +57,8 @@
   }
 
   .brand-mark {
-    width: 28px;
-    height: 36px;
+    width: 36px;
+    height: 46px;
     flex: none;
     filter: drop-shadow(0 1px 3px rgba(7, 85, 166, 0.25));
   }
@@ -70,7 +70,7 @@
   }
 
   .brand-copy strong {
-    font-size: clamp(13px, 3.7vw, 16px);
+    font-size: clamp(15px, 4.2vw, 18.5px);
     font-weight: 900;
     letter-spacing: 0.15px;
     line-height: 1.05;
@@ -81,7 +81,7 @@
   }
 
   .brand-copy span {
-    font-size: clamp(6.6px, 1.85vw, 7.8px);
+    font-size: clamp(7.2px, 2vw, 8.6px);
     font-weight: 800;
     letter-spacing: 0.2px;
     color: #064583;
@@ -95,7 +95,7 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
   }
 
   #apk-apply-btn {
@@ -105,14 +105,14 @@
     justify-content: center;
     gap: 4px;
     min-height: 40px;
-    padding: 7px 9px;
+    padding: 7px 8px;
     border-radius: 11px;
     border: 1.5px solid rgba(255, 255, 255, 0.72);
     background: linear-gradient(180deg, #00e5ff 0%, #00b8e6 100%);
     color: #042254;
-    font-size: clamp(10.5px, 2.9vw, 12px);
+    font-size: clamp(10px, 2.75vw, 11.5px);
     font-weight: 900;
-    letter-spacing: 0.1px;
+    letter-spacing: 0.05px;
     white-space: nowrap;
     box-shadow: 0 3px 10px rgba(4, 37, 92, 0.28);
     cursor: pointer;
@@ -130,12 +130,12 @@
     justify-content: center;
     gap: 5px;
     min-height: 40px;
-    padding: 7px 11px;
+    padding: 7px 10px;
     border-radius: 11px;
     border: 1.5px solid rgba(255, 255, 255, 0.55);
     background: linear-gradient(180deg, #1786e0 0%, #074494 58%, #04255c 100%);
     color: #ffffff;
-    font-size: clamp(12px, 3.3vw, 14px);
+    font-size: clamp(11.5px, 3.1vw, 13.5px);
     font-weight: 800;
     white-space: nowrap;
     box-shadow: 0 3px 10px rgba(4, 37, 92, 0.34);
@@ -209,7 +209,7 @@
     overflow: hidden;
     background: transparent !important;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
   }
 
@@ -225,23 +225,22 @@
     );
   }
 
-  /* Original Big KUMTAŞ İNŞAAT Logo dead-center over the native full-screen video */
+  /* Original Big KUMTAŞ İNŞAAT Logo positioned cleanly ABOVE 3D Yakut's head (unchanged design!) */
   .hero-logo-center {
     position: relative;
     z-index: 3;
     width: 100%;
-    height: 100%;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
-    padding: 0 14px 52px;
+    padding: 5.5dvh 14px 0;
     pointer-events: none;
   }
 
   .hero-logo-halo {
     width: 84vw;
     max-width: 390px;
-    padding: 18px 16px 14px;
+    padding: 14px 16px 12px;
     border-radius: 36px;
     background: radial-gradient(
       ellipse at center,
@@ -257,7 +256,7 @@
   .hero-company-logo {
     width: 100%;
     height: auto;
-    max-height: 46dvh;
+    max-height: 41dvh;
     display: block;
     filter: drop-shadow(0 2px 10px rgba(255, 255, 255, 0.92))
             drop-shadow(0 6px 20px rgba(4, 22, 48, 0.45));
