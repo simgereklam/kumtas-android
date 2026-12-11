@@ -26,7 +26,7 @@ jobs:
         run: |
           rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler app/src/main/assets/kumtas-images
           git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git /tmp/kentseldonusum-voice
-          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png
+          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut_v10.glb /yakut-sesler /yakut-site-voice.js /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q Pillow
           python3 - <<'PY'
           import json, re, shutil
@@ -106,7 +106,11 @@ jobs:
           rm -rf /tmp/kentseldonusum-voice
 
       - name: Run Unit Tests & Build APK
-        run: gradle testDebugUnitTest assembleDebug
+        run: |
+          mkdir -p app/src/main/assets/character
+          cp /tmp/kentseldonusum-voice/yakut_v10.glb app/src/main/assets/character/yakut.glb
+          test "$(wc -c < app/src/main/assets/character/yakut.glb)" -eq 9305036
+          gradle testDebugUnitTest assembleDebug
 
       - name: Verify APK Contents
         run: |

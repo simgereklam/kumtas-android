@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private final Map<String, View> pageCache = new HashMap<>();
     private final Map<String, Button> tabButtons = new LinkedHashMap<>();
     private FrameLayout pageHost;
+    private tr.com.kumtas.yakut.ui.YakutCharacterView character;
     private HorizontalScrollView tabScroll;
     private ScrollView chatScroll;
     private LinearLayout chatContainer;
@@ -158,7 +159,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        selectTab(KumtasPagesView.TAB_CHAT);
+        selectTab(KumtasPagesView.TAB_HOME);
         ensureMicPermissionAndStart();
     }
 
@@ -284,6 +285,10 @@ public class MainActivity extends Activity {
 
         root.addView(pageHost, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        character = new tr.com.kumtas.yakut.ui.YakutCharacterView(this);
+        root.addView(character, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(210)));
+        character.setOnClickListener(v -> { if (controller != null) controller.triggerSpeak(""); });
 
         // Subtle cyan accent line above voice dock
         View divider = new View(this);
@@ -466,6 +471,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderState(ConversationController.State state, String subtitle) {
+        if (character != null) character.setSpeaking(state == ConversationController.State.SPEAKING);
         statusSubtitle.setText(subtitle);
         switch (state) {
             case IDLE_LISTENING:
@@ -572,6 +578,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (character != null) character.setRunning(true);
         if (!userStoppedMic && controller != null && !controller.isListening()) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 controller.startSession();
@@ -581,6 +588,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (character != null) character.setRunning(false);
         super.onPause();
         if (controller != null) {
             controller.stopSession();
