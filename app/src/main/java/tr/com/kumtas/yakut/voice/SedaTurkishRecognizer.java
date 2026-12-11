@@ -67,7 +67,7 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
             OnlineModelConfig modelConfig = new OnlineModelConfig();
             modelConfig.setTransducer(transducer);
             modelConfig.setTokens(ASSET_DIR + "/tokens.txt");
-            modelConfig.setNumThreads(2);
+            modelConfig.setNumThreads(3);
             modelConfig.setProvider("cpu");
             modelConfig.setDebug(false);
 
@@ -84,7 +84,7 @@ public final class SedaTurkishRecognizer implements AutoCloseable {
             this.recognizer = rec;
             this.ready = true;
             this.status = "ON";
-            Log.i(TAG, "Seda v0.2-tiny (c16, sherpa-onnx) initialized cleanly @ 16 kHz");
+            Log.i(TAG, "Seda v0.2 FULL 66M (c16, sherpa-onnx, 3 threads) initialized cleanly @ 16 kHz");
         } catch (Throwable t) {
             this.ready = false;
             this.status = "OFF";

@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private ScrollView chatScroll;
     private LinearLayout chatContainer;
     private TextView sheetSubtitle;
+    private TextView sheetDiag;
     private Button btnSheetMic;
 
     private String currentPageUrl = SITE_BASE;
@@ -153,7 +154,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onDiagnostics(String diagLine) {
-                // Kept clean off-screen for flagship mobile look
+                uiHandler.post(() -> {
+                    if (sheetDiag != null && diagLine != null) {
+                        sheetDiag.setText(diagLine);
+                    }
+                });
             }
 
             @Override
@@ -322,6 +327,14 @@ public class MainActivity extends Activity {
         sheetSubtitle.setSingleLine(true);
         sheetSubtitle.setEllipsize(TextUtils.TruncateAt.END);
         headTitles.addView(sheetSubtitle);
+
+        sheetDiag = new TextView(this);
+        sheetDiag.setText("DSP (HW-AEC) + Silero VAD hazırlanıyor...");
+        sheetDiag.setTextColor(0xFF7DD3FC);
+        sheetDiag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        sheetDiag.setSingleLine(true);
+        sheetDiag.setEllipsize(TextUtils.TruncateAt.END);
+        headTitles.addView(sheetDiag);
 
         sheetHead.addView(headTitles, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 

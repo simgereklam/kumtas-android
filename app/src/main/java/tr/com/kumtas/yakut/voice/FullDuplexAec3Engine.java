@@ -351,7 +351,7 @@ public final class FullDuplexAec3Engine {
     private void ensureVoiceEnginesLoaded() {
         if (released.get()) return;
         if (sileroVad == null) {
-            sileroVad = new SileroVadWrapper(appContext, Mode.NORMAL, 80, 320, "Yakut-SileroVAD");
+            sileroVad = new SileroVadWrapper(appContext, Mode.AGGRESSIVE, 90, 340, "Yakut-SileroVAD");
         }
         if (sherpaBargeIn == null) {
             sherpaBargeIn = new SherpaSileroBargeIn(appContext, (vadProb, speechOnsetMs, detectedMs) -> {
@@ -602,7 +602,7 @@ public final class FullDuplexAec3Engine {
                 float[] capFloat = new float[FRAME_16K];
                 float[] rawNorm = new float[FRAME_16K];
                 float[] cleanNorm = new float[FRAME_16K];
-                float[] voskAccum = new float[FRAME_16K * 8]; // 80ms chunk for Vosk TR streaming commands
+                float[] voskAccum = new float[FRAME_16K * 4]; // 40ms chunk matching v1.3-bargein streaming Vosk TR
                 int voskAccumLen = 0;
 
                 // 540ms rolling pre-roll ring buffer
@@ -623,7 +623,6 @@ public final class FullDuplexAec3Engine {
 
                 // Production 4-gate room-adaptive LiveBargeInDetector (30ms frame accumulator = 3 x 10ms)
                 LiveBargeInDetector liveBargeIn = new LiveBargeInDetector();
-                AudioConditioner idleVadConditioner = new AudioConditioner();
                 int bargeSubCount = 0;
                 double bargeSumSqClean = 0.0;
                 double bargeSumSqRef = 0.0;
@@ -878,8 +877,8 @@ public final class FullDuplexAec3Engine {
                         sherpaBargeIn.offerFrame10ms(cleanNorm, audioPlayingNow, hwAecActive || aec3Ready, minRms);
                     }
 
-                    // Feed proven 6/6 Vosk TR Closed-Grammar spotter (80ms chunks) during playback & pause!
-                    if (voskSpotter != null && voskSpotter.isReady() && (audioPlayingNow || pausedNow)) {
+                    // Feed proven 6/6 Vosk TR Closed-Grammar spotter continuously in 40ms chunks (exact v1.3-bargein cadence!)
+                    if (voskSpotter != null && voskSpotter.isReady()) {
                         System.arraycopy(cleanNorm, 0, voskAccum, voskAccumLen, FRAME_16K);
                         voskAccumLen += FRAME_16K;
                         if (voskAccumLen >= voskAccum.length) {
@@ -890,36 +889,34 @@ public final class FullDuplexAec3Engine {
                         voskAccumLen = 0;
                     }
 
-                    // Stream clean mic audio (conditioned for quiet HW-DSP VOICE_COMMUNICATION mic gain) to idle Silero VAD
+                    // Stream raw un-amplified clean mic audio to idle Silero VAD (Mode.AGGRESSIVE) so room noise never locks VAD open
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
                     if (!audioPlayingNow && (inUtterance || (!useAecSignal && now >= suppressSpeechUntilMs)) && sileroReady) {
-                        float[] vadInput = (useHwDsp && hwAecActive)
-                                ? idleVadConditioner.process(activeSig, false, 1.0f)
-                                : activeSig;
-                        sileroVad.feedSamples(vadInput, FRAME_16K);
+                        sileroVad.feedSamples(activeSig, FRAME_16K);
                     }
 
-                    // ---- Live HW-DSP / WebRTC AEC3 + Neural Silero VAD Telemetry ----
+                    // ---- Live HW-DSP / WebRTC AEC3 + Neural Silero VAD + Vosk Telemetry ----
                     if (now - lastDiagMs >= 260L) {
                         lastDiagMs = now;
                         int vadPct = (sherpaBargeIn != null)
                                 ? Math.min(100, Math.max(0, Math.round(sherpaBargeIn.getLastVadProb() * 100f)))
                                 : 0;
+                        String voskTag = (voskSpotter != null && voskSpotter.isReady()) ? "ON" : "...";
                         final String diag;
                         if (useHwDsp && hwAecActive) {
                             diag = String.format(Locale.US,
-                                    "DSP:HW-AEC%s | Mic:%.3f | VAD:%%%d (Araya Gir AÇIK)",
-                                    hwNsActive ? "+NS" : "", cleanRms, vadPct);
+                                    "DSP:HW-AEC%s | Mic:%.3f | VAD:%%%d | Vosk:%s",
+                                    hwNsActive ? "+NS" : "", cleanRms, vadPct, voskTag);
                         } else if (aec3Ready) {
                             double dispErle = liveBargeIn.getMeasuredErleDb() > 0.0
                                     ? liveBargeIn.getMeasuredErleDb() : aecErleDb;
                             diag = String.format(Locale.US,
-                                    "%s ERLE:%.0fdB Dly:%dms | Tmz:%.3f | VAD:%%%d",
+                                    "%s ERLE:%.0fdB | Mic:%.3f | VAD:%%%d | Vosk:%s",
                                     useHwDsp ? "DSP:SW-AEC3" : "MEDYA:AEC3",
-                                    dispErle, aecDelayMs, cleanRms, vadPct);
+                                    dispErle, cleanRms, vadPct, voskTag);
                         } else {
                             diag = String.format(Locale.US,
-                                    "AEC:OFF (%s) | Mic:%.3f | VAD:%%%d", aecNote, cleanRms, vadPct);
+                                    "AEC:OFF (%s) | Mic:%.3f | VAD:%%%d | Vosk:%s", aecNote, cleanRms, vadPct, voskTag);
                         }
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
@@ -942,30 +939,39 @@ public final class FullDuplexAec3Engine {
 
                     // ---- C3. Silent / Paused / Post-Barge-In Neural Silero VAD Speech Segmenter ----
                     boolean strictStandby = !pausedNow && wakeWordStandby;
-                    if (sileroReady) {
-                        boolean vadSpeech = sileroVad.isSpeechActive();
+                    boolean sherpaReadyNow = sherpaBargeIn != null && sherpaBargeIn.isReady();
+                    if (sileroReady || sherpaReadyNow) {
+                        boolean rawVadSpeech = sileroReady && sileroVad.isSpeechActive();
+                        float sherpaProb = sherpaReadyNow ? sherpaBargeIn.getLastVadProb() : 0f;
+                        boolean vadStartSpeech = rawVadSpeech || sherpaProb >= 0.60f;
                         float baseStartRms = (useHwDsp && hwAecActive)
-                                ? (strictStandby ? 0.0055f : 0.0022f)
-                                : (strictStandby ? 0.012f : 0.006f);
-                        float vadMinRms = Math.max(baseStartRms, idleNoiseFloor * 2.0f);
+                                ? (strictStandby ? 0.0060f : 0.0038f)
+                                : (strictStandby ? 0.0120f : 0.0060f);
+                        float vadMinRms = Math.max(baseStartRms, idleNoiseFloor * 2.3f);
                         if (!inUtterance) {
-                            if (vadSpeech && cleanRms >= vadMinRms) {
-                                inUtterance = true;
-                                uttTriggeredByBargeIn = false;
-                                bargeInHoldFrames = 0;
-                                speechStartFrames = 0;
-                                trailingSilenceFrames = 0;
-                                uttPeakRms = cleanRms;
-                                int preSamples = FRAME_16K * 30; // 300ms pre-roll so first syllable never clips
-                                copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
-                                uttLen = preSamples;
-                                if (!strictStandby) {
-                                    eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                            if (vadStartSpeech && cleanRms >= vadMinRms) {
+                                speechStartFrames++;
+                                if (speechStartFrames >= 4) {
+                                    inUtterance = true;
+                                    uttTriggeredByBargeIn = false;
+                                    bargeInHoldFrames = 0;
+                                    speechStartFrames = 0;
+                                    trailingSilenceFrames = 0;
+                                    uttPeakRms = cleanRms;
+                                    int preSamples = FRAME_16K * 30; // 300ms pre-roll so first syllable never clips
+                                    copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
+                                    uttLen = preSamples;
+                                    if (!strictStandby) {
+                                        eventExecutor.execute(() -> listener.onSpeechActivity(true));
+                                    }
                                 }
-                            } else if (!vadSpeech) {
-                                idleNoiseFloor = idleNoiseFloor * 0.96f + cleanRms * 0.04f;
-                                if (idleNoiseFloor < 0.0005f) idleNoiseFloor = 0.0005f;
-                                if (idleNoiseFloor > 0.020f) idleNoiseFloor = 0.020f;
+                            } else {
+                                speechStartFrames = 0;
+                                if (!vadStartSpeech) {
+                                    idleNoiseFloor = idleNoiseFloor * 0.96f + cleanRms * 0.04f;
+                                    if (idleNoiseFloor < 0.0005f) idleNoiseFloor = 0.0005f;
+                                    if (idleNoiseFloor > 0.020f) idleNoiseFloor = 0.020f;
+                                }
                             }
                         } else {
                             int copy = Math.min(FRAME_16K, uttBuf.length - uttLen);
@@ -975,8 +981,10 @@ public final class FullDuplexAec3Engine {
                             }
                             if (cleanRms > uttPeakRms) uttPeakRms = cleanRms;
 
-                            boolean energyActive = cleanRms >= Math.max(0.0025f, idleNoiseFloor * 1.9f);
-                            boolean stillTalking = vadSpeech || (uttTriggeredByBargeIn && energyActive);
+                            boolean energyActive = cleanRms >= Math.max(0.0030f, idleNoiseFloor * 2.0f);
+                            boolean stillTalking = rawVadSpeech
+                                    || (sherpaProb >= 0.48f && energyActive)
+                                    || (uttTriggeredByBargeIn && energyActive);
                             if (bargeInHoldFrames > 0) {
                                 bargeInHoldFrames--;
                                 trailingSilenceFrames = 0;
@@ -986,7 +994,7 @@ public final class FullDuplexAec3Engine {
                                 trailingSilenceFrames++;
                             }
 
-                            int requiredSilence = uttTriggeredByBargeIn ? 24 : 30;
+                            int requiredSilence = uttTriggeredByBargeIn ? 18 : 14;
                             if ((bargeInHoldFrames == 0 && !stillTalking && trailingSilenceFrames >= requiredSilence)
                                     || uttLen >= uttBuf.length) {
                                 final boolean fromBarge = uttTriggeredByBargeIn;
@@ -1002,11 +1010,11 @@ public final class FullDuplexAec3Engine {
                                 trailingSilenceFrames = 0;
 
                                 float basePeak = (useHwDsp && hwAecActive)
-                                        ? (strictStandby ? 0.0065f : 0.0030f)
-                                        : (strictStandby ? 0.014f : 0.008f);
+                                        ? (strictStandby ? 0.0080f : 0.0050f)
+                                        : (strictStandby ? 0.0140f : 0.0080f);
                                 float minPeak = fromBarge
-                                        ? 0.0025f
-                                        : Math.max(basePeak, idleNoiseFloor * 2.1f);
+                                        ? 0.0030f
+                                        : Math.max(basePeak, idleNoiseFloor * 2.2f);
                                 if (finalLen >= 3200 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, fromBarge));
