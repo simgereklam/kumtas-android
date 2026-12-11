@@ -59,7 +59,7 @@ public final class ConversationController {
     private static final String SYSTEM_REFERENCE =
             "Kumtaş İnşaat resmi bilgileri: 2004 yılında kuruldu, merkez ofis Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A Bahçelievler İstanbul, ofis telefonu 0212 955 55 99, WhatsApp 0543 181 34 85. "
                     + "Faaliyet alanları: kentsel dönüşüm, 6306 sayılı kanun, Yarısı Bizden destekleri, kat karşılığı inşaat, konut ve sanayi yapıları (Bahçelievler, Bağcılar, Bakırköy, Avcılar, Esenler, Güngören, Küçükçekmece, Yenibosna, Zeytinburnu ve Bursa Şişecam). "
-                    + "Kullanıcı Kumtaş İnşaat sorarsa bu bilgilerle, hava durumu/döviz/haber/genel sohbet sorarsa da doğal, samimi ve kısa (1-2 cümle) cevap ver. Güncel internet verisi gerekiyorsa WEB_ARAMASI_GEREKLI yaz.";
+                    + "Kullanıcı Kumtaş İnşaat sorarsa bu bilgilerle, hava durumu/döviz/haber/genel sohbet sorarsa da doğal, samimi ve kısa (1-2 cümle) cevap ver. Konuşma geçmişindeki kullanıcı tarafından açıkça belirtilen kişi ve ilişkileri dikkate al; tahmin etme. Kısa takip sorularını önceki konuya bağla. Kullanıcı düzeltirse son bilgiyi esas al. Güncel hava, maç skoru ve haber gibi doğrulanması gereken bilgiler için WEB_ARAMASI_GEREKLI yaz. Bilmediğin bilgiyi uydurma.";
 
     private static final String DEFAULT_GREETING =
             "Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?";
@@ -1119,7 +1119,7 @@ public final class ConversationController {
             try {
                 chatHistory.add(new JSONObject().put("role", "user").put("text", truncate(userText, 400)));
                 chatHistory.add(new JSONObject().put("role", "assistant").put("text", truncate(assistantText, 500)));
-                while (chatHistory.size() > 16) chatHistory.remove(0);
+                while (chatHistory.size() > 48) chatHistory.remove(0);
             } catch (Exception ignored) {}
         }
     }
