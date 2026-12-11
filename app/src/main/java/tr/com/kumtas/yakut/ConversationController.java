@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 
 import tr.com.kumtas.yakut.net.YakutApiClient;
 import tr.com.kumtas.yakut.voice.CommandParser;
-import tr.com.kumtas.yakut.voice.FullDuplexAec3Engine;
+import tr.com.kumtas.yakut.voice.VerifiedYakutAudioAdapter;
 import tr.com.kumtas.yakut.voice.KumtasKnowledgeBase;
 import tr.com.kumtas.yakut.voice.VoiceAudioSession;
 
@@ -65,7 +65,7 @@ public final class ConversationController {
     private final UiCallbacks ui;
     private final KumtasKnowledgeBase knowledgeBase;
     private final VoiceAudioSession audioSession;
-    private final FullDuplexAec3Engine duplexEngine;
+    private final VerifiedYakutAudioAdapter duplexEngine;
 
     private final ExecutorService sttExecutor = Executors.newFixedThreadPool(3, r -> new Thread(r, "Yakut-WhisperSTT"));
     private final ExecutorService chatExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "Yakut-Chat"));
@@ -94,7 +94,7 @@ public final class ConversationController {
         this.knowledgeBase = new KumtasKnowledgeBase(context);
         this.audioSession = new VoiceAudioSession(context);
 
-        this.duplexEngine = new FullDuplexAec3Engine(context, new FullDuplexAec3Engine.Listener() {
+        this.duplexEngine = new VerifiedYakutAudioAdapter(context, new VerifiedYakutAudioAdapter.Listener() {
             @Override
             public void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote) {
                 ui.onDiagnostics("AEC3:" + (aec3Ready ? "ON" : "OFF (" + statusNote + ")")
@@ -172,6 +172,14 @@ public final class ConversationController {
             @Override
             public void onSpeechSegment(float[] samples16k, boolean triggeredByBargeIn) {
                 handleCapturedSegment(samples16k, triggeredByBargeIn);
+            }
+
+            @Override
+            public void onRecognizedQuestion(String heardText) {
+                // Existing question handling stays in ConversationController; audio is exclusively verified engine.
+                if (heardText != null && heardText.length() > 3 && state != State.SPEAKING) {
+                    handleWhisperText(heardText, false, duplexEngine.getCurrentSpokenText());
+                }
             }
 
             @Override

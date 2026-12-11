@@ -2,6 +2,165 @@ plugins {
     id 'com.android.application'
 }
 
+// Download official sherpa-onnx static-link-onnxruntime Android AAR for offline streaming Seda v0.2 FULL (66M)
+def sherpaAarVersion = '2.0.3'
+def sherpaAarFile = file("${rootProject.projectDir}/.gradle/sherpa-deps/sherpa-onnx-static-link-onnxruntime-${sherpaAarVersion}.aar")
+def sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaAarVersion}/sherpa-onnx-static-link-onnxruntime-${sherpaAarVersion}.aar"
+
+if (!sherpaAarFile.exists() || sherpaAarFile.length() < 10_000_000L) {
+    sherpaAarFile.parentFile.mkdirs()
+    def tmpAar = file("${sherpaAarFile.absolutePath}.tmp")
+    def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmpAar.absolutePath, sherpaAarUrl)
+            .inheritIO()
+            .start()
+    def exitCode = proc.waitFor()
+    if (exitCode != 0 || !tmpAar.exists() || tmpAar.length() < 10_000_000L) {
+        tmpAar.delete()
+        println "::error::Failed to download sherpa-onnx AAR from ${sherpaAarUrl} (exit=${exitCode})"
+        throw new GradleException("Failed to download sherpa-onnx Android AAR from ${sherpaAarUrl} (exit=${exitCode})")
+    }
+    tmpAar.renameTo(sherpaAarFile)
+}
+
+def sedaAssetsRoot = file("$buildDir/generated/seda-assets")
+def sedaModelDir = file("$sedaAssetsRoot/seda-tr")
+
+tasks.register('bundleSedaTurkishModel') {
+    doLast {
+        sedaModelDir.mkdirs()
+        // FULL 66M atasoglu/seda-v0.2 (c16 streaming) — 7.44% WER on Turkish telephone audio (beats Whisper Medium!)
+        def base = 'https://huggingface.co/atasoglu/seda-v0.2/resolve/main'
+        def filesMap = [
+            'encoder.int8.onnx': [url: "${base}/c16/encoder.int8.onnx", minBytes: 20_000_000L],
+            'decoder.onnx'     : [url: "${base}/c16/decoder.onnx",      minBytes: 500_000L],
+            'joiner.int8.onnx' : [url: "${base}/c16/joiner.int8.onnx",  minBytes: 100_000L],
+            'tokens.txt'       : [url: "${base}/tokens.txt",            minBytes: 1_000L],
+        ]
+        filesMap.each { localName, spec ->
+            def target = new File(sedaModelDir, localName)
+            if (!target.exists() || target.length() < spec.minBytes) {
+                if (target.exists()) target.delete()
+                def tmp = new File(sedaModelDir, localName + '.tmp')
+                def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmp.absolutePath, spec.url)
+                        .inheritIO()
+                        .start()
+                def code = proc.waitFor()
+                if (code != 0 || !tmp.exists() || tmp.length() < spec.minBytes) {
+                    tmp.delete()
+                    println "::error::Failed to download Seda FULL file ${spec.url} (exit=${code}, size=${tmp.exists() ? tmp.length() : 0})"
+                    throw new GradleException("Failed to download Seda v0.2 FULL file ${spec.url} (exit=${code})")
+                }
+                tmp.renameTo(target)
+            }
+        }
+    }
+}
+
+def voskAssetsRoot = file("$buildDir/generated/vosk-assets")
+def voskModelDir = file("$voskAssetsRoot/vosk-tr")
+
+tasks.register('bundleVoskTurkishModel') {
+    doLast {
+        def manifestFile = new File(voskModelDir, 'manifest.txt')
+        def hasModel = {
+            def f1 = new File(voskModelDir, 'am/final.mdl')
+            def f2 = new File(voskModelDir, 'final.mdl')
+            return (f1.isFile() && f1.length() > 1_000_000L) || (f2.isFile() && f2.length() > 1_000_000L)
+        }
+        if (manifestFile.isFile() && hasModel()) {
+            return
+        }
+
+        def zipCache = file("${rootProject.projectDir}/.gradle/vosk-deps/vosk-model-small-tr-0.3.zip")
+        zipCache.parentFile.mkdirs()
+
+        if (!zipCache.exists() || zipCache.length() < 15_000_000L) {
+            def urls = [
+                'https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip',
+                'https://github.com/kercre123/vosk-models/raw/main/vosk-model-small-tr-0.3.zip',
+            ]
+            boolean ok = false
+            for (String url : urls) {
+                def tmpZip = new File(zipCache.absolutePath + '.tmp')
+                def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmpZip.absolutePath, url)
+                        .inheritIO()
+                        .start()
+                def code = proc.waitFor()
+                if (code == 0 && tmpZip.exists() && tmpZip.length() >= 15_000_000L) {
+                    tmpZip.renameTo(zipCache)
+                    ok = true
+                    break
+                }
+                tmpZip.delete()
+                println "Warning: Vosk TR download failed from ${url} (exit=${code}), trying next mirror..."
+            }
+            if (!ok) {
+                println "::error::Failed to download vosk-model-small-tr-0.3.zip from all mirrors"
+                throw new GradleException("Failed to download vosk-model-small-tr-0.3.zip")
+            }
+        }
+
+        if (voskModelDir.exists()) {
+            voskModelDir.deleteDir()
+        }
+        voskModelDir.mkdirs()
+
+        def relPaths = []
+        new java.util.zip.ZipFile(zipCache).withCloseable { zf ->
+            def entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                def entry = entries.nextElement()
+                if (entry.isDirectory()) continue
+                def name = entry.name.replace('\\', '/')
+                // Strip leading "vosk-model-small-tr-0.3/" folder so model files sit directly in assets/vosk-tr/
+                int slash = name.indexOf('/')
+                def rel = (slash >= 0) ? name.substring(slash + 1) : name
+                if (rel.isEmpty() || rel.contains('..')) continue
+                def outFile = new File(voskModelDir, rel)
+                outFile.parentFile.mkdirs()
+                zf.getInputStream(entry).withCloseable { ins ->
+                    outFile.withOutputStream { outs ->
+                        outs << ins
+                    }
+                }
+                relPaths << rel
+            }
+        }
+        if (relPaths.isEmpty() || !hasModel()) {
+            println "::error::Unpacked Vosk TR model missing final.mdl (files=${relPaths.take(12)})"
+            throw new GradleException("Unpacked Vosk TR model invalid")
+        }
+        relPaths.sort()
+        manifestFile.setText(relPaths.join('\n') + '\n', 'UTF-8')
+        println "Bundled Vosk TR model (${relPaths.size()} files: ${relPaths.take(8)}) into ${voskModelDir}"
+    }
+}
+
+def vadAssetsRoot = file("$buildDir/generated/vad-assets")
+def vadModelFile = file("$vadAssetsRoot/vad/silero_vad.onnx")
+
+tasks.register('bundleSileroVadModel') {
+    doLast {
+        if (vadModelFile.isFile() && vadModelFile.length() >= 200_000L) {
+            return
+        }
+        vadModelFile.parentFile.mkdirs()
+        def vadUrl = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx'
+        def tmp = new File(vadModelFile.absolutePath + '.tmp')
+        def proc = new ProcessBuilder('curl', '-fsSL', '--retry', '3', '-o', tmp.absolutePath, vadUrl)
+                .inheritIO()
+                .start()
+        def code = proc.waitFor()
+        if (code != 0 || !tmp.exists() || tmp.length() < 200_000L) {
+            tmp.delete()
+            println "::error::Failed to download silero_vad.onnx from ${vadUrl} (exit=${code})"
+            throw new GradleException("Failed to download silero_vad.onnx (exit=${code})")
+        }
+        tmp.renameTo(vadModelFile)
+        println "Bundled Silero VAD model (${vadModelFile.length()} bytes) into ${vadModelFile}"
+    }
+}
+
 android {
     namespace 'tr.com.kumtas.yakut'
     compileSdk 35
@@ -16,6 +175,18 @@ android {
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
         }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += "$buildDir/generated/seda-assets"
+            assets.srcDirs += "$buildDir/generated/vosk-assets"
+            assets.srcDirs += "$buildDir/generated/vad-assets"
+        }
+    }
+
+    packaging {
+        jniLibs { pickFirsts += ['**/libc++_shared.so', '**/libonnxruntime.so', '**/libjnidispatch.so'] }
     }
 
     compileOptions {
@@ -36,6 +207,10 @@ android {
 }
 
 dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    implementation files(sherpaAarFile)
     implementation 'com.google.ai.edge.litert:litert:2.1.0'
     implementation 'cn.enaium.webrtc:webrtc-aec3-kmp-android:1.0.4-rolling.pRJneQThJ'
     testImplementation 'junit:junit:4.13.2'
@@ -46,5 +221,13 @@ dependencies {
 tasks.configureEach { task ->
     if (task.name.endsWith('AarMetadata')) {
         task.enabled = false
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name == 'preBuild' || (task.name.startsWith('merge') && task.name.endsWith('Assets'))) {
+        task.dependsOn(tasks.named('bundleSedaTurkishModel'))
+        task.dependsOn(tasks.named('bundleVoskTurkishModel'))
+        task.dependsOn(tasks.named('bundleSileroVadModel'))
     }
 }
