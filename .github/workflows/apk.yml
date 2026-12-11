@@ -130,23 +130,53 @@ jobs:
 
       - name: Download & Optimize Homepage Hero Video (Google Drive)
         run: |
-          python3 -m pip install -q gdown
+          set -e
           which ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
           mkdir -p /tmp/kumtas-video app/src/main/assets/yakut-3d
-          gdown --fuzzy "https://drive.google.com/file/d/17A6GdLplTLZkpuORnCnxHsa98yZwOZg0/view?usp=drive_link" -O /tmp/kumtas-video/raw_input
-          if [ ! -s /tmp/kumtas-video/raw_input ]; then
-            echo "::error::Failed to download Google Drive hero video (ensure sharing is set to Anyone with the link)"
+          FILE_ID="17A6GdLplTLZkpuORnCnxHsa98yZwOZg0"
+          RAW="/tmp/kumtas-video/raw_input"
+
+          curl -fSL --retry 3 -c /tmp/kumtas-video/cookies.txt \
+            "https://drive.usercontent.google.com/download?id=${FILE_ID}&export=download&confirm=t" \
+            -o "$RAW" || true
+
+          if [ ! -s "$RAW" ] || head -c 512 "$RAW" | grep -qiE "<!doctype html|<html"; then
+            rm -f "$RAW"
+            python3 -m pip install --break-system-packages -q gdown || true
+            python3 -m gdown --fuzzy "https://drive.google.com/file/d/${FILE_ID}/view?usp=drive_link" -O "$RAW" || true
+          fi
+
+          if [ ! -s "$RAW" ]; then
+            echo "::error::DRIVE_DOWNLOAD_FAILED: Video indirilemedi (Google Drive erisim izni kapali olabilir)."
             exit 1
           fi
-          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,codec_name,duration -of default=noprint_wrappers=1 /tmp/kumtas-video/raw_input
-          ffmpeg -y -i /tmp/kumtas-video/raw_input \
+          if head -c 512 "$RAW" | grep -qiE "<!doctype html|<html"; then
+            SNIP=$(head -c 260 "$RAW" | tr '\n\r' ' ')
+            echo "::error::DRIVE_NOT_PUBLIC: Google Drive HTML dondu (paylasim iznini 'Baglantiya sahip olan herkes' yapin). Snippet: ${SNIP}"
+            exit 1
+          fi
+
+          INFO=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,codec_name,duration -of csv=p=0 "$RAW" 2>&1) || {
+            echo "::error::FFPROBE_FAILED: Indirilen dosya gecerli video degil: ${INFO}"
+            exit 1
+          }
+          echo "Video info: $INFO"
+
+          ffmpeg -y -i "$RAW" \
             -an \
-            -vf "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" \
+            -vf "scale='if(gt(iw,ih),min(960,iw),-2)':'if(gt(iw,ih),-2,min(960,ih))'" \
             -c:v libx264 -profile:v main -level 3.1 -pix_fmt yuv420p \
             -crf 24 -preset veryfast -movflags +faststart \
-            app/src/main/assets/yakut-3d/hero-video.mp4
+            app/src/main/assets/yakut-3d/hero-video.mp4 || {
+              echo "::error::FFMPEG_ENCODE_FAILED"
+              exit 1
+            }
+
           ffmpeg -y -ss 0.5 -i app/src/main/assets/yakut-3d/hero-video.mp4 -vframes 1 -q:v 3 \
+            app/src/main/assets/yakut-3d/hero-poster.jpg || \
+            ffmpeg -y -i app/src/main/assets/yakut-3d/hero-video.mp4 -vframes 1 -q:v 3 \
             app/src/main/assets/yakut-3d/hero-poster.jpg
+
           ls -lh app/src/main/assets/yakut-3d/hero-video.mp4 app/src/main/assets/yakut-3d/hero-poster.jpg
           rm -rf /tmp/kumtas-video
 
