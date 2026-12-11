@@ -39,8 +39,8 @@
       st.id = 'kumtas-native-yakut-3d-css';
       st.textContent =
         '#kumtas-native-yakut-3d{' +
-        'position:fixed!important;left:-16px!important;bottom:44px!important;' +
-        'width:clamp(205px,55vw,280px)!important;height:clamp(315px,46dvh,420px)!important;' +
+        'position:fixed!important;left:-14px!important;bottom:52px!important;' +
+        'width:clamp(170px,45vw,230px)!important;height:clamp(260px,39dvh,350px)!important;' +
         'z-index:99990!important;pointer-events:none!important;will-change:transform;' +
         'opacity:1!important;visibility:visible!important;' +
         'filter:drop-shadow(0 8px 14px rgba(0,28,50,0.44));' +

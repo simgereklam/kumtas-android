@@ -317,7 +317,7 @@ public class MainActivity extends Activity {
         headTitles.setOrientation(LinearLayout.VERTICAL);
 
         TextView sheetTitle = new TextView(this);
-        sheetTitle.setText("Yakut Sesli Asistan");
+        sheetTitle.setText("Yakut Sesli Asistan · v13.3");
         sheetTitle.setTextColor(Color.WHITE);
         sheetTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         sheetTitle.setTypeface(Typeface.DEFAULT_BOLD);

@@ -706,10 +706,12 @@
             style = doc.createElement('style');
             style.id = 'kumtas-iframe-polish';
             style.textContent =
-              'html,body{overflow-x:hidden!important;max-width:100vw!important;}' +
-              'body{padding-bottom:135px!important;}' +
+              'html,body{overflow-x:hidden!important;max-width:100vw!important;-webkit-text-size-adjust:100%!important;}' +
+              'body{padding-bottom:170px!important;box-sizing:border-box!important;}' +
               '.header,.header-preview-videos,#yakut-v9,.yakut-widget,.yakut-fab,.float-wa{display:none!important;}' +
-              '.section{padding:20px 0!important;}';
+              '.container{width:100%!important;max-width:100%!important;padding-left:14px!important;padding-right:14px!important;box-sizing:border-box!important;}' +
+              'img,video,svg,iframe,table{max-width:100%!important;height:auto!important;}' +
+              '.section{padding:18px 0!important;}';
             (doc.head || doc.documentElement).appendChild(style);
           }
           doc.querySelectorAll('video').forEach(function (v) {
