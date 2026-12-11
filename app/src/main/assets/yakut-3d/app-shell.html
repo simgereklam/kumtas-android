@@ -485,7 +485,7 @@
         <button type="button" id="subpage-back">← Ana Sayfa</button>
         <span id="subpage-title">Kurumsal</span>
       </div>
-      <iframe id="kumtas-page-frame" title="Kumtaş İnşaat Sayfası"></iframe>
+      <iframe id="kumtas-page-frame" title="Kumtaş İnşaat Sayfası" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
     </section>
   </main>
 
@@ -637,13 +637,90 @@
               'body{padding-bottom:175px!important;box-sizing:border-box!important;}' +
               '.header,.header-preview-videos,#yakut-v9,.yakut-widget,.yakut-fab,.float-wa{display:none!important;}' +
               '.container{width:100%!important;max-width:100%!important;padding-left:14px!important;padding-right:14px!important;box-sizing:border-box!important;}' +
-              'img,video,svg,iframe,table{max-width:100%!important;height:auto!important;}' +
+              'img,svg,iframe,table{max-width:100%!important;height:auto!important;}' +
+              'video{max-width:100%!important;}' +
+              '.kumtas-project-video{width:100%!important;aspect-ratio:3/2!important;background:#000!important;overflow:hidden!important;}' +
+              '.kumtas-project-video video{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important;}' +
               '.section{padding:18px 0!important;}';
             (doc.head || doc.documentElement).appendChild(style);
           }
+
+          // 1. Kurumsal page: match exact original website video (gemini_generated_video_73b490f5.mp4) instead of WebView wv fallback
+          var corpVid = doc.querySelector('.kumtas-corporate-bg');
+          if (corpVid) {
+            doc.documentElement.classList.add('kumtas-android-web');
+            var origCorpSrc = 'gemini_generated_video_73b490f5.mp4';
+            corpVid.dataset.originalSrc = origCorpSrc;
+            corpVid.setAttribute('data-original-src', origCorpSrc);
+            corpVid.muted = true;
+            corpVid.defaultMuted = true;
+            corpVid.loop = true;
+            corpVid.playsInline = true;
+            corpVid.setAttribute('playsinline', '');
+            corpVid.setAttribute('webkit-playsinline', '');
+            corpVid.preload = 'auto';
+            if (corpVid.getAttribute('src') !== origCorpSrc) {
+              corpVid.setAttribute('src', origCorpSrc);
+              corpVid.src = origCorpSrc;
+              try { corpVid.load(); } catch (_) {}
+            }
+            var cp = corpVid.play();
+            if (cp && typeof cp.catch === 'function') cp.catch(function () {});
+            setTimeout(function () {
+              if (!corpVid || !corpVid.isConnected) return;
+              if (corpVid.getAttribute('src') !== origCorpSrc) {
+                corpVid.setAttribute('src', origCorpSrc);
+                corpVid.src = origCorpSrc;
+                try { corpVid.load(); } catch (_) {}
+              }
+              var cp2 = corpVid.play();
+              if (cp2 && typeof cp2.catch === 'function') cp2.catch(function () {});
+            }, 380);
+          }
+
+          // 2. Projelerimiz page: remove invisible unmuted-click overlay & enable smooth muted playback + native controls
+          var projCards = doc.querySelectorAll('.kumtas-project-video');
+          if (projCards && projCards.length > 0) {
+            projCards.forEach(function (card) {
+              if (!card.parentNode) return;
+              var cleanCard = card.cloneNode(true);
+              card.parentNode.replaceChild(cleanCard, card);
+              cleanCard.querySelectorAll('.kumtas-video-toggle').forEach(function (btn) { btn.remove(); });
+              var pv = cleanCard.querySelector('video');
+              if (pv) {
+                var vsrc = pv.getAttribute('src') || pv.getAttribute('data-src') || '';
+                if (vsrc) {
+                  pv.setAttribute('src', vsrc);
+                  pv.src = vsrc;
+                }
+                pv.muted = true;
+                pv.defaultMuted = true;
+                pv.loop = true;
+                pv.playsInline = true;
+                pv.controls = true;
+                pv.preload = 'auto';
+                pv.setAttribute('muted', '');
+                pv.setAttribute('loop', '');
+                pv.setAttribute('playsinline', '');
+                pv.setAttribute('webkit-playsinline', '');
+                pv.setAttribute('controls', '');
+                try { pv.load(); } catch (_) {}
+                var pp = pv.play();
+                if (pp && typeof pp.catch === 'function') pp.catch(function () {});
+              }
+            });
+          }
+
+          // 3. Keep all other subpage videos (Hizmetlerimiz, Kentsel Dönüşüm) muted & ready to play cleanly
           doc.querySelectorAll('video').forEach(function (v) {
             v.muted = true;
             v.defaultMuted = true;
+            v.playsInline = true;
+            v.setAttribute('playsinline', '');
+            v.setAttribute('webkit-playsinline', '');
+            if (v.getAttribute('preload') === 'none') {
+              v.preload = 'metadata';
+            }
           });
           doc.addEventListener('click', function (ev) {
             var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
