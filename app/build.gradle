@@ -168,11 +168,26 @@ android {
         applicationId 'tr.com.kumtas.yakut'
         minSdk 24
         targetSdk 35
-        versionCode 71
-        versionName '13.3-mobile-video-app'
+        versionCode 72
+        versionName '14.0-native-video-v129voice'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('debug-kumtas.keystore')
+            storePassword 'kumtas123'
+            keyAlias 'kumtasdebug'
+            keyPassword 'kumtas123'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
         }
     }
 

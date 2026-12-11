@@ -229,9 +229,9 @@ jobs:
           PY
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Kumtas-Yakut-v13.3.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Kumtas-Yakut-v14.0.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Kumtas-Yakut-v13.3-APK
-          path: Kumtas-Yakut-v13.3.apk
+          name: Kumtas-Yakut-v14.0-APK
+          path: Kumtas-Yakut-v14.0.apk

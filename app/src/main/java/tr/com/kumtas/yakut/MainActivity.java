@@ -8,10 +8,14 @@ import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,12 +27,16 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -38,12 +46,14 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -54,13 +64,12 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Kumtaş İnşaat | Yakut v13.0 — Persistent Flagship Mobile Shell, Hero Video, Hamburger Menu & Zero-Reload 3D Yakut.
+ * Kumtaş İnşaat | Yakut v14.0 — Native 60fps Hardware Hero Video + Persistent App Shell + Exact v12.9 Voice Engine.
  *
- * - Persistent single-page shell (app-shell.html on the site's own HTTPS origin) keeps 3D animated Yakut
- *   loaded ONCE in WebGL across EVERY single page (zero flicker, zero reload, zero disappearing!).
- * - Home screen showcases the user's bundled silent HD hero video, Kumtaş branding, quick access cards,
- *   and big thumb-friendly 2-column hamburger menu; subpages open seamlessly inside the same-origin frame.
- * - Backed by proven v1.3-bargein voice engine (Qualcomm HW-DSP AEC + 155ms Silero VAD + 40ms Vosk TR + Seda 66M).
+ * - Native Android TextureView + MediaPlayer plays bundled assets/yakut-3d/hero-video.mp4 at 60fps silent
+ *   hardware acceleration directly behind a transparent WebView (100% immune to WebView <video> bugs!).
+ * - Loads app-shell.html via loadDataWithBaseURL (100% immune to stale ServiceWorkers) + blocks kumtas-fresh-sw.js.
+ * - Keeps 3D animated Yakut loaded ONCE across every page; restores exact user-confirmed v12.9 voice engine.
  */
 public class MainActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 101;
@@ -68,8 +77,7 @@ public class MainActivity extends Activity {
     private static final String SITE_HOST = "xn--kentseldnm-lcb7ea99k.com.tr";
     private static final String SITE_BASE = "https://" + SITE_HOST + "/";
     private static final String APK_ASSET_PREFIX = "/__kumtas_apk_assets/";
-    private static final String APP_SHELL_URL = SITE_BASE + "__kumtas_apk_assets/app-shell.html";
-    private static final Pattern WEB_YAKUT_JS = Pattern.compile(".*/yakut-[^/]+\\.js$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WEB_YAKUT_JS = Pattern.compile(".*/(?:yakut-[^/]+|kumtas-fresh-sw)\\.js$", Pattern.CASE_INSENSITIVE);
 
     private static final int COLOR_NAVY_DARK = 0xFF06182C;
     private static final int COLOR_NAVY_GLASS = 0xEE06182C;
@@ -82,6 +90,13 @@ public class MainActivity extends Activity {
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private ConversationController controller;
+
+    private ImageView heroPosterView;
+    private TextureView heroVideoView;
+    private MediaPlayer heroVideoPlayer;
+    private Surface heroVideoSurface;
+    private int heroVideoW = 0;
+    private int heroVideoH = 0;
 
     private WebView webView;
     private ProgressBar webProgress;
@@ -100,7 +115,7 @@ public class MainActivity extends Activity {
     private TextView sheetDiag;
     private Button btnSheetMic;
 
-    private String currentPageUrl = APP_SHELL_URL;
+    private String currentPageUrl = SITE_BASE;
     private boolean shellOnHome = true;
     private boolean chatSheetOpen = false;
     private boolean webMenuOpen = false;
@@ -185,8 +200,109 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl(APP_SHELL_URL);
+        loadPersistentShell();
         ensureMicPermissionAndStart();
+    }
+
+    private void loadPersistentShell() {
+        try (InputStream is = getAssets().open("yakut-3d/app-shell.html");
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+            }
+            String html = bos.toString("UTF-8");
+            shellOnHome = true;
+            updateHeroVideoVisibility();
+            webView.loadDataWithBaseURL(SITE_BASE, html, "text/html", "utf-8", null);
+        } catch (IOException e) {
+            Log.e("YakutWebView", "Failed to load app-shell.html from assets: " + e.getMessage(), e);
+        }
+    }
+
+    private void startNativeHeroVideo(SurfaceTexture surfaceTexture, int viewW, int viewH) {
+        releaseNativeHeroVideo();
+        try {
+            heroVideoSurface = new Surface(surfaceTexture);
+            AssetFileDescriptor afd = getAssets().openFd("yakut-3d/hero-video.mp4");
+            MediaPlayer mp = new MediaPlayer();
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
+            mp.setSurface(heroVideoSurface);
+            mp.setVolume(0f, 0f);
+            mp.setLooping(true);
+            mp.setOnVideoSizeChangedListener((player, width, height) -> {
+                heroVideoW = width;
+                heroVideoH = height;
+                uiHandler.post(() -> applyHeroVideoCenterCrop(
+                        heroVideoView != null ? heroVideoView.getWidth() : viewW,
+                        heroVideoView != null ? heroVideoView.getHeight() : viewH));
+            });
+            mp.setOnPreparedListener(player -> {
+                heroVideoW = player.getVideoWidth();
+                heroVideoH = player.getVideoHeight();
+                uiHandler.post(() -> {
+                    applyHeroVideoCenterCrop(
+                            heroVideoView != null ? heroVideoView.getWidth() : viewW,
+                            heroVideoView != null ? heroVideoView.getHeight() : viewH);
+                    if (shellOnHome) {
+                        try { player.start(); } catch (Throwable ignored) {}
+                    }
+                });
+            });
+            mp.setOnErrorListener((player, what, extra) -> {
+                Log.w("YakutHeroVideo", "MediaPlayer error what=" + what + " extra=" + extra);
+                return true;
+            });
+            mp.prepareAsync();
+            heroVideoPlayer = mp;
+        } catch (Throwable t) {
+            Log.e("YakutHeroVideo", "startNativeHeroVideo failed: " + t.getMessage(), t);
+        }
+    }
+
+    private void applyHeroVideoCenterCrop(int viewW, int viewH) {
+        if (heroVideoView == null || viewW <= 0 || viewH <= 0 || heroVideoW <= 0 || heroVideoH <= 0) return;
+        float viewRatio = (float) viewW / (float) viewH;
+        float videoRatio = (float) heroVideoW / (float) heroVideoH;
+        float scaleX = 1f;
+        float scaleY = 1f;
+        if (videoRatio > viewRatio) {
+            scaleX = videoRatio / viewRatio;
+        } else {
+            scaleY = viewRatio / videoRatio;
+        }
+        Matrix m = new Matrix();
+        m.setScale(scaleX, scaleY, viewW * 0.5f, viewH * 0.5f);
+        heroVideoView.setTransform(m);
+    }
+
+    private void updateHeroVideoVisibility() {
+        int vis = shellOnHome ? View.VISIBLE : View.GONE;
+        if (heroPosterView != null) heroPosterView.setVisibility(vis);
+        if (heroVideoView != null) heroVideoView.setVisibility(vis);
+        if (heroVideoPlayer != null) {
+            try {
+                if (shellOnHome) {
+                    if (!heroVideoPlayer.isPlaying()) heroVideoPlayer.start();
+                } else {
+                    if (heroVideoPlayer.isPlaying()) heroVideoPlayer.pause();
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private void releaseNativeHeroVideo() {
+        if (heroVideoPlayer != null) {
+            try { heroVideoPlayer.stop(); } catch (Throwable ignored) {}
+            try { heroVideoPlayer.release(); } catch (Throwable ignored) {}
+            heroVideoPlayer = null;
+        }
+        if (heroVideoSurface != null) {
+            try { heroVideoSurface.release(); } catch (Throwable ignored) {}
+            heroVideoSurface = null;
+        }
     }
 
     private void styleSystemBars() {
@@ -200,11 +316,53 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.WHITE);
+        root.setBackgroundColor(0xFF041936);
         root.setFitsSystemWindows(true);
 
-        // 1. 100% Full-Screen Live Original Kumtaş Website (hosts offline 3D Yakut seamlessly)
+        // 0A. Instant Native Hero Video Poster (never blank while MediaPlayer prepares frame 1)
+        heroPosterView = new ImageView(this);
+        heroPosterView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        try (InputStream pis = getAssets().open("yakut-3d/hero-poster.jpg")) {
+            Bitmap posterBmp = BitmapFactory.decodeStream(pis);
+            if (posterBmp != null) {
+                heroPosterView.setImageBitmap(posterBmp);
+            }
+        } catch (Throwable ignored) {}
+        FrameLayout.LayoutParams heroBgLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        heroBgLp.topMargin = dp(60);
+        root.addView(heroPosterView, heroBgLp);
+
+        // 0B. 100% Native 60fps Hardware TextureView + MediaPlayer Hero Video (zero WebView <video> bugs!)
+        heroVideoView = new TextureView(this);
+        heroVideoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+                startNativeHeroVideo(surface, width, height);
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+                applyHeroVideoCenterCrop(width, height);
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+                releaseNativeHeroVideo();
+                return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
+        });
+        FrameLayout.LayoutParams heroVidLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        heroVidLp.topMargin = dp(60);
+        root.addView(heroVideoView, heroVidLp);
+
+        // 1. Transparent Persistent Shell WebView (header + centered big logo + 3D Yakut + subpages)
         webView = new WebView(this);
+        webView.setBackgroundColor(Color.TRANSPARENT);
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -238,7 +396,7 @@ public class MainActivity extends Activity {
         btnRetry.setPadding(dp(20), dp(10), dp(20), dp(10));
         btnRetry.setOnClickListener(v -> {
             offlineBanner.setVisibility(View.GONE);
-            webView.loadUrl(APP_SHELL_URL);
+            loadPersistentShell();
         });
         LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -317,7 +475,7 @@ public class MainActivity extends Activity {
         headTitles.setOrientation(LinearLayout.VERTICAL);
 
         TextView sheetTitle = new TextView(this);
-        sheetTitle.setText("Yakut Sesli Asistan · v13.3");
+        sheetTitle.setText("Yakut Sesli Asistan · v14.0");
         sheetTitle.setTextColor(Color.WHITE);
         sheetTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         sheetTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -388,6 +546,30 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private WebResourceResponse interceptCommonRequest(WebResourceRequest request) {
+        Uri uri = request != null ? request.getUrl() : null;
+        if (uri == null) return null;
+        String path = uri.getPath();
+        if (path == null) return null;
+        if (path.startsWith(APK_ASSET_PREFIX)) {
+            WebResourceResponse localResp = serveApk3dAsset(
+                    path.substring(APK_ASSET_PREFIX.length()),
+                    request.getRequestHeaders()
+            );
+            if (localResp != null) {
+                return localResp;
+            }
+        }
+        if (isSiteHost(uri.getHost()) && WEB_YAKUT_JS.matcher(path).matches()) {
+            return new WebResourceResponse(
+                    "application/javascript",
+                    "utf-8",
+                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v14.0 APK */\n".getBytes(StandardCharsets.UTF_8))
+            );
+        }
+        return null;
+    }
+
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private void setupWebView() {
         WebSettings settings = webView.getSettings();
@@ -405,6 +587,18 @@ public class MainActivity extends Activity {
         }
 
         webView.clearCache(true);
+
+        // Also intercept any stale ServiceWorker fetches (kumtas-fresh-sw.js) on Android 7+!
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                        return interceptCommonRequest(request);
+                    }
+                });
+            } catch (Throwable ignored) {}
+        }
 
         webView.addJavascriptInterface(new Object() {
             @JavascriptInterface
@@ -425,8 +619,9 @@ public class MainActivity extends Activity {
             public void onRouteChanged(boolean isHome, String pagePath) {
                 uiHandler.post(() -> {
                     shellOnHome = isHome;
-                    currentPageUrl = isHome ? APP_SHELL_URL : (SITE_BASE + (pagePath != null ? pagePath : ""));
+                    currentPageUrl = isHome ? SITE_BASE : (SITE_BASE + (pagePath != null ? pagePath : ""));
                     webProgress.setVisibility(View.GONE);
+                    updateHeroVideoVisibility();
                 });
             }
         }, "KumtasApkUi");
@@ -434,95 +629,43 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                Uri uri = request != null ? request.getUrl() : null;
-                if (uri != null) {
-                    String path = uri.getPath();
-                    if (path != null) {
-                        // Always serve our private local APK shell, video & 3D assets regardless of host alias!
-                        if (path.startsWith(APK_ASSET_PREFIX)) {
-                            WebResourceResponse localResp = serveApk3dAsset(
-                                    path.substring(APK_ASSET_PREFIX.length()),
-                                    request.getRequestHeaders()
-                            );
-                            if (localResp != null) {
-                                return localResp;
-                            }
-                        }
-                        // Block legacy web voice scripts so native HW-DSP AEC + 155ms Silero VAD owns mic/audio exclusively
-                        if (isSiteHost(uri.getHost()) && WEB_YAKUT_JS.matcher(path).matches()) {
-                            return new WebResourceResponse(
-                                    "application/javascript",
-                                    "utf-8",
-                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v13.0 APK */\n".getBytes(StandardCharsets.UTF_8))
-                            );
-                        }
-                    }
-                }
+                WebResourceResponse localResp = interceptCommonRequest(request);
+                if (localResp != null) return localResp;
                 return super.shouldInterceptRequest(view, request);
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request != null ? request.getUrl() : null;
-                boolean external = handleUriNavigation(uri);
-                if (!external && view != null) {
-                    view.evaluateJavascript("if(window.__kumtasCleanup3d)window.__kumtasCleanup3d();", null);
-                }
-                return external;
+                return handleUriNavigation(uri);
             }
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
-                if (url != null) currentPageUrl = url;
                 webMenuOpen = false;
                 offlineBanner.setVisibility(View.GONE);
-                if (url != null && url.contains("app-shell.html")) {
-                    webProgress.setVisibility(View.GONE);
-                } else {
-                    webProgress.setVisibility(View.VISIBLE);
-                    webProgress.setProgress(15);
-                }
+                webProgress.setVisibility(View.GONE);
             }
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
                 super.onPageCommitVisible(view, url);
-                if (url != null) currentPageUrl = url;
-                if (url != null && url.contains("app-shell.html")) {
-                    pushNativeYakut3d(lastYakut3dState, 0f);
-                    return;
-                }
-                injectMobilePolish(view, true);
+                pushNativeYakut3d(lastYakut3dState, 0f);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url != null) currentPageUrl = url;
                 webMenuOpen = false;
                 webProgress.setVisibility(View.GONE);
-                if (url != null && url.contains("app-shell.html")) {
-                    updateAvatarOverlayVisibility();
-                    return;
-                }
-                injectMobilePolish(view, true);
-                uiHandler.postDelayed(() -> {
-                    if (webView != null && currentPageUrl != null && !currentPageUrl.contains("app-shell.html")) {
-                        injectMobilePolish(webView, true);
-                    }
-                }, 600L);
+                updateHeroVideoVisibility();
+                updateAvatarOverlayVisibility();
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
-                if (request != null && request.isForMainFrame()) {
-                    Uri u = request.getUrl();
-                    if (u != null && u.toString().contains("app-shell.html")) return;
-                    webProgress.setVisibility(View.GONE);
-                    offlineBanner.setVisibility(View.VISIBLE);
-                }
             }
         });
 
@@ -537,16 +680,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
-                if (currentPageUrl != null && currentPageUrl.contains("app-shell.html")) {
-                    webProgress.setVisibility(View.GONE);
-                    return;
-                }
-                if (newProgress >= 100) {
-                    webProgress.setVisibility(View.GONE);
-                } else {
-                    webProgress.setVisibility(View.VISIBLE);
-                    webProgress.setProgress(Math.max(10, newProgress));
-                }
+                webProgress.setVisibility(View.GONE);
             }
 
             @Override
@@ -1075,6 +1209,7 @@ public class MainActivity extends Activity {
         }
         if (!shellOnHome && webView != null) {
             shellOnHome = true;
+            updateHeroVideoVisibility();
             webView.evaluateJavascript("if(window.__kumtasGoHome)window.__kumtasGoHome();", null);
             return;
         }
@@ -1103,6 +1238,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) webView.onResume();
+        updateHeroVideoVisibility();
         if (!permissionInFlight && !userStoppedMic
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 && controller != null && !controller.isListening()) {
@@ -1112,6 +1248,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (heroVideoPlayer != null) {
+            try {
+                if (heroVideoPlayer.isPlaying()) heroVideoPlayer.pause();
+            } catch (Throwable ignored) {}
+        }
         if (webView != null) webView.onPause();
         if (!permissionInFlight && controller != null) {
             controller.stopSession();
@@ -1121,6 +1262,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        releaseNativeHeroVideo();
         if (controller != null) {
             controller.release();
             controller = null;

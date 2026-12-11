@@ -24,7 +24,7 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #041936;
+    background: transparent !important;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
 
@@ -184,15 +184,16 @@
     right: 0;
     bottom: 0;
     overflow: hidden;
+    background: transparent;
   }
 
-  /* ---- 3A. Ultra-Clean Home View: ONLY Full-Screen Video + Centered Original Big Logo ---- */
+  /* ---- 3A. Transparent Home Layer over Native 60fps Android TextureView Video ---- */
   #view-home {
     position: absolute;
     inset: 0;
     overflow: hidden;
-    background: #041936;
-    transition: opacity 0.22s ease;
+    background: transparent !important;
+    transition: opacity 0.2s ease;
   }
 
   #view-home.hidden {
@@ -206,20 +207,10 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #041936;
+    background: transparent !important;
     display: flex;
     align-items: center;
     justify-content: center;
-  }
-
-  .hero-banner-video {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center;
-    z-index: 1;
   }
 
   .hero-banner-scrim {
@@ -229,12 +220,12 @@
     pointer-events: none;
     background: radial-gradient(
       ellipse at center,
-      rgba(4, 22, 48, 0.12) 0%,
-      rgba(4, 22, 48, 0.34) 100%
+      rgba(4, 22, 48, 0.08) 0%,
+      rgba(4, 22, 48, 0.28) 100%
     );
   }
 
-  /* Original Big KUMTAŞ İNŞAAT Logo dead-center over the full-banner video */
+  /* Original Big KUMTAŞ İNŞAAT Logo dead-center over the native full-screen video */
   .hero-logo-center {
     position: relative;
     z-index: 3;
@@ -243,7 +234,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0 14px 48px;
+    padding: 0 14px 52px;
     pointer-events: none;
   }
 
@@ -272,7 +263,7 @@
             drop-shadow(0 6px 20px rgba(4, 22, 48, 0.45));
   }
 
-  /* ---- 3B. Live Website Subpage Container (iframe) ---- */
+  /* ---- 3B. Live Website Subpage Container (solid white bg hides native home video cleanly!) ---- */
   #view-page {
     position: absolute;
     inset: 0;
@@ -334,7 +325,7 @@
     inset: 0;
     z-index: 99999;
     display: none;
-    background: rgba(4, 20, 42, 0.74);
+    background: rgba(4, 20, 42, 0.76);
     backdrop-filter: blur(5px);
     -webkit-backdrop-filter: blur(5px);
   }
@@ -469,29 +460,10 @@
 
   <!-- Main Viewport -->
   <main id="apk-stage">
-    <!-- A. Ultra-Clean Home View: ONLY Full-Banner Video + Centered Original Big Logo -->
+    <!-- A. Ultra-Clean Home Overlay: ONLY Centered Original Big Logo over Native 60fps Video -->
     <section id="view-home" aria-label="Ana Sayfa">
       <div class="hero-banner-full">
-        <img
-          id="hero-poster-img"
-          class="hero-banner-video"
-          src="/__kumtas_apk_assets/hero-poster.jpg?v=132"
-          alt=""
-          style="z-index:0;">
-        <video
-          id="hero-video"
-          class="hero-banner-video"
-          poster="/__kumtas_apk_assets/hero-poster.jpg?v=132"
-          autoplay
-          muted
-          loop
-          playsinline
-          webkit-playsinline
-          preload="auto"
-          disablepictureinpicture></video>
         <div class="hero-banner-scrim"></div>
-
-        <!-- Original Big KUMTAŞ İNŞAAT Logo dead-center over the full-banner video -->
         <div class="hero-logo-center">
           <div class="hero-logo-halo">
             <svg class="hero-company-logo" viewBox="410 56 852 790" role="img" aria-label="Kumtaş İnşaat" xmlns="http://www.w3.org/2000/svg">
@@ -546,6 +518,13 @@
 
   <script>
     (function () {
+      // Unregister any stale website ServiceWorker so local /__kumtas_apk_assets/ always load cleanly!
+      if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (r) { try { r.unregister(); } catch (_) {} });
+        }).catch(function () {});
+      }
+
       var SITE_ORIGIN = location.origin;
       var PAGE_TITLES = {
         'index.html': 'Ana Sayfa',
@@ -571,54 +550,6 @@
       var burger = document.getElementById('apk-burger');
       var drawerClose = document.getElementById('apk-drawer-close');
       var brandLink = document.getElementById('apk-brand');
-      var heroVideo = document.getElementById('hero-video');
-      var currentPage = 'index.html';
-
-      function ensureHeroVideoPlay() {
-        if (!heroVideo) return;
-        heroVideo.muted = true;
-        heroVideo.defaultMuted = true;
-        var p = heroVideo.play();
-        if (p && typeof p.catch === 'function') p.catch(function () {});
-      }
-
-      // Load bundled hero-video.mp4 via fetch() -> local Blob URL (100% immune to Android WebView 206 Range bugs!)
-      function bootHeroVideo() {
-        if (!heroVideo) return;
-        var directUrl = '/__kumtas_apk_assets/hero-video.mp4?v=132';
-        fetch(directUrl, { cache: 'no-store' })
-          .then(function (resp) {
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            return resp.arrayBuffer();
-          })
-          .then(function (buf) {
-            if (!buf || buf.byteLength < 10000) throw new Error('Empty video buffer');
-            var blob = new Blob([buf], { type: 'video/mp4' });
-            heroVideo.src = URL.createObjectURL(blob);
-            heroVideo.load();
-            ensureHeroVideoPlay();
-          })
-          .catch(function (err) {
-            console.warn('Blob video fallback to direct URL:', err);
-            heroVideo.src = directUrl;
-            heroVideo.load();
-            ensureHeroVideoPlay();
-          });
-      }
-
-      if (heroVideo) {
-        heroVideo.addEventListener('loadedmetadata', ensureHeroVideoPlay);
-        heroVideo.addEventListener('canplay', ensureHeroVideoPlay);
-        heroVideo.addEventListener('ended', function () {
-          heroVideo.currentTime = 0;
-          ensureHeroVideoPlay();
-        });
-        document.addEventListener('visibilitychange', function () {
-          if (!document.hidden && currentPage === 'index.html') ensureHeroVideoPlay();
-        });
-        document.addEventListener('touchstart', ensureHeroVideoPlay, { once: true, passive: true });
-        bootHeroVideo();
-      }
 
       function setMenuOpen(open) {
         if (open) drawer.classList.add('open');
@@ -655,13 +586,11 @@
       }
 
       function showHome() {
-        currentPage = 'index.html';
         progressEl.classList.remove('loading');
         viewPage.classList.remove('active');
         viewHome.classList.remove('hidden');
         updateActiveButtons('index.html');
         setMenuOpen(false);
-        ensureHeroVideoPlay();
         if (window.KumtasApkUi && window.KumtasApkUi.onRouteChanged) {
           window.KumtasApkUi.onRouteChanged(true, 'index.html');
         }
@@ -674,7 +603,6 @@
           showHome();
           return;
         }
-        currentPage = page;
         updateActiveButtons(page);
         subpageTitle.textContent = PAGE_TITLES[page] || page.replace('.html', '').replace(/-/g, ' ');
         viewHome.classList.add('hidden');
@@ -695,7 +623,7 @@
       window.__kumtasNavigate = navigateTo;
       window.__kumtasGoHome = showHome;
 
-      // Polish embedded same-origin Kumtaş subpages cleanly (no double header/WhatsApp/web Yakut!)
+      // Polish embedded same-origin Kumtaş subpages for 100% mobile fit & bottom clearance
       pageFrame.addEventListener('load', function () {
         progressEl.classList.remove('loading');
         try {
@@ -707,7 +635,7 @@
             style.id = 'kumtas-iframe-polish';
             style.textContent =
               'html,body{overflow-x:hidden!important;max-width:100vw!important;-webkit-text-size-adjust:100%!important;}' +
-              'body{padding-bottom:170px!important;box-sizing:border-box!important;}' +
+              'body{padding-bottom:175px!important;box-sizing:border-box!important;}' +
               '.header,.header-preview-videos,#yakut-v9,.yakut-widget,.yakut-fab,.float-wa{display:none!important;}' +
               '.container{width:100%!important;max-width:100%!important;padding-left:14px!important;padding-right:14px!important;box-sizing:border-box!important;}' +
               'img,video,svg,iframe,table{max-width:100%!important;height:auto!important;}' +
@@ -775,6 +703,6 @@
   </script>
 
   <!-- Persistent 100% Offline Animated 3D Yakut (loads ONCE, never disappears across ANY page!) -->
-  <script id="kumtas-native-yakut-3d-script" src="/__kumtas_apk_assets/yakut-3d-stage.js?v=131"></script>
+  <script id="kumtas-native-yakut-3d-script" src="/__kumtas_apk_assets/yakut-3d-stage.js?v=140"></script>
 </body>
 </html>
