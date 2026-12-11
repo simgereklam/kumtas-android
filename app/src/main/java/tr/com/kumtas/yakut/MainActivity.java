@@ -526,6 +526,9 @@ public class MainActivity extends Activity {
         sheetHead.addView(btnCloseSheet);
 
         chatSheet.addView(sheetHead);
+        Button memoryButton = createPillButton("Özel hafıza", COLOR_NAVY_DARK, Color.WHITE);
+        memoryButton.setOnClickListener(v -> showPrivateMemoryDialog());
+        chatSheet.addView(memoryButton);
 
         chatScroll = new ScrollView(this);
         chatScroll.setFillViewport(true);
@@ -544,6 +547,40 @@ public class MainActivity extends Activity {
         root.addView(chatSheet, sheetLp);
 
         setContentView(root);
+    }
+
+    private void showPrivateMemoryDialog() {
+        final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        fields.setPadding(dp(16), dp(8), dp(16), dp(8));
+        final android.widget.EditText key = new android.widget.EditText(this);
+        key.setHint("Özel hafıza erişim anahtarı");
+        key.setInputType(129);
+        key.setText(tr.com.kumtas.yakut.net.PrivateMemory.token(this));
+        fields.addView(key);
+        final android.widget.EditText question = new android.widget.EditText(this);
+        question.setHint("Öğretilecek soru");
+        fields.addView(question);
+        final android.widget.EditText answer = new android.widget.EditText(this);
+        answer.setHint("Kalıcı cevap");
+        fields.addView(answer);
+        new android.app.AlertDialog.Builder(this).setTitle("Yakut özel hafıza")
+            .setView(fields).setNegativeButton("İptal", null)
+            .setNeutralButton("Anahtarı kaydet", (d,w) -> tr.com.kumtas.yakut.net.PrivateMemory.setToken(this, key.getText().toString()))
+            .setPositiveButton("Onayla ve öğret", (d,w) -> {
+                String q = question.getText().toString().trim(), a = answer.getText().toString().trim();
+                tr.com.kumtas.yakut.net.PrivateMemory.setToken(this, key.getText().toString());
+                if (q.isEmpty() || a.isEmpty()) {
+                    android.widget.Toast.makeText(this, "Soru ve cevap gerekli", 0).show(); return;
+                }
+                new Thread(() -> {
+                    String result;
+                    try { result = tr.com.kumtas.yakut.net.PrivateMemory.learn(this, q, a) ? "Bilgi kaydedildi" : "Bilgi kaydedilemedi"; }
+                    catch (Exception e) { result = "Hafıza bağlantısı başarısız"; }
+                    final String message = result;
+                    runOnUiThread(() -> android.widget.Toast.makeText(this, message, 1).show());
+                }).start();
+            }).show();
     }
 
     private WebResourceResponse interceptCommonRequest(WebResourceRequest request) {

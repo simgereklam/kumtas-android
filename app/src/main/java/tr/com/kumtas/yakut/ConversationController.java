@@ -65,6 +65,7 @@ public final class ConversationController {
             "Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?";
 
     private final UiCallbacks ui;
+    private final Context memoryContext;
     private final KumtasKnowledgeBase knowledgeBase;
     private final VoiceAudioSession audioSession;
     private final SedaTurkishRecognizer sedaRecognizer;
@@ -98,6 +99,7 @@ public final class ConversationController {
 
     public ConversationController(Context context, UiCallbacks ui) {
         this.ui = ui;
+        this.memoryContext = context.getApplicationContext();
         this.knowledgeBase = new KumtasKnowledgeBase(context);
         this.audioSession = new VoiceAudioSession(context);
         this.sedaRecognizer = new SedaTurkishRecognizer(context);
@@ -958,7 +960,9 @@ public final class ConversationController {
         chatExecutor.execute(() -> {
             try {
                 if (ticket != turnSeq.get()) return;
-                String answer = stripAssistantPrefix(
+                String answer = directResearch ? "" : tr.com.kumtas.yakut.net.PrivateMemory.lookup(memoryContext, question);
+                if (ticket != turnSeq.get()) return;
+                if (answer.isEmpty()) answer = stripAssistantPrefix(
                         YakutApiClient.chat(question, SYSTEM_REFERENCE, directResearch, historySnapshot, weatherPayload)
                 );
                 if (ticket != turnSeq.get()) return;
