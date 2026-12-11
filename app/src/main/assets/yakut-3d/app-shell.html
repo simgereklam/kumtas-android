@@ -248,15 +248,15 @@
   }
 
   .hero-logo-halo {
-    width: 86vw;
-    max-width: 400px;
-    padding: 20px 18px 16px;
+    width: 84vw;
+    max-width: 390px;
+    padding: 18px 16px 14px;
     border-radius: 36px;
     background: radial-gradient(
       ellipse at center,
-      rgba(255, 255, 255, 0.86) 0%,
-      rgba(244, 250, 255, 0.58) 52%,
-      rgba(255, 255, 255, 0.0) 80%
+      rgba(255, 255, 255, 0.68) 0%,
+      rgba(244, 250, 255, 0.34) 48%,
+      rgba(255, 255, 255, 0.0) 74%
     );
     display: flex;
     align-items: center;
@@ -266,9 +266,9 @@
   .hero-company-logo {
     width: 100%;
     height: auto;
-    max-height: 48dvh;
+    max-height: 46dvh;
     display: block;
-    filter: drop-shadow(0 3px 10px rgba(255, 255, 255, 0.92))
+    filter: drop-shadow(0 2px 10px rgba(255, 255, 255, 0.92))
             drop-shadow(0 6px 20px rgba(4, 22, 48, 0.45));
   }
 
@@ -472,11 +472,16 @@
     <!-- A. Ultra-Clean Home View: ONLY Full-Banner Video + Centered Original Big Logo -->
     <section id="view-home" aria-label="Ana Sayfa">
       <div class="hero-banner-full">
+        <img
+          id="hero-poster-img"
+          class="hero-banner-video"
+          src="/__kumtas_apk_assets/hero-poster.jpg?v=132"
+          alt=""
+          style="z-index:0;">
         <video
           id="hero-video"
           class="hero-banner-video"
-          src="/__kumtas_apk_assets/hero-video.mp4?v=131"
-          poster="/__kumtas_apk_assets/hero-poster.jpg?v=131"
+          poster="/__kumtas_apk_assets/hero-poster.jpg?v=132"
           autoplay
           muted
           loop
@@ -577,13 +582,42 @@
         if (p && typeof p.catch === 'function') p.catch(function () {});
       }
 
+      // Load bundled hero-video.mp4 via fetch() -> local Blob URL (100% immune to Android WebView 206 Range bugs!)
+      function bootHeroVideo() {
+        if (!heroVideo) return;
+        var directUrl = '/__kumtas_apk_assets/hero-video.mp4?v=132';
+        fetch(directUrl, { cache: 'no-store' })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.arrayBuffer();
+          })
+          .then(function (buf) {
+            if (!buf || buf.byteLength < 10000) throw new Error('Empty video buffer');
+            var blob = new Blob([buf], { type: 'video/mp4' });
+            heroVideo.src = URL.createObjectURL(blob);
+            heroVideo.load();
+            ensureHeroVideoPlay();
+          })
+          .catch(function (err) {
+            console.warn('Blob video fallback to direct URL:', err);
+            heroVideo.src = directUrl;
+            heroVideo.load();
+            ensureHeroVideoPlay();
+          });
+      }
+
       if (heroVideo) {
         heroVideo.addEventListener('loadedmetadata', ensureHeroVideoPlay);
         heroVideo.addEventListener('canplay', ensureHeroVideoPlay);
+        heroVideo.addEventListener('ended', function () {
+          heroVideo.currentTime = 0;
+          ensureHeroVideoPlay();
+        });
         document.addEventListener('visibilitychange', function () {
           if (!document.hidden && currentPage === 'index.html') ensureHeroVideoPlay();
         });
-        setTimeout(ensureHeroVideoPlay, 250);
+        document.addEventListener('touchstart', ensureHeroVideoPlay, { once: true, passive: true });
+        bootHeroVideo();
       }
 
       function setMenuOpen(open) {

@@ -165,14 +165,16 @@ jobs:
           ffmpeg -y -i "$RAW" \
             -an \
             -vf "scale='if(gt(iw,ih),min(960,iw),-2)':'if(gt(iw,ih),-2,min(960,ih))'" \
-            -c:v libx264 -profile:v main -level 3.1 -pix_fmt yuv420p \
-            -crf 24 -preset veryfast -movflags +faststart \
+            -c:v libx264 -profile:v baseline -level 3.1 -pix_fmt yuv420p \
+            -r 30 -crf 25 -maxrate 2.5M -bufsize 5M -preset veryfast -movflags +faststart \
             app/src/main/assets/yakut-3d/hero-video.mp4 || {
               echo "::error::FFMPEG_ENCODE_FAILED"
               exit 1
             }
 
-          ffmpeg -y -ss 0.5 -i app/src/main/assets/yakut-3d/hero-video.mp4 -vframes 1 -q:v 3 \
+          ffmpeg -y -ss 2.0 -i app/src/main/assets/yakut-3d/hero-video.mp4 -vframes 1 -q:v 3 \
+            app/src/main/assets/yakut-3d/hero-poster.jpg || \
+            ffmpeg -y -ss 0.5 -i app/src/main/assets/yakut-3d/hero-video.mp4 -vframes 1 -q:v 3 \
             app/src/main/assets/yakut-3d/hero-poster.jpg || \
             ffmpeg -y -i app/src/main/assets/yakut-3d/hero-video.mp4 -vframes 1 -q:v 3 \
             app/src/main/assets/yakut-3d/hero-poster.jpg

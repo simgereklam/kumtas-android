@@ -682,7 +682,7 @@ public class MainActivity extends Activity {
             headers.put("Access-Control-Allow-Origin", "*");
             headers.put("Accept-Ranges", "bytes");
             headers.put("Content-Length", String.valueOf(contentLen));
-            headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
+            headers.put("Cache-Control", "public, max-age=3600");
             if (isPartial) {
                 headers.put("Content-Range", "bytes " + start + "-" + end + "/" + totalLen);
                 return new WebResourceResponse(mimeType, null, 206, "Partial Content", headers, bounded);
