@@ -128,6 +128,28 @@ jobs:
           PY
           rm -rf /tmp/kentseldonusum-voice
 
+      - name: Download & Optimize Homepage Hero Video (Google Drive)
+        run: |
+          python3 -m pip install -q gdown
+          which ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          mkdir -p /tmp/kumtas-video app/src/main/assets/yakut-3d
+          gdown --fuzzy "https://drive.google.com/file/d/17A6GdLplTLZkpuORnCnxHsa98yZwOZg0/view?usp=drive_link" -O /tmp/kumtas-video/raw_input
+          if [ ! -s /tmp/kumtas-video/raw_input ]; then
+            echo "::error::Failed to download Google Drive hero video (ensure sharing is set to Anyone with the link)"
+            exit 1
+          fi
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,codec_name,duration -of default=noprint_wrappers=1 /tmp/kumtas-video/raw_input
+          ffmpeg -y -i /tmp/kumtas-video/raw_input \
+            -an \
+            -vf "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" \
+            -c:v libx264 -profile:v main -level 3.1 -pix_fmt yuv420p \
+            -crf 24 -preset veryfast -movflags +faststart \
+            app/src/main/assets/yakut-3d/hero-video.mp4
+          ffmpeg -y -ss 0.5 -i app/src/main/assets/yakut-3d/hero-video.mp4 -vframes 1 -q:v 3 \
+            app/src/main/assets/yakut-3d/hero-poster.jpg
+          ls -lh app/src/main/assets/yakut-3d/hero-video.mp4 app/src/main/assets/yakut-3d/hero-poster.jpg
+          rm -rf /tmp/kumtas-video
+
       - name: Run Unit Tests & Build APK
         run: gradle testDebugUnitTest assembleDebug
 
@@ -142,6 +164,9 @@ jobs:
                   'assets/vad/silero_vad.onnx',
                   'assets/yakut-sesler/manifest.json',
                   'assets/yakut-sesler/site-voice.json',
+                  'assets/yakut-3d/app-shell.html',
+                  'assets/yakut-3d/hero-video.mp4',
+                  'assets/yakut-3d/hero-poster.jpg',
                   'assets/yakut-3d/yakut-3d-stage.js',
                   'assets/yakut-3d/three.module.min.js',
                   'assets/yakut-3d/GLTFLoader.js',
@@ -152,9 +177,11 @@ jobs:
               ]:
                   assert required in names, f'Missing asset: {required}'
               glb_size = z.getinfo('assets/yakut-3d/yakut_v10.glb').file_size
+              vid_size = z.getinfo('assets/yakut-3d/hero-video.mp4').file_size
               three_size = z.getinfo('assets/yakut-3d/three.module.min.js').file_size
               seda_enc = z.getinfo('assets/seda-tr/encoder.int8.onnx').file_size
               assert glb_size > 5_000_000, f'3D Yakut GLB too small: {glb_size}'
+              assert vid_size > 100_000, f'Hero video too small: {vid_size}'
               assert three_size > 400_000, f'three.module.min.js too small: {three_size}'
               assert seda_enc > 20_000_000, f'Expected Seda FULL 66M encoder (>20MB), got {seda_enc}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
@@ -166,7 +193,7 @@ jobs:
               assert 'lib/arm64-v8a/libvosk.so' in names, 'Missing arm64-v8a Vosk native lib'
               assert 'lib/arm64-v8a/libwebrtc_aec3_jni.so' in names, 'Missing arm64-v8a WebRTC AEC3 native lib'
               assert 'lib/armeabi-v7a/libwebrtc_aec3_jni.so' in names, 'Missing armeabi-v7a WebRTC AEC3 native lib'
-          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} WebP photos + Offline 3D Yakut ({glb_size/1048576:.2f} MB) + Vosk TR + Seda FULL ({seda_enc/1048576:.1f} MB) + Silero VAD + WebRTC AEC3.')
+          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} WebP photos + Hero Video ({vid_size/1048576:.2f} MB) + Offline 3D Yakut ({glb_size/1048576:.2f} MB) + Vosk TR + Seda FULL ({seda_enc/1048576:.1f} MB) + Silero VAD + WebRTC AEC3.')
           PY
 
       - name: Rename APK

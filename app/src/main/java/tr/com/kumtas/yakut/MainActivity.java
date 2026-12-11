@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -43,6 +44,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -52,14 +54,13 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Kumtaş İnşaat | Yakut v12.6 — Offline 3D Yakut on Every Page, Huge Homepage Logo & Big Hamburger Menu.
+ * Kumtaş İnşaat | Yakut v13.0 — Persistent Flagship Mobile Shell, Hero Video, Hamburger Menu & Zero-Reload 3D Yakut.
  *
- * - Full-screen original Kumtaş website with clean compact header + big thumb-friendly hamburger menu
- *   drawer (zero top preview videos, huge edge-to-edge homepage logo, zero bottom gap).
- * - 100% offline 3D animated Yakut (Three.js r164 + GLTFLoader + yakut_v10.glb bundled in APK)
- *   injected directly inside the proven main WebView on both onPageCommitVisible & onPageFinished
- *   so Yakut loads in ~0.3s on EVERY single page with zero CDN stalls and real-time lip-sync.
- * - Backed by proven 154ms Silero VAD natural barge-in + Qualcomm HW-DSP AEC + voice page opening.
+ * - Persistent single-page shell (app-shell.html on the site's own HTTPS origin) keeps 3D animated Yakut
+ *   loaded ONCE in WebGL across EVERY single page (zero flicker, zero reload, zero disappearing!).
+ * - Home screen showcases the user's bundled silent HD hero video, Kumtaş branding, quick access cards,
+ *   and big thumb-friendly 2-column hamburger menu; subpages open seamlessly inside the same-origin frame.
+ * - Backed by proven v1.3-bargein voice engine (Qualcomm HW-DSP AEC + 155ms Silero VAD + 40ms Vosk TR + Seda 66M).
  */
 public class MainActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 101;
@@ -67,6 +68,7 @@ public class MainActivity extends Activity {
     private static final String SITE_HOST = "xn--kentseldnm-lcb7ea99k.com.tr";
     private static final String SITE_BASE = "https://" + SITE_HOST + "/";
     private static final String APK_ASSET_PREFIX = "/__kumtas_apk_assets/";
+    private static final String APP_SHELL_URL = SITE_BASE + "__kumtas_apk_assets/app-shell.html";
     private static final Pattern WEB_YAKUT_JS = Pattern.compile(".*/yakut-[^/]+\\.js$", Pattern.CASE_INSENSITIVE);
 
     private static final int COLOR_NAVY_DARK = 0xFF06182C;
@@ -98,7 +100,8 @@ public class MainActivity extends Activity {
     private TextView sheetDiag;
     private Button btnSheetMic;
 
-    private String currentPageUrl = SITE_BASE;
+    private String currentPageUrl = APP_SHELL_URL;
+    private boolean shellOnHome = true;
     private boolean chatSheetOpen = false;
     private boolean webMenuOpen = false;
     private boolean permissionInFlight = false;
@@ -182,7 +185,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl(SITE_BASE);
+        webView.loadUrl(APP_SHELL_URL);
         ensureMicPermissionAndStart();
     }
 
@@ -235,7 +238,7 @@ public class MainActivity extends Activity {
         btnRetry.setPadding(dp(20), dp(10), dp(20), dp(10));
         btnRetry.setOnClickListener(v -> {
             offlineBanner.setVisibility(View.GONE);
-            webView.loadUrl(currentPageUrl != null ? currentPageUrl : SITE_BASE);
+            webView.loadUrl(APP_SHELL_URL);
         });
         LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -411,6 +414,21 @@ public class MainActivity extends Activity {
                     updateAvatarOverlayVisibility();
                 });
             }
+
+            @JavascriptInterface
+            public void openExternal(String url) {
+                if (url == null || url.trim().isEmpty()) return;
+                uiHandler.post(() -> openExternalUri(Uri.parse(url.trim())));
+            }
+
+            @JavascriptInterface
+            public void onRouteChanged(boolean isHome, String pagePath) {
+                uiHandler.post(() -> {
+                    shellOnHome = isHome;
+                    currentPageUrl = isHome ? APP_SHELL_URL : (SITE_BASE + (pagePath != null ? pagePath : ""));
+                    webProgress.setVisibility(View.GONE);
+                });
+            }
         }, "KumtasApkUi");
 
         webView.setWebViewClient(new WebViewClient() {
@@ -420,19 +438,22 @@ public class MainActivity extends Activity {
                 if (uri != null) {
                     String path = uri.getPath();
                     if (path != null) {
-                        // Always serve our private local 3D APK assets regardless of www/punycode host alias!
+                        // Always serve our private local APK shell, video & 3D assets regardless of host alias!
                         if (path.startsWith(APK_ASSET_PREFIX)) {
-                            WebResourceResponse localResp = serveApk3dAsset(path.substring(APK_ASSET_PREFIX.length()));
+                            WebResourceResponse localResp = serveApk3dAsset(
+                                    path.substring(APK_ASSET_PREFIX.length()),
+                                    request.getRequestHeaders()
+                            );
                             if (localResp != null) {
                                 return localResp;
                             }
                         }
-                        // Block legacy web voice scripts so native HW-DSP AEC + 154ms Silero VAD owns mic/audio exclusively
+                        // Block legacy web voice scripts so native HW-DSP AEC + 155ms Silero VAD owns mic/audio exclusively
                         if (isSiteHost(uri.getHost()) && WEB_YAKUT_JS.matcher(path).matches()) {
                             return new WebResourceResponse(
                                     "application/javascript",
                                     "utf-8",
-                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v12.8 APK */\n".getBytes(StandardCharsets.UTF_8))
+                                    new ByteArrayInputStream("/* handled natively by Kumtas Yakut v13.0 APK */\n".getBytes(StandardCharsets.UTF_8))
                             );
                         }
                     }
@@ -456,15 +477,22 @@ public class MainActivity extends Activity {
                 if (url != null) currentPageUrl = url;
                 webMenuOpen = false;
                 offlineBanner.setVisibility(View.GONE);
-                webProgress.setVisibility(View.VISIBLE);
-                webProgress.setProgress(15);
+                if (url != null && url.contains("app-shell.html")) {
+                    webProgress.setVisibility(View.GONE);
+                } else {
+                    webProgress.setVisibility(View.VISIBLE);
+                    webProgress.setProgress(15);
+                }
             }
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
                 super.onPageCommitVisible(view, url);
                 if (url != null) currentPageUrl = url;
-                // Apply mobile CSS, hamburger header AND start offline 3D Yakut IMMEDIATELY (never wait for slow gallery images!)
+                if (url != null && url.contains("app-shell.html")) {
+                    pushNativeYakut3d(lastYakut3dState, 0f);
+                    return;
+                }
                 injectMobilePolish(view, true);
             }
 
@@ -474,9 +502,13 @@ public class MainActivity extends Activity {
                 if (url != null) currentPageUrl = url;
                 webMenuOpen = false;
                 webProgress.setVisibility(View.GONE);
+                if (url != null && url.contains("app-shell.html")) {
+                    updateAvatarOverlayVisibility();
+                    return;
+                }
                 injectMobilePolish(view, true);
                 uiHandler.postDelayed(() -> {
-                    if (webView != null) {
+                    if (webView != null && currentPageUrl != null && !currentPageUrl.contains("app-shell.html")) {
                         injectMobilePolish(webView, true);
                     }
                 }, 600L);
@@ -486,6 +518,8 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request != null && request.isForMainFrame()) {
+                    Uri u = request.getUrl();
+                    if (u != null && u.toString().contains("app-shell.html")) return;
                     webProgress.setVisibility(View.GONE);
                     offlineBanner.setVisibility(View.VISIBLE);
                 }
@@ -503,6 +537,10 @@ public class MainActivity extends Activity {
 
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
+                if (currentPageUrl != null && currentPageUrl.contains("app-shell.html")) {
+                    webProgress.setVisibility(View.GONE);
+                    return;
+                }
                 if (newProgress >= 100) {
                     webProgress.setVisibility(View.GONE);
                 } else {
@@ -528,7 +566,8 @@ public class MainActivity extends Activity {
                         Uri u = req != null ? req.getUrl() : null;
                         if (u != null) {
                             if (isTrustedSiteUri(u)) {
-                                webView.loadUrl(u.toString());
+                                String p = u.getPath();
+                                navigateWebsitePage(p != null ? p : "index.html");
                             } else {
                                 openExternalUri(u);
                             }
@@ -545,11 +584,21 @@ public class MainActivity extends Activity {
         });
     }
 
-    private WebResourceResponse serveApk3dAsset(String assetName) {
+    private WebResourceResponse serveApk3dAsset(String assetName, Map<String, String> requestHeaders) {
         String assetPath;
         String mimeType;
         String encoding;
-        if ("yakut-3d-stage.js".equals(assetName)
+        if ("app-shell.html".equals(assetName)) {
+            assetPath = "yakut-3d/app-shell.html";
+            mimeType = "text/html";
+            encoding = "utf-8";
+        } else if ("hero-video.mp4".equals(assetName)) {
+            return serveRangeAsset("yakut-3d/hero-video.mp4", "video/mp4", requestHeaders);
+        } else if ("hero-poster.jpg".equals(assetName)) {
+            assetPath = "yakut-3d/hero-poster.jpg";
+            mimeType = "image/jpeg";
+            encoding = null;
+        } else if ("yakut-3d-stage.js".equals(assetName)
                 || "three.module.min.js".equals(assetName)
                 || "GLTFLoader.js".equals(assetName)
                 || "BufferGeometryUtils.js".equals(assetName)) {
@@ -571,6 +620,124 @@ public class MainActivity extends Activity {
             return new WebResourceResponse(mimeType, encoding, 200, "OK", headers, is);
         } catch (IOException e) {
             return null;
+        }
+    }
+
+    /**
+     * Streams uncompressed APK video assets with full HTTP 206 Partial Content / Accept-Ranges support
+     * so Chromium WebView <video> loops smoothly with zero stalls.
+     */
+    private WebResourceResponse serveRangeAsset(String assetPath, String mimeType, Map<String, String> requestHeaders) {
+        try {
+            AssetFileDescriptor afd = getAssets().openFd(assetPath);
+            long totalLen = afd.getLength();
+            long start = 0L;
+            long end = totalLen - 1L;
+            boolean isPartial = false;
+
+            if (requestHeaders != null) {
+                String rangeHeader = null;
+                for (Map.Entry<String, String> e : requestHeaders.entrySet()) {
+                    if ("range".equalsIgnoreCase(e.getKey())) {
+                        rangeHeader = e.getValue();
+                        break;
+                    }
+                }
+                if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                    String spec = rangeHeader.substring("bytes=".length()).trim();
+                    int comma = spec.indexOf(',');
+                    if (comma >= 0) spec = spec.substring(0, comma).trim();
+                    int dash = spec.indexOf('-');
+                    if (dash >= 0) {
+                        String sPart = spec.substring(0, dash).trim();
+                        String ePart = spec.substring(dash + 1).trim();
+                        if (!sPart.isEmpty()) {
+                            start = Long.parseLong(sPart);
+                        }
+                        if (!ePart.isEmpty()) {
+                            end = Long.parseLong(ePart);
+                        }
+                        if (start < 0L) start = 0L;
+                        if (end >= totalLen) end = totalLen - 1L;
+                        if (start <= end) {
+                            isPartial = true;
+                        }
+                    }
+                }
+            }
+
+            long contentLen = Math.max(0L, (end - start) + 1L);
+            FileInputStream fis = afd.createInputStream();
+            if (start > 0L) {
+                long remainingSkip = start;
+                while (remainingSkip > 0L) {
+                    long skipped = fis.skip(remainingSkip);
+                    if (skipped <= 0L) break;
+                    remainingSkip -= skipped;
+                }
+            }
+            InputStream bounded = new BoundedAssetStream(fis, afd, contentLen);
+
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Access-Control-Allow-Origin", "*");
+            headers.put("Accept-Ranges", "bytes");
+            headers.put("Content-Length", String.valueOf(contentLen));
+            headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
+            if (isPartial) {
+                headers.put("Content-Range", "bytes " + start + "-" + end + "/" + totalLen);
+                return new WebResourceResponse(mimeType, null, 206, "Partial Content", headers, bounded);
+            }
+            return new WebResourceResponse(mimeType, null, 200, "OK", headers, bounded);
+        } catch (Exception e) {
+            Log.w("YakutWebView", "serveRangeAsset fallback for " + assetPath + ": " + e.getMessage());
+            try {
+                InputStream is = getAssets().open(assetPath);
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Access-Control-Allow-Origin", "*");
+                return new WebResourceResponse(mimeType, null, 200, "OK", headers, is);
+            } catch (IOException ioe) {
+                return null;
+            }
+        }
+    }
+
+    private static final class BoundedAssetStream extends InputStream {
+        private final FileInputStream delegate;
+        private final AssetFileDescriptor afd;
+        private long remaining;
+
+        BoundedAssetStream(FileInputStream delegate, AssetFileDescriptor afd, long maxBytes) {
+            this.delegate = delegate;
+            this.afd = afd;
+            this.remaining = maxBytes;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0L) return -1;
+            int b = delegate.read();
+            if (b >= 0) remaining--;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (remaining <= 0L) return -1;
+            int toRead = (int) Math.min(len, remaining);
+            int n = delegate.read(b, off, toRead);
+            if (n > 0) remaining -= n;
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                delegate.close();
+            } finally {
+                try {
+                    afd.close();
+                } catch (IOException ignored) {}
+            }
         }
     }
 
@@ -717,14 +884,16 @@ public class MainActivity extends Activity {
             return;
         }
 
-        String targetUrl = SITE_BASE + clean;
         setChatSheetOpen(false);
         showFloatingCaption("Sayfa açılıyor: " + friendlyPageName(clean), 2200L);
-        if (currentPageUrl != null && currentPageUrl.startsWith(targetUrl)) {
-            return;
+        String safeJsPage = clean.replace("\\", "").replace("'", "").replace("\"", "");
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "if(window.__kumtasNavigate){window.__kumtasNavigate('" + safeJsPage + "');}"
+                            + "else{location.href='" + SITE_BASE + safeJsPage + "';}",
+                    null
+            );
         }
-        currentPageUrl = targetUrl;
-        webView.loadUrl(targetUrl);
     }
 
     private static String friendlyPageName(String pageFile) {
@@ -902,6 +1071,11 @@ public class MainActivity extends Activity {
         }
         if (chatSheetOpen) {
             setChatSheetOpen(false);
+            return;
+        }
+        if (!shellOnHome && webView != null) {
+            shellOnHome = true;
+            webView.evaluateJavascript("if(window.__kumtasGoHome)window.__kumtasGoHome();", null);
             return;
         }
         if (webView != null && webView.canGoBack()) {
