@@ -12,8 +12,6 @@
     --blue-600: #0755a6;
     --blue-500: #167dd3;
     --cyan-400: #00d9ff;
-    --ice-50: #f4f9ff;
-    --ice-100: #e5f3ff;
     --text-dark: #07264d;
     --text-muted: #4b6584;
     --header-h: 62px;
@@ -30,12 +28,12 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: linear-gradient(180deg, #ffffff 0%, #f1f8ff 55%, #e3f2ff 100%);
+    background: #041936;
     color: var(--text-dark);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
 
-  /* ---- 1. Persistent Luxury Top Header ---- */
+  /* ---- 1. Persistent Top Header (Original Web Logo + Big Hamburger Menu) ---- */
   #apk-header {
     position: fixed;
     top: 0;
@@ -48,8 +46,8 @@
     justify-content: space-between;
     gap: 10px;
     padding: 8px 12px;
-    background: linear-gradient(125deg, #f2fcff 0%, #cceeff 48%, #168bd3 100%);
-    box-shadow: 0 4px 18px rgba(5, 38, 95, 0.22);
+    background: linear-gradient(125deg, #f2fcff 0%, #c8ecff 50%, #168bd3 100%);
+    box-shadow: 0 4px 18px rgba(5, 38, 95, 0.28);
     border-bottom: 1px solid rgba(255, 255, 255, 0.65);
   }
 
@@ -65,9 +63,9 @@
 
   .brand-mark {
     width: 34px;
-    height: 42px;
+    height: 44px;
     flex: none;
-    filter: drop-shadow(0 2px 4px rgba(7, 85, 166, 0.28));
+    filter: drop-shadow(0 1px 3px rgba(7, 85, 166, 0.25));
   }
 
   .brand-copy {
@@ -77,11 +75,11 @@
   }
 
   .brand-copy strong {
-    font-size: 17.5px;
+    font-size: 18px;
     font-weight: 900;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.25px;
     line-height: 1.05;
-    color: #052e6e;
+    color: #0755a6;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -90,8 +88,8 @@
   .brand-copy span {
     font-size: 8.8px;
     font-weight: 800;
-    letter-spacing: 0.45px;
-    color: #0755a6;
+    letter-spacing: 0.4px;
+    color: #064583;
     margin-top: 2px;
     white-space: nowrap;
     overflow: hidden;
@@ -110,7 +108,7 @@
     border: 1.5px solid rgba(255, 255, 255, 0.55);
     background: linear-gradient(180deg, #1786e0 0%, #074494 58%, #04255c 100%);
     color: #ffffff;
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 800;
     letter-spacing: 0.2px;
     box-shadow: 0 4px 12px rgba(4, 37, 92, 0.36);
@@ -121,7 +119,7 @@
     transform: scale(0.96);
   }
 
-  /* ---- 2. Sleek Subpage Loading Progress ---- */
+  /* ---- 2. Subpage Loading Progress ---- */
   #apk-progress {
     position: fixed;
     top: var(--header-h);
@@ -132,7 +130,7 @@
     pointer-events: none;
     opacity: 0;
     transition: opacity 0.2s ease;
-    background: rgba(7, 85, 166, 0.12);
+    background: rgba(7, 85, 166, 0.14);
   }
 
   #apk-progress.loading {
@@ -151,7 +149,7 @@
     100% { transform: translateX(320%); }
   }
 
-  /* ---- 3. Main Viewport Stack (Home + Live Website Subpages) ---- */
+  /* ---- 3. Main Viewport Stack ---- */
   #apk-stage {
     position: fixed;
     top: var(--header-h);
@@ -168,11 +166,7 @@
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
-    padding: 12px 14px 118px;
-    background:
-      radial-gradient(circle at 88% 8%, rgba(0, 217, 255, 0.16), transparent 44%),
-      radial-gradient(circle at 12% 38%, rgba(7, 85, 166, 0.09), transparent 50%),
-      linear-gradient(180deg, #ffffff 0%, #f3f9ff 58%, #e4f3ff 100%);
+    background: linear-gradient(180deg, #f5faff 0%, #e7f4ff 100%);
     transition: opacity 0.22s ease;
   }
 
@@ -182,150 +176,136 @@
     visibility: hidden;
   }
 
-  /* Hero Video Showcase Card */
-  .hero-video-card {
+  /* FULL-BANNER VIDEO HERO with Centered Original Big Kumtaş Logo */
+  .hero-banner-full {
     position: relative;
     width: 100%;
-    border-radius: 22px;
+    min-height: calc(100dvh - var(--header-h));
     overflow: hidden;
     background: #041936;
-    box-shadow: 0 14px 32px rgba(5, 38, 95, 0.24), 0 0 0 1.5px rgba(255, 255, 255, 0.85);
-    aspect-ratio: 16 / 10;
-    max-height: 49dvh;
-    min-height: 210px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
   }
 
-  .hero-video-card video {
-    display: block;
+  .hero-banner-video {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    background: #041936;
+    object-position: center;
+    z-index: 1;
   }
 
-  .hero-video-scrim {
+  .hero-banner-scrim {
     position: absolute;
     inset: 0;
+    z-index: 2;
     pointer-events: none;
     background: linear-gradient(
       180deg,
-      rgba(4, 22, 48, 0.42) 0%,
-      rgba(4, 22, 48, 0.02) 34%,
-      rgba(4, 22, 48, 0.06) 62%,
-      rgba(4, 22, 48, 0.72) 100%
+      rgba(4, 22, 48, 0.24) 0%,
+      rgba(4, 22, 48, 0.14) 38%,
+      rgba(4, 22, 48, 0.34) 70%,
+      rgba(4, 22, 48, 0.78) 100%
     );
   }
 
-  .hero-top-badges {
-    position: absolute;
-    top: 11px;
-    left: 11px;
-    right: 11px;
+  /* Centered Original Big Kumtaş Logo right over the full-banner video */
+  .hero-logo-center {
+    position: relative;
+    z-index: 3;
+    flex: 1 1 auto;
+    width: 100%;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    justify-content: center;
+    padding: 20px 14px 8px;
     pointer-events: none;
   }
 
-  .glass-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    border-radius: 999px;
-    background: rgba(5, 27, 59, 0.66);
-    border: 1px solid rgba(255, 255, 255, 0.28);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    color: #ffffff;
-    font-size: 10.5px;
-    font-weight: 800;
-    letter-spacing: 0.35px;
-  }
-
-  .live-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #00e5ff;
-    box-shadow: 0 0 8px #00e5ff;
-  }
-
-  .hero-video-caption {
-    position: absolute;
-    left: 14px;
-    right: 14px;
-    bottom: 12px;
-    pointer-events: none;
-  }
-
-  .hero-video-caption .eyebrow {
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    color: #7eeeff;
-    margin-bottom: 3px;
-  }
-
-  .hero-video-caption h1 {
-    margin: 0;
-    color: #ffffff;
-    font-size: clamp(17px, 4.7vw, 22px);
-    font-weight: 900;
-    line-height: 1.2;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.52);
-  }
-
-  /* Slogan + Yakut Safe Right Rail */
-  .yakut-welcome-band {
-    margin-top: 14px;
-    padding: 14px 14px 14px 44vw;
-    min-height: 118px;
-    border-radius: 20px;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.94) 0%, rgba(227, 244, 255, 0.94) 100%);
-    border: 1px solid rgba(7, 85, 166, 0.14);
-    box-shadow: 0 8px 22px rgba(7, 85, 166, 0.09);
+  .hero-logo-halo {
+    width: 86vw;
+    max-width: 400px;
+    padding: 18px 18px 14px;
+    border-radius: 34px;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(255, 255, 255, 0.86) 0%,
+      rgba(244, 250, 255, 0.62) 52%,
+      rgba(255, 255, 255, 0.0) 80%
+    );
     display: flex;
-    flex-direction: column;
+    align-items: center;
     justify-content: center;
   }
 
-  .yakut-tag {
+  .hero-company-logo {
+    width: 100%;
+    height: auto;
+    max-height: 44dvh;
+    display: block;
+    filter: drop-shadow(0 3px 10px rgba(255, 255, 255, 0.9))
+            drop-shadow(0 6px 20px rgba(4, 22, 48, 0.45));
+  }
+
+  /* Bottom Slogan Area beside 3D Yakut */
+  .hero-banner-footer {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    padding: 8px 16px 86px 46vw;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    text-align: left;
+  }
+
+  .hero-banner-footer h1 {
+    margin: 0 0 6px;
+    color: #ffffff;
+    font-size: clamp(18.5px, 5vw, 24px);
+    font-weight: 900;
+    line-height: 1.22;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
+  }
+
+  .hero-banner-footer p {
+    margin: 0;
+    color: #d6f2ff;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.35;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.75);
+  }
+
+  .scroll-hint {
+    margin-top: 10px;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    align-self: flex-start;
-    padding: 3px 9px;
+    padding: 5px 11px;
     border-radius: 999px;
-    background: rgba(7, 85, 166, 0.1);
-    color: #0755a6;
-    font-size: 10px;
+    background: rgba(5, 38, 95, 0.72);
+    border: 1px solid rgba(0, 217, 255, 0.45);
+    color: #9bf2ff;
+    font-size: 10.5px;
     font-weight: 800;
-    letter-spacing: 0.3px;
-    margin-bottom: 6px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
   }
 
-  .yakut-welcome-band h2 {
-    margin: 0 0 5px;
-    font-size: clamp(16px, 4.4vw, 19.5px);
-    font-weight: 900;
-    line-height: 1.22;
-    color: #052c65;
+  /* Below-the-fold Quick Access & Contact Section */
+  .home-below {
+    padding: 18px 14px 120px;
+    background: linear-gradient(180deg, #f4f9ff 0%, #e4f3ff 100%);
   }
 
-  .yakut-welcome-band p {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--text-muted);
-    font-weight: 600;
-  }
-
-  /* Quick Access Cards (shifted nicely when needed & full-width below) */
   .section-label {
-    margin: 16px 2px 9px;
+    margin: 0 2px 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -355,7 +335,7 @@
     min-height: 88px;
     border-radius: 17px;
     border: 1px solid rgba(7, 85, 166, 0.14);
-    background: rgba(255, 255, 255, 0.94);
+    background: rgba(255, 255, 255, 0.96);
     box-shadow: 0 6px 16px rgba(5, 38, 95, 0.08);
     text-align: left;
     cursor: pointer;
@@ -401,7 +381,6 @@
     line-height: 1.25;
   }
 
-  /* Trust Stats Strip */
   .stats-row {
     margin-top: 12px;
     display: grid;
@@ -434,12 +413,11 @@
     color: rgba(255, 255, 255, 0.86);
   }
 
-  /* Contact Card */
   .contact-strip {
     margin-top: 12px;
     padding: 13px 14px;
     border-radius: 17px;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.94);
     border: 1px solid rgba(7, 85, 166, 0.14);
     box-shadow: 0 6px 16px rgba(5, 38, 95, 0.07);
   }
@@ -632,7 +610,7 @@
     font-weight: 900;
   }
 
-  /* ---- 5. Persistent Floating WhatsApp (bottom-right, symmetric with Yakut pill) ---- */
+  /* ---- 5. Persistent Floating WhatsApp ---- */
   #apk-float-wa {
     position: fixed;
     right: 14px;
@@ -658,7 +636,7 @@
 </style>
 </head>
 <body>
-  <!-- Persistent Luxury Header -->
+  <!-- Persistent Header: Original Web Logo + Big Hamburger Menu -->
   <header id="apk-header">
     <a id="apk-brand" href="#home" aria-label="Kumtaş İnşaat Ana Sayfa">
       <svg class="brand-mark" viewBox="0 0 130 180" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -676,11 +654,12 @@
 
   <!-- Main Viewport -->
   <main id="apk-stage">
-    <!-- A. Flagship Home View with User's Hero Video -->
+    <!-- A. Flagship Home View: Full-Banner Video + Centered Original Big Logo -->
     <section id="view-home" aria-label="Ana Sayfa">
-      <div class="hero-video-card" id="hero-video-card">
+      <div class="hero-banner-full">
         <video
           id="hero-video"
+          class="hero-banner-video"
           src="/__kumtas_apk_assets/hero-video.mp4?v=130"
           poster="/__kumtas_apk_assets/hero-poster.jpg?v=130"
           autoplay
@@ -690,73 +669,83 @@
           webkit-playsinline
           preload="auto"
           disablepictureinpicture></video>
-        <div class="hero-video-scrim"></div>
-        <div class="hero-top-badges">
-          <span class="glass-pill"><span class="live-dot"></span> KUMTAŞ İNŞAAT · 2004</span>
-          <span class="glass-pill">Kentsel Dönüşüm</span>
+        <div class="hero-banner-scrim"></div>
+
+        <!-- Original Big KUMTAŞ İNŞAAT Logo dead-center over the full-banner video -->
+        <div class="hero-logo-center">
+          <div class="hero-logo-halo">
+            <svg class="hero-company-logo" viewBox="410 56 852 790" role="img" aria-label="Kumtaş İnşaat" xmlns="http://www.w3.org/2000/svg">
+              <g fill="#0755a6" stroke="#ffffff" stroke-width="2.2" paint-order="stroke fill">
+                <path d="M687 228.2 756.6 182.6V485H687ZM775.8 129.8 867 65V302.6L888.6 285.8V165.8L984.6 228.2 867 326.6V401L939 485H775.8ZM907.8 362.6 982.2 302.6V451.4Z"/>
+              </g>
+              <g fill="#0755a6" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="150" stroke="#ffffff" stroke-width="3.2" paint-order="stroke fill">
+                <text x="836" y="650" textLength="830" lengthAdjust="spacingAndGlyphs">KUMTAŞ</text>
+                <text x="836" y="825" textLength="730" lengthAdjust="spacingAndGlyphs">İNŞAAT</text>
+              </g>
+            </svg>
+          </div>
         </div>
-        <div class="hero-video-caption">
-          <div class="eyebrow">Güvenle Yükselen Yaşam Alanları</div>
+
+        <!-- Slogan positioned cleanly beside 3D Yakut -->
+        <div class="hero-banner-footer">
           <h1>Geç Kalmadan Riskli Binanızı Birlikte Yenileyelim</h1>
+          <p>6306 Kentsel Dönüşüm · Yarısı Bizden · Kat Karşılığı</p>
+          <span class="scroll-hint">↓ Hızlı Menü &amp; İletişim</span>
         </div>
       </div>
 
-      <div class="yakut-welcome-band">
-        <span class="yakut-tag">✦ YAKUT SESLİ ASİSTAN AKTİF</span>
-        <h2>Sesli Sorun, Anında Yanıtlayalım</h2>
-        <p>Konuşarak araya girebilir, “dur” / “devam et” diyebilir veya dilediğiniz sayfayı açabilirsiniz.</p>
-      </div>
+      <div class="home-below">
+        <div class="section-label">
+          <span>Hızlı Erişim</span>
+        </div>
+        <div class="quick-grid">
+          <button type="button" class="quick-card accent" data-page="kentsel-donusum.html">
+            <span class="quick-icon">🛡️</span>
+            <div>
+              <strong>Kentsel Dönüşüm</strong><br>
+              <small>6306 Kanun &amp; Yarısı Bizden</small>
+            </div>
+          </button>
+          <button type="button" class="quick-card" data-page="projelerimiz.html">
+            <span class="quick-icon">🏗️</span>
+            <div>
+              <strong>Projelerimiz</strong><br>
+              <small>Tamamlanan &amp; devam edenler</small>
+            </div>
+          </button>
+          <button type="button" class="quick-card" data-page="kurumsal.html">
+            <span class="quick-icon">🏢</span>
+            <div>
+              <strong>Kurumsal</strong><br>
+              <small>2004'ten bugüne Kumtaş</small>
+            </div>
+          </button>
+          <button type="button" class="quick-card" data-page="iletisim.html">
+            <span class="quick-icon">📅</span>
+            <div>
+              <strong>Ücretsiz Keşif</strong><br>
+              <small>Hızlı başvuru &amp; iletişim</small>
+            </div>
+          </button>
+        </div>
 
-      <div class="section-label">
-        <span>Hızlı Erişim</span>
-      </div>
-      <div class="quick-grid">
-        <button type="button" class="quick-card accent" data-page="kentsel-donusum.html">
-          <span class="quick-icon">🛡️</span>
-          <div>
-            <strong>Kentsel Dönüşüm</strong><br>
-            <small>6306 Kanun &amp; Yarısı Bizden</small>
-          </div>
-        </button>
-        <button type="button" class="quick-card" data-page="projelerimiz.html">
-          <span class="quick-icon">🏗️</span>
-          <div>
-            <strong>Projelerimiz</strong><br>
-            <small>Tamamlanan &amp; devam edenler</small>
-          </div>
-        </button>
-        <button type="button" class="quick-card" data-page="kurumsal.html">
-          <span class="quick-icon">🏢</span>
-          <div>
-            <strong>Kurumsal</strong><br>
-            <small>2004'ten bugüne Kumtaş</small>
-          </div>
-        </button>
-        <button type="button" class="quick-card" data-page="iletisim.html">
-          <span class="quick-icon">📅</span>
-          <div>
-            <strong>Ücretsiz Keşif</strong><br>
-            <small>Hızlı başvuru &amp; iletişim</small>
-          </div>
-        </button>
-      </div>
+        <div class="stats-row">
+          <div class="stat-box"><b>20+ Yıl</b><span>Sektör Tecrübesi</span></div>
+          <div class="stat-box"><b>6306</b><span>Dönüşüm Uzmanı</span></div>
+          <div class="stat-box"><b>%100</b><span>Anahtar Teslim</span></div>
+        </div>
 
-      <div class="stats-row">
-        <div class="stat-box"><b>20+ Yıl</b><span>Sektör Tecrübesi</span></div>
-        <div class="stat-box"><b>6306</b><span>Dönüşüm Uzmanı</span></div>
-        <div class="stat-box"><b>%100</b><span>Anahtar Teslim</span></div>
-      </div>
-
-      <div class="contact-strip">
-        <div class="addr">📍 Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A, Bahçelievler / İstanbul</div>
-        <div class="contact-actions">
-          <button type="button" class="contact-btn call" data-ext="tel:+902129555599">📞 0212 955 55 99</button>
-          <button type="button" class="contact-btn wa" data-ext="https://wa.me/905431813485">💬 WhatsApp</button>
+        <div class="contact-strip">
+          <div class="addr">📍 Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A, Bahçelievler / İstanbul</div>
+          <div class="contact-actions">
+            <button type="button" class="contact-btn call" data-ext="tel:+902129555599">📞 0212 955 55 99</button>
+            <button type="button" class="contact-btn wa" data-ext="https://wa.me/905431813485">💬 WhatsApp</button>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- B. Live Kumtaş Subpage Viewport (keeps outer 3D Yakut 100% alive!) -->
+    <!-- B. Live Kumtaş Subpage Viewport (outer 3D Yakut stays 100% alive!) -->
     <section id="view-page" aria-label="Sayfa İçeriği">
       <div id="subpage-bar">
         <button type="button" id="subpage-back">← Ana Sayfa</button>
@@ -820,10 +809,8 @@
       var drawerClose = document.getElementById('apk-drawer-close');
       var brandLink = document.getElementById('apk-brand');
       var heroVideo = document.getElementById('hero-video');
-      var heroCard = document.getElementById('hero-video-card');
       var currentPage = 'index.html';
 
-      // Keep hero video playing muted & adapt aspect ratio seamlessly to portrait or landscape
       function ensureHeroVideoPlay() {
         if (!heroVideo) return;
         heroVideo.muted = true;
@@ -833,19 +820,12 @@
       }
 
       if (heroVideo) {
-        heroVideo.addEventListener('loadedmetadata', function () {
-          if (heroVideo.videoWidth > 0 && heroVideo.videoHeight > 0 && heroCard) {
-            var ratio = heroVideo.videoWidth / heroVideo.videoHeight;
-            var clamped = Math.max(0.68, Math.min(1.85, ratio));
-            heroCard.style.aspectRatio = clamped.toFixed(3);
-          }
-          ensureHeroVideoPlay();
-        });
+        heroVideo.addEventListener('loadedmetadata', ensureHeroVideoPlay);
         heroVideo.addEventListener('canplay', ensureHeroVideoPlay);
         document.addEventListener('visibilitychange', function () {
           if (!document.hidden && currentPage === 'index.html') ensureHeroVideoPlay();
         });
-        setTimeout(ensureHeroVideoPlay, 300);
+        setTimeout(ensureHeroVideoPlay, 250);
       }
 
       function setMenuOpen(open) {
