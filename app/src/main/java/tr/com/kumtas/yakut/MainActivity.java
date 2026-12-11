@@ -443,7 +443,11 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request != null ? request.getUrl() : null;
-                return handleUriNavigation(uri);
+                boolean external = handleUriNavigation(uri);
+                if (!external && view != null) {
+                    view.evaluateJavascript("if(window.__kumtasCleanup3d)window.__kumtasCleanup3d();", null);
+                }
+                return external;
             }
 
             @Override
@@ -460,8 +464,8 @@ public class MainActivity extends Activity {
             public void onPageCommitVisible(WebView view, String url) {
                 super.onPageCommitVisible(view, url);
                 if (url != null) currentPageUrl = url;
-                // Apply mobile CSS & hamburger header immediately (zero FOUC), wait for onPageFinished to start WebGL cleanly
-                injectMobilePolish(view, false);
+                // Apply mobile CSS, hamburger header AND start offline 3D Yakut IMMEDIATELY (never wait for slow gallery images!)
+                injectMobilePolish(view, true);
             }
 
             @Override
@@ -475,7 +479,7 @@ public class MainActivity extends Activity {
                     if (webView != null) {
                         injectMobilePolish(webView, true);
                     }
-                }, 500L);
+                }, 600L);
             }
 
             @Override
@@ -616,10 +620,12 @@ public class MainActivity extends Activity {
 
         String avatarInject = load3dAvatar
                 ? ("window.__kumtasNativeYakutPending={state:'" + safeState + "',amp:0,visible:" + avatarVisible + "};"
-                + "if(!document.getElementById('kumtas-native-yakut-3d-script')){"
+                + "var oldSc=document.getElementById('kumtas-native-yakut-3d-script');"
+                + "if(!oldSc||!window.__kumtasNativeYakutBooted){"
+                + "if(oldSc)oldSc.remove();"
                 + "var sc=document.createElement('script');"
                 + "sc.id='kumtas-native-yakut-3d-script';"
-                + "sc.src='" + APK_ASSET_PREFIX + "yakut-3d-stage.js?v=128';"
+                + "sc.src='" + APK_ASSET_PREFIX + "yakut-3d-stage.js?v=1211';"
                 + "document.body.appendChild(sc);"
                 + "}else if(window.__kumtasNativeYakut){"
                 + "window.__kumtasNativeYakut('" + (avatarVisible ? "show" : "hide") + "',0);"

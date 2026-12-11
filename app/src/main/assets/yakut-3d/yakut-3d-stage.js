@@ -41,7 +41,7 @@
         '#kumtas-native-yakut-3d{' +
         'position:fixed!important;left:-16px!important;bottom:44px!important;' +
         'width:clamp(205px,55vw,280px)!important;height:clamp(315px,46dvh,420px)!important;' +
-        'z-index:9000!important;pointer-events:none!important;will-change:transform;' +
+        'z-index:99990!important;pointer-events:none!important;will-change:transform;' +
         'opacity:1!important;visibility:visible!important;' +
         'filter:drop-shadow(0 8px 14px rgba(0,28,50,0.44));' +
         '}' +
@@ -82,7 +82,7 @@
   }
 
   async function fetchModelBuffer() {
-    var urls = ['/__kumtas_apk_assets/yakut_v10.glb?v=128', '/yakut_v10.glb'];
+    var urls = ['/__kumtas_apk_assets/yakut_v10.glb?v=1211', '/yakut_v10.glb'];
     for (var i = 0; i < urls.length; i++) {
       try {
         var r = await fetch(urls[i], { priority: 'high', cache: 'no-store' });
@@ -122,6 +122,7 @@
           renderer.forceContextLoss();
         } catch (_) {}
       }
+      window.__kumtasCleanup3d = cleanupWebGl;
       window.addEventListener('pagehide', cleanupWebGl, { once: true });
       window.addEventListener('beforeunload', cleanupWebGl, { once: true });
 
@@ -350,8 +351,8 @@
       renderLoop();
     } catch (err) {
       console.error('Kumtas 3D Yakut boot error (attempt ' + attempt + '):', err);
-      if (attempt < 2) {
-        setTimeout(function () { boot3D(attempt + 1); }, 600);
+      if (attempt < 4) {
+        setTimeout(function () { boot3D(attempt + 1); }, 450);
       }
     }
   }
