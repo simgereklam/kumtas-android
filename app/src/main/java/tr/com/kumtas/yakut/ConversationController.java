@@ -908,6 +908,16 @@ public final class ConversationController {
     // ---- Question Answering (0ms Bundled Emel MP3s -> /chat + Live Web Research + /live Emel) ----
 
     public void submitUserQuestion(String question) {
+        String command = CommandParser.normalize(question);
+        if (command.equals("dur") || command.equals("sus") || command.equals("bekle") || command.equals("du r") || command.equals("s u s") || command.equals("yakut dur") || command.equals("yakut sus")) {
+            triggerPauseStop();
+            return;
+        }
+        if (command.equals("devam et") || command.equals("yakut devam et")) {
+            if (state == State.PAUSED_MUTED) triggerResume();
+            return;
+        }
+        if (command.isEmpty() || command.equals("rica ederim") || command.equals("her zaman buradayim") || command.equals("herzaman buradayim")) return;
         final int ticket = turnSeq.incrementAndGet();
         synchronized (lock) {
             heldPausedSentences = null;
