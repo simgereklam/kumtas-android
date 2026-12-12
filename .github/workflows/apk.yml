@@ -237,6 +237,18 @@ jobs:
             mv "$f.tmp.mp4" "$f"
           done
 
+      - name: Render original SVG as native startup logo
+        run: |
+          python3 -m pip install --break-system-packages -q cairosvg
+          python3 - <<'PY'
+          import re, cairosvg
+          from pathlib import Path
+          p = Path('app/src/main/assets/yakut-3d')
+          html = (p/'app-shell.html').read_text()
+          svg = re.search(r'<svg class="hero-company-logo".*?</svg>', html, re.S).group()
+          cairosvg.svg2png(bytestring=svg.encode(),write_to=str(p/'native-logo.png'),output_width=852,output_height=790)
+          PY
+
       - name: Optimize local 3D textures and prepare native logo
         run: |
           python3 - <<'PY'
