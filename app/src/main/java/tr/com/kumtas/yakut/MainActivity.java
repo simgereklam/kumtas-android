@@ -552,15 +552,6 @@ public class MainActivity extends Activity {
                 Gravity.BOTTOM);
         root.addView(chatSheet, sheetLp);
 
-        ImageView startupLogo = new ImageView(this);
-        startupLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        try (InputStream in = getAssets().open("yakut-3d/native-logo.png")) {
-            startupLogo.setImageBitmap(BitmapFactory.decodeStream(in));
-            FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(300), dp(260), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            logoLp.topMargin = dp(95);
-            root.addView(startupLogo, logoLp);
-            webView.postDelayed(() -> startupLogo.setVisibility(View.GONE), 1800L);
-        } catch (IOException ignored) {}
         setContentView(root);
     }
 
