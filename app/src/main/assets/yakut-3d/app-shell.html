@@ -688,9 +688,20 @@
               cleanCard.querySelectorAll('.kumtas-video-toggle').forEach(function (btn) { btn.remove(); });
               var pv = cleanCard.querySelector('video');
               if (pv) {
+                // Resolve the three verified project videos from bundled Android assets.
+                // The WebView route uses the same website origin; MainActivity serves
+                // these paths directly from APK assets with byte-range support.
                 var vsrc = pv.getAttribute('src') || pv.getAttribute('data-src') || '';
-                if (vsrc) {
-                  if (!pv.getAttribute('src')) pv.setAttribute('src', vsrc);
+                var videoName = '';
+                try {
+                  videoName = decodeURIComponent((new URL(vsrc, SITE_ORIGIN + '/')).pathname.split('/').pop());
+                } catch (_) {}
+                if (videoName === 'taahhut-proje.mp4' ||
+                    videoName === 'kentsel-donusum-proje (1).mp4' ||
+                    videoName === 'insaat-proje.mp4') {
+                  var localSrc = SITE_ORIGIN + '/__kumtas_local_projects/' + encodeURIComponent(videoName);
+                  pv.setAttribute('src', localSrc);
+                  pv.removeAttribute('data-src');
                 }
                 pv.muted = true;
                 pv.defaultMuted = true;
