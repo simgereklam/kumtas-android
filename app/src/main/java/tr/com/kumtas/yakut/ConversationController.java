@@ -82,7 +82,7 @@ public final class ConversationController {
     private volatile boolean greeted = false;
     private volatile boolean pendingBargeInVerify = false;
     private volatile boolean wakeWordOnly = false;
-    private volatile boolean hardwareDspMode = true;
+    private volatile boolean hardwareDspMode = false;
     private volatile long activeListenUntilMs = 0L;
     private volatile long standbySttBackoffUntilMs = 0L;
     private volatile int consecutiveRejectedStandby = 0;
@@ -851,6 +851,9 @@ public final class ConversationController {
             fixed = fixed.replaceAll("(?iu)\\b(?:kent\\s+sel|kentsel)\\s+(?:dönü\\s+şüm|dönüşüm|donusum|dönüşün|dönüşü)\\b", "kentsel dönüşüm");
             fixed = fixed.replaceAll("(?iu)\\bproje\\s+ler\\s*imiz\\b", "projelerimiz");
             fixed = fixed.replaceAll("(?iu)\\bhizmet\\s+ler\\s*imiz\\b", "hizmetlerimiz");
+            fixed = fixed.replaceAll("(?iu)\\b(?:proje|projeler)\\s+imiz\\b", "projelerimiz");
+            fixed = fixed.replaceAll("(?iu)\\b(?:hizmet|hizmetler)\\s+imiz\\b", "hizmetlerimiz");
+            fixed = fixed.replaceAll("(?iu)\\bkent\\s+sel\\s+dönüşüm\\b", "kentsel dönüşüm");
             return fixed.trim();
         } catch (Throwable ignored) {
             return rawText.trim();
