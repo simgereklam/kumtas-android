@@ -135,6 +135,8 @@ public class MainActivity extends Activity {
         setupWebView();
         loadPersistentShell();
 
+        webView.postDelayed(() -> {
+        if (isFinishing() || isDestroyed()) return;
         controller = new ConversationController(this, new ConversationController.UiCallbacks() {
             @Override
             public void onStateChanged(ConversationController.State state, String subtitle) {
@@ -202,6 +204,7 @@ public class MainActivity extends Activity {
         });
 
         ensureMicPermissionAndStart();
+        }, 500L);
     }
 
     private void loadPersistentShell() {
@@ -338,7 +341,9 @@ public class MainActivity extends Activity {
         heroVideoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                startNativeHeroVideo(surface, width, height);
+                uiHandler.postDelayed(() -> {
+                    if (!isFinishing() && !isDestroyed() && heroVideoView.isAvailable() && heroVideoView.getSurfaceTexture() == surface) startNativeHeroVideo(surface, width, height);
+                }, 1200L);
             }
 
             @Override
