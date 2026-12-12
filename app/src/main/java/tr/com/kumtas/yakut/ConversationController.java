@@ -960,7 +960,21 @@ public final class ConversationController {
         chatExecutor.execute(() -> {
             try {
                 if (ticket != turnSeq.get()) return;
-                String answer = directResearch ? "" : tr.com.kumtas.yakut.net.PrivateMemory.lookup(memoryContext, question);
+                JSONObject learned = directResearch ? null : tr.com.kumtas.yakut.net.PrivateMemory.lookupRecord(memoryContext, question);
+                String answer = learned == null ? "" : learned.optString("answer", "").trim();
+                if (!answer.isEmpty() && learned != null && !learned.optString("mp3_key", "").isEmpty() && state != State.PAUSED_MUTED) {
+                    final String savedAnswer = answer;
+                    final String mp3Key = learned.optString("mp3_key");
+                    if (ticket != turnSeq.get()) return;
+                    appendHistory(question, savedAnswer);
+                    ui.onChatMessage(false, savedAnswer);
+                    setState(State.SPEAKING, "Konuşuyor — hafızadan");
+                    duplexEngine.speakSentences(Collections.singletonList(savedAnswer), phrase -> {
+                        try { return tr.com.kumtas.yakut.net.PrivateMemory.download(memoryContext, mp3Key); }
+                        catch (Exception e) { return fetchBundledOrLiveMp3(phrase); }
+                    });
+                    return;
+                }
                 if (ticket != turnSeq.get()) return;
                 if (answer.isEmpty()) answer = stripAssistantPrefix(
                         YakutApiClient.chat(question, SYSTEM_REFERENCE, directResearch, historySnapshot, weatherPayload)
