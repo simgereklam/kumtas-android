@@ -962,22 +962,6 @@ public final class ConversationController {
                 if (ticket != turnSeq.get()) return;
                 JSONObject learned = directResearch ? null : tr.com.kumtas.yakut.net.PrivateMemory.lookupRecord(memoryContext, question);
                 String answer = learned == null ? "" : learned.optString("answer", "").trim();
-                if (!answer.isEmpty() && learned != null && !learned.optString("mp3_key", "").isEmpty()) {
-                    final String savedAnswer = answer;
-                    final String mp3Key = learned.optString("mp3_key");
-                    byte[] cachedAudio = null;
-                    try { cachedAudio = tr.com.kumtas.yakut.net.PrivateMemory.download(memoryContext, mp3Key); }
-                    catch (Exception e) { Log.w(TAG, "Saved MP3 unavailable; using normal playback", e); }
-                    if (ticket != turnSeq.get()) return;
-                    if (cachedAudio != null && cachedAudio.length > 0 && state != State.PAUSED_MUTED) {
-                        final byte[] audio = cachedAudio;
-                        appendHistory(question, savedAnswer);
-                        ui.onChatMessage(false, savedAnswer);
-                        setState(State.SPEAKING, "Konuşuyor — araya girebilir veya \"dur\" diyebilirsiniz");
-                        duplexEngine.speakSentences(Collections.singletonList(savedAnswer), phrase -> audio);
-                        return;
-                    }
-                }
                 if (ticket != turnSeq.get()) return;
                 if (answer.isEmpty()) answer = stripAssistantPrefix(
                         YakutApiClient.chat(question, SYSTEM_REFERENCE, directResearch, historySnapshot, weatherPayload)
@@ -1140,7 +1124,7 @@ public final class ConversationController {
             try {
                 chatHistory.add(new JSONObject().put("role", "user").put("text", truncate(userText, 400)));
                 chatHistory.add(new JSONObject().put("role", "assistant").put("text", truncate(assistantText, 500)));
-                while (chatHistory.size() > 48) chatHistory.remove(0);
+                while (chatHistory.size() > 16) chatHistory.remove(0);
             } catch (Exception ignored) {}
         }
     }
