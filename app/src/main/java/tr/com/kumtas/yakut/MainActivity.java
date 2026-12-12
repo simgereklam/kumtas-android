@@ -635,6 +635,10 @@ public class MainActivity extends Activity {
                 String lower = rel.toLowerCase(Locale.ROOT);
                 String mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
                         android.webkit.MimeTypeMap.getFileExtensionFromUrl(lower.replace(" ", "%20")));
+                if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+                    try { return new WebResourceResponse("image/webp", null, getAssets().open(asset + ".webp")); }
+                    catch (IOException ignored) {}
+                }
                 if (lower.endsWith(".mp4") || lower.endsWith(".webm")) {
                     WebResourceResponse video = serveRangeAsset(asset, lower.endsWith(".mp4") ? "video/mp4" : "video/webm", request.getRequestHeaders());
                     if (video != null) return video;
