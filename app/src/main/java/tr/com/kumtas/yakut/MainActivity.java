@@ -588,6 +588,15 @@ public class MainActivity extends Activity {
         if (uri == null) return null;
         String path = uri.getPath();
         if (path == null) return null;
+        if (isSiteHost(uri.getHost()) && path.startsWith("/__kumtas_local_projects/")) {
+            String filename = path.substring("/__kumtas_local_projects/".length());
+            if ("taahhut-proje.mp4".equals(filename)
+                    || "kentsel-donusum-proje (1).mp4".equals(filename)
+                    || "insaat-proje.mp4".equals(filename)) {
+                return serveRangeAsset("project-videos/" + filename, "video/mp4",
+                        request.getRequestHeaders());
+            }
+        }
         if (path.startsWith(APK_ASSET_PREFIX)) {
             WebResourceResponse localResp = serveApk3dAsset(
                     path.substring(APK_ASSET_PREFIX.length()),
