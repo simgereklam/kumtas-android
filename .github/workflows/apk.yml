@@ -26,7 +26,7 @@ jobs:
         run: |
           rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler app/src/main/assets/kumtas-images
           git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git /tmp/kentseldonusum-voice
-          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /yakut_v10.glb /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png
+          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /yakut_v10.glb /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png /taahhut-proje.mp4 '/kentsel-donusum-proje (1).mp4' /insaat-proje.mp4
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q Pillow
           python3 - <<'PY'
           import json, re, shutil
@@ -124,6 +124,14 @@ jobs:
               img_count += 1
               img_bytes += out_path.stat().st_size
           print(f'Bundled {img_count} Kumtas WebP photos ({img_bytes/1024:.1f} KB total)')
+          VIDEO_DEST = Path('app/src/main/assets/project-videos')
+          VIDEO_DEST.mkdir(parents=True, exist_ok=True)
+          for name in ('taahhut-proje.mp4', 'kentsel-donusum-proje (1).mp4', 'insaat-proje.mp4'):
+              src_video = SRC / name
+              assert src_video.is_file() and src_video.stat().st_size > 100_000, f'Missing project video: {name}'
+              shutil.copy2(src_video, VIDEO_DEST / name)
+              print(f'Bundled project video: {name} ({src_video.stat().st_size} bytes)')
+
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
           PY
           rm -rf /tmp/kentseldonusum-voice
@@ -198,6 +206,9 @@ jobs:
                   'assets/yakut-sesler/site-voice.json',
                   'assets/yakut-3d/app-shell.html',
                   'assets/yakut-3d/hero-video.mp4',
+                  'assets/project-videos/taahhut-proje.mp4',
+                  'assets/project-videos/kentsel-donusum-proje (1).mp4',
+                  'assets/project-videos/insaat-proje.mp4',
                   'assets/yakut-3d/hero-poster.jpg',
                   'assets/yakut-3d/yakut-3d-stage.js',
                   'assets/yakut-3d/three.module.min.js',
