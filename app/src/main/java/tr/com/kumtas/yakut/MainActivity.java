@@ -128,6 +128,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        tr.com.kumtas.yakut.net.YakutApiClient.initMemory(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
         styleSystemBars();
@@ -551,6 +552,15 @@ public class MainActivity extends Activity {
                 Gravity.BOTTOM);
         root.addView(chatSheet, sheetLp);
 
+        ImageView startupLogo = new ImageView(this);
+        startupLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        try (InputStream in = getAssets().open("yakut-3d/native-logo.png")) {
+            startupLogo.setImageBitmap(BitmapFactory.decodeStream(in));
+            FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(300), dp(260), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            logoLp.topMargin = dp(95);
+            root.addView(startupLogo, logoLp);
+            webView.postDelayed(() -> startupLogo.setVisibility(View.GONE), 1800L);
+        } catch (IOException ignored) {}
         setContentView(root);
     }
 
@@ -822,7 +832,7 @@ public class MainActivity extends Activity {
             InputStream is = getAssets().open(assetPath);
             Map<String, String> headers = new HashMap<>();
             headers.put("Access-Control-Allow-Origin", "*");
-            headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
+            headers.put("Cache-Control", "public, max-age=86400");
             return new WebResourceResponse(mimeType, encoding, 200, "OK", headers, is);
         } catch (IOException e) {
             return null;
