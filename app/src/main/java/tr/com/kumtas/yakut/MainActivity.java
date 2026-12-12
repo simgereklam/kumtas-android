@@ -660,8 +660,6 @@ public class MainActivity extends Activity {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         }
 
-        webView.clearCache(true);
-
         // Also intercept any stale ServiceWorker fetches (kumtas-fresh-sw.js) on Android 7+!
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
