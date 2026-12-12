@@ -661,9 +661,9 @@
               else if (!v.paused) v.pause();
             });
           };
-          videos.forEach(function(v) {
+          videos.forEach(function(v, index) {
             v.muted = true; v.defaultMuted = true; v.playsInline = true;
-            v.preload = 'metadata'; v.loop = true;
+            v.preload = index === 0 ? 'auto' : 'metadata'; v.loop = true;
             if (v.closest('.kumtas-project-video')) {
               v.controls = true;
               v.closest('.kumtas-project-video').querySelectorAll('.kumtas-video-toggle').forEach(function(b){b.remove();});
