@@ -517,7 +517,7 @@ public final class ConversationController {
                                 ? knowledgeBase.matchQuestion(candidate) : null;
                         boolean hasBundledHit = bundledHit != null && !bundledHit.isEmpty();
 
-                        if (localCmd.action != CommandParser.Action.NONE || isBareYakut || isDirectPage || hasBundledHit) {
+                        if (localCmd.action == CommandParser.Action.PAUSE_STOP || localCmd.action == CommandParser.Action.RESUME || isBareYakut) {
                             if (triggeredByBargeIn || isActiveListenWindowOpen() || pausedNow) {
                                 ui.onPartialHeard(sedaClean + " (" + sedaMs + "ms · Seda)");
                             }
@@ -848,6 +848,9 @@ public final class ConversationController {
             fixed = HIZMET_SPLIT_PATTERN.matcher(fixed).replaceAll("hizmetler$1");
             fixed = MALZEME_SPLIT_PATTERN.matcher(fixed).replaceAll("malzemeler$1");
             fixed = BOLGE_SPLIT_PATTERN.matcher(fixed).replaceAll("bölgeler$1");
+            fixed = fixed.replaceAll("(?iu)\\b(?:kent\\s+sel|kentsel)\\s+(?:dönü\\s+şüm|dönüşüm|donusum|dönüşün|dönüşü)\\b", "kentsel dönüşüm");
+            fixed = fixed.replaceAll("(?iu)\\bproje\\s+ler\\s*imiz\\b", "projelerimiz");
+            fixed = fixed.replaceAll("(?iu)\\bhizmet\\s+ler\\s*imiz\\b", "hizmetlerimiz");
             return fixed.trim();
         } catch (Throwable ignored) {
             return rawText.trim();
