@@ -962,18 +962,21 @@ public final class ConversationController {
                 if (ticket != turnSeq.get()) return;
                 JSONObject learned = directResearch ? null : tr.com.kumtas.yakut.net.PrivateMemory.lookupRecord(memoryContext, question);
                 String answer = learned == null ? "" : learned.optString("answer", "").trim();
-                if (!answer.isEmpty() && learned != null && !learned.optString("mp3_key", "").isEmpty() && state != State.PAUSED_MUTED) {
+                if (!answer.isEmpty() && learned != null && !learned.optString("mp3_key", "").isEmpty()) {
                     final String savedAnswer = answer;
                     final String mp3Key = learned.optString("mp3_key");
+                    byte[] cachedAudio = null;
+                    try { cachedAudio = tr.com.kumtas.yakut.net.PrivateMemory.download(memoryContext, mp3Key); }
+                    catch (Exception e) { Log.w(TAG, "Saved MP3 unavailable; using normal playback", e); }
                     if (ticket != turnSeq.get()) return;
-                    appendHistory(question, savedAnswer);
-                    ui.onChatMessage(false, savedAnswer);
-                    setState(State.SPEAKING, "Konuşuyor — hafızadan");
-                    duplexEngine.speakSentences(Collections.singletonList(savedAnswer), phrase -> {
-                        try { return tr.com.kumtas.yakut.net.PrivateMemory.download(memoryContext, mp3Key); }
-                        catch (Exception e) { return fetchBundledOrLiveMp3(phrase); }
-                    });
-                    return;
+                    if (cachedAudio != null && cachedAudio.length > 0 && state != State.PAUSED_MUTED) {
+                        final byte[] audio = cachedAudio;
+                        appendHistory(question, savedAnswer);
+                        ui.onChatMessage(false, savedAnswer);
+                        setState(State.SPEAKING, "Konuşuyor — araya girebilir veya \"dur\" diyebilirsiniz");
+                        duplexEngine.speakSentences(Collections.singletonList(savedAnswer), phrase -> audio);
+                        return;
+                    }
                 }
                 if (ticket != turnSeq.get()) return;
                 if (answer.isEmpty()) answer = stripAssistantPrefix(
