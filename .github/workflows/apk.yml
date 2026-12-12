@@ -237,6 +237,45 @@ jobs:
             mv "$f.tmp.mp4" "$f"
           done
 
+      - name: Optimize local 3D textures and prepare native logo
+        run: |
+          python3 - <<'PY'
+          import io, json, struct, re
+          from pathlib import Path
+          from PIL import Image
+          p = Path('app/src/main/assets/yakut-3d/yakut_v10.glb')
+          raw = p.read_bytes()
+          magic, version, total = struct.unpack_from('<4sII', raw)
+          assert magic == b'glTF' and version == 2
+          n, kind = struct.unpack_from('<II', raw, 12)
+          doc = json.loads(raw[20:20+n])
+          off = 20+n
+          size, kind = struct.unpack_from('<II', raw, off)
+          binary = raw[off+8:off+8+size]
+          images = {im['bufferView']: im for im in doc.get('images',[]) if 'bufferView' in im}
+          result = bytearray()
+          for i, view in enumerate(doc['bufferViews']):
+              start = view.get('byteOffset',0)
+              data = binary[start:start+view['byteLength']]
+              if i in images and images[i].get('mimeType') == 'image/jpeg':
+                  im = Image.open(io.BytesIO(data)).convert('RGB')
+                  im.thumbnail((1024,1024))
+                  buf = io.BytesIO()
+                  im.save(buf,format='JPEG',quality=88,optimize=True)
+                  if len(buf.getvalue()) < len(data): data = buf.getvalue()
+              while len(result)%4: result.append(0)
+              view['byteOffset'] = len(result)
+              view['byteLength'] = len(data)
+              result.extend(data)
+          while len(result)%4: result.append(0)
+          doc['buffers'][0]['byteLength'] = len(result)
+          js = json.dumps(doc,separators=(',',':')).encode()
+          js += b' ' * (-len(js)%4)
+          out = struct.pack('<4sII',b'glTF',2,28+len(js)+len(result))+struct.pack('<II',len(js),0x4e4f534a)+js+struct.pack('<II',len(result),0x004e4942)+result
+          p.write_bytes(out)
+          print('GLB bytes',len(raw),len(out))
+          PY
+
       - name: Run Unit Tests & Build APK
         run: gradle testDebugUnitTest assembleDebug
 
