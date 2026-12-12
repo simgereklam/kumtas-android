@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
         styleSystemBars();
         buildUi();
         setupWebView();
+        loadPersistentShell();
 
         controller = new ConversationController(this, new ConversationController.UiCallbacks() {
             @Override
@@ -200,7 +201,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        loadPersistentShell();
         ensureMicPermissionAndStart();
     }
 
