@@ -66,6 +66,8 @@ public final class ConversationController {
 
     private final UiCallbacks ui;
     private final Context memoryContext;
+    private volatile String learnedAudioPhrase = "";
+    private volatile String learnedAudioKey = "";
     private final KumtasKnowledgeBase knowledgeBase;
     private final VoiceAudioSession audioSession;
     private final SedaTurkishRecognizer sedaRecognizer;
@@ -981,7 +983,11 @@ public final class ConversationController {
                 }
 
                 appendHistory(question, answer);
-                List<String> sentences = answer.length() <= 95
+                String savedKey = learned == null ? "" : learned.optString("mp3_key", "");
+                boolean savedAudio = !savedKey.isEmpty() && answer.equals(learned.optString("answer", "").trim());
+                learnedAudioKey = savedAudio ? savedKey : "";
+                learnedAudioPhrase = savedAudio ? answer : "";
+                List<String> sentences = savedAudio || answer.length() <= 95
                         ? Collections.singletonList(answer)
                         : splitIntoNaturalSentences(answer);
 
@@ -1085,6 +1091,13 @@ public final class ConversationController {
         byte[] bundled = knowledgeBase.loadBundledMp3(phrase);
         if (bundled != null && bundled.length > 0) {
             return bundled;
+        }
+        String key = learnedAudioKey;
+        if (!key.isEmpty() && phrase.equals(learnedAudioPhrase)) {
+            try {
+                byte[] saved = tr.com.kumtas.yakut.net.PrivateMemory.download(memoryContext, key);
+                if (saved != null && saved.length > 0) return saved;
+            } catch (Exception e) { Log.w(TAG, "Saved MP3 unavailable", e); }
         }
         return YakutApiClient.synthesizeEmel(phrase);
     }
