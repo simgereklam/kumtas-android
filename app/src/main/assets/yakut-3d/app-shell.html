@@ -645,74 +645,38 @@
             (doc.head || doc.documentElement).appendChild(style);
           }
 
-          // 1. Kurumsal page: match exact original website video (gemini_generated_video_73b490f5.mp4) instead of WebView wv fallback
-          var corpVid = doc.querySelector('.kumtas-corporate-bg');
-          if (corpVid) {
-            doc.documentElement.classList.add('kumtas-android-web');
-            var origCorpSrc = 'gemini_generated_video_73b490f5.mp4';
-            corpVid.dataset.originalSrc = origCorpSrc;
-            corpVid.setAttribute('data-original-src', origCorpSrc);
-            corpVid.muted = true;
-            corpVid.defaultMuted = true;
-            corpVid.loop = true;
-            corpVid.playsInline = true;
-            corpVid.setAttribute('playsinline', '');
-            corpVid.setAttribute('webkit-playsinline', '');
-            corpVid.preload = 'auto';
-            if (corpVid.getAttribute('src') !== origCorpSrc) {
-              corpVid.setAttribute('src', origCorpSrc);
-              corpVid.src = origCorpSrc;
-              try { corpVid.load(); } catch (_) {}
+          // One visible video at a time, with local sources and no competing page controller.
+          var videos = Array.from(doc.querySelectorAll('video'));
+          var visible = new Map();
+          var sync = function () {
+            var best = null, score = 0;
+            if (!doc.hidden && viewPage.classList.contains('active')) {
+              videos.forEach(function(v) {
+                var ratio = visible.get(v) || 0;
+                if (ratio > score) { best = v; score = ratio; }
+              });
             }
-            var cp = corpVid.play();
-            if (cp && typeof cp.catch === 'function') cp.catch(function () {});
-            setTimeout(function () {
-              if (!corpVid || !corpVid.isConnected) return;
-              if (corpVid.getAttribute('src') !== origCorpSrc) {
-                corpVid.setAttribute('src', origCorpSrc);
-                corpVid.src = origCorpSrc;
-                try { corpVid.load(); } catch (_) {}
-              }
-              var cp2 = corpVid.play();
-              if (cp2 && typeof cp2.catch === 'function') cp2.catch(function () {});
-            }, 380);
-          }
-
-          // 2. Projelerimiz page: remove invisible unmuted-click overlay & enable smooth muted playback + native controls
-          var projCards = doc.querySelectorAll('.kumtas-project-video');
-          if (projCards && projCards.length > 0) {
-            projCards.forEach(function (card) {
-              card.querySelectorAll('.kumtas-video-toggle').forEach(function (btn) { btn.remove(); });
-              var pv = card.querySelector('video');
-              if (pv) {
-                pv.muted = true;
-                pv.defaultMuted = true;
-                pv.loop = true;
-                pv.playsInline = true;
-                pv.controls = true;
-                pv.preload = 'auto';
-                pv.setAttribute('muted', '');
-                pv.setAttribute('loop', '');
-                pv.setAttribute('playsinline', '');
-                pv.setAttribute('webkit-playsinline', '');
-                pv.setAttribute('controls', '');
-                var pp = pv.play();
-                if (pp && typeof pp.catch === 'function') pp.catch(function () {});
-              }
+            videos.forEach(function(v) {
+              if (v === best) { if (v.paused) v.play().catch(function(){}); }
+              else if (!v.paused) v.pause();
             });
-          }
-
-          // 3. Keep all other subpage videos (Hizmetlerimiz, Kentsel Dönüşüm) muted & ready to play cleanly
-          doc.querySelectorAll('video').forEach(function (v) {
-            v.muted = true;
-            v.defaultMuted = true;
-            v.playsInline = true;
-            v.setAttribute('playsinline', '');
-            v.setAttribute('webkit-playsinline', '');
-            if (v.getAttribute('preload') === 'none') {
-              v.preload = 'metadata';
+          };
+          videos.forEach(function(v) {
+            v.muted = true; v.defaultMuted = true; v.playsInline = true;
+            v.preload = 'metadata'; v.loop = true;
+            if (v.closest('.kumtas-project-video')) {
+              v.controls = true;
+              v.closest('.kumtas-project-video').querySelectorAll('.kumtas-video-toggle').forEach(function(b){b.remove();});
             }
           });
+          if (videos.length && pageFrame.contentWindow.IntersectionObserver) {
+            var observer = new pageFrame.contentWindow.IntersectionObserver(function(entries){
+              entries.forEach(function(entry){visible.set(entry.target, entry.intersectionRatio);});
+              sync();
+            }, {threshold:[0,0.1,0.5,0.9,1]});
+            videos.forEach(function(v){observer.observe(v);});
+            doc.addEventListener('visibilitychange', sync);
+          } else if (videos.length) { visible.set(videos[0],1); sync(); }
           doc.addEventListener('click', function (ev) {
             var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
             if (!a) return;
