@@ -59,15 +59,12 @@ public final class ConversationController {
     private static final String SYSTEM_REFERENCE =
             "Kumtaş İnşaat resmi bilgileri: 2004 yılında kuruldu, merkez ofis Kocasinan Merkez Mah. Mahmutbey Cad. No:245/A Bahçelievler İstanbul, ofis telefonu 0212 955 55 99, WhatsApp 0543 181 34 85. "
                     + "Faaliyet alanları: kentsel dönüşüm, 6306 sayılı kanun, Yarısı Bizden destekleri, kat karşılığı inşaat, konut ve sanayi yapıları (Bahçelievler, Bağcılar, Bakırköy, Avcılar, Esenler, Güngören, Küçükçekmece, Yenibosna, Zeytinburnu ve Bursa Şişecam). "
-                    + "Kullanıcı Kumtaş İnşaat sorarsa bu bilgilerle, hava durumu/döviz/haber/genel sohbet sorarsa da doğal, samimi ve kısa (1-2 cümle) cevap ver. Konuşma geçmişindeki kullanıcı tarafından açıkça belirtilen kişi ve ilişkileri dikkate al; tahmin etme. Kısa takip sorularını önceki konuya bağla. Kullanıcı düzeltirse son bilgiyi esas al. Güncel hava, maç skoru ve haber gibi doğrulanması gereken bilgiler için WEB_ARAMASI_GEREKLI yaz. Bilmediğin bilgiyi uydurma.";
+                    + "Kullanıcı Kumtaş İnşaat sorarsa bu bilgilerle, hava durumu/döviz/haber/genel sohbet sorarsa da doğal, samimi ve kısa (1-2 cümle) cevap ver. Güncel internet verisi gerekiyorsa WEB_ARAMASI_GEREKLI yaz.";
 
     private static final String DEFAULT_GREETING =
             "Merhaba, hoş geldiniz. Ben Kumtaş İnşaat dijital asistanınız Yakut. Sizin için ne yapabilirim?";
 
     private final UiCallbacks ui;
-    private final Context memoryContext;
-    private volatile String learnedAudioPhrase = "";
-    private volatile String learnedAudioKey = "";
     private final KumtasKnowledgeBase knowledgeBase;
     private final VoiceAudioSession audioSession;
     private final SedaTurkishRecognizer sedaRecognizer;
@@ -101,7 +98,6 @@ public final class ConversationController {
 
     public ConversationController(Context context, UiCallbacks ui) {
         this.ui = ui;
-        this.memoryContext = context.getApplicationContext();
         this.knowledgeBase = new KumtasKnowledgeBase(context);
         this.audioSession = new VoiceAudioSession(context);
         this.sedaRecognizer = new SedaTurkishRecognizer(context);
@@ -962,10 +958,7 @@ public final class ConversationController {
         chatExecutor.execute(() -> {
             try {
                 if (ticket != turnSeq.get()) return;
-                JSONObject learned = directResearch ? null : tr.com.kumtas.yakut.net.PrivateMemory.lookupRecord(memoryContext, question);
-                String answer = learned == null ? "" : learned.optString("answer", "").trim();
-                if (ticket != turnSeq.get()) return;
-                if (answer.isEmpty()) answer = stripAssistantPrefix(
+                String answer = stripAssistantPrefix(
                         YakutApiClient.chat(question, SYSTEM_REFERENCE, directResearch, historySnapshot, weatherPayload)
                 );
                 if (ticket != turnSeq.get()) return;
@@ -983,11 +976,7 @@ public final class ConversationController {
                 }
 
                 appendHistory(question, answer);
-                String savedKey = learned == null ? "" : learned.optString("mp3_key", "");
-                boolean savedAudio = !savedKey.isEmpty() && answer.equals(learned.optString("answer", "").trim());
-                learnedAudioKey = savedAudio ? savedKey : "";
-                learnedAudioPhrase = savedAudio ? answer : "";
-                List<String> sentences = savedAudio || answer.length() <= 95
+                List<String> sentences = answer.length() <= 95
                         ? Collections.singletonList(answer)
                         : splitIntoNaturalSentences(answer);
 
@@ -1091,13 +1080,6 @@ public final class ConversationController {
         byte[] bundled = knowledgeBase.loadBundledMp3(phrase);
         if (bundled != null && bundled.length > 0) {
             return bundled;
-        }
-        String key = learnedAudioKey;
-        if (!key.isEmpty() && phrase.equals(learnedAudioPhrase)) {
-            try {
-                byte[] saved = tr.com.kumtas.yakut.net.PrivateMemory.download(memoryContext, key);
-                if (saved != null && saved.length > 0) return saved;
-            } catch (Exception e) { Log.w(TAG, "Saved MP3 unavailable", e); }
         }
         return YakutApiClient.synthesizeEmel(phrase);
     }
