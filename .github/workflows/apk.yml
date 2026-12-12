@@ -156,6 +156,20 @@ jobs:
               shutil.copytree(SRC / 'desktop-webp', SITE_DEST / 'desktop-webp', dirs_exist_ok=True)
           for name in ('projelerimiz.html','kurumsal.html','hizmetlerimiz.html','kentsel-donusum.html','iletisim.html','style.css'):
               assert (SITE_DEST / name).is_file(), f'Missing offline page: {name}'
+          # Android owns playback; remove competing website video controllers in bundled copies only.
+          for name in ('kurumsal.html','hizmetlerimiz.html','projelerimiz.html'):
+              p = SITE_DEST / name
+              html = p.read_text(encoding='utf-8')
+              def clean_script(m):
+                  body = m.group(0)
+                  if any(marker in body for marker in ('corporate-video-efficient', 'let visible=false, ready=false, autoPaused=false', 'let active=null,pinned=null')):
+                      return ''
+                  return body
+              html = re.sub(r'<script\b[^>]*>.*?</script\s*>', clean_script, html, flags=re.S|re.I)
+              if name == 'kurumsal.html':
+                  html = re.sub(r'(<video\b[^>]*class="kumtas-corporate-bg")', r'\1 src="gemini_generated_video_73b490f5.mp4"', html, count=1)
+              html = html.replace('preload="none"', 'preload="metadata"')
+              p.write_text(html, encoding='utf-8')
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
           PY
           rm -rf /tmp/kentseldonusum-voice
