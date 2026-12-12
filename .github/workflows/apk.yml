@@ -181,8 +181,37 @@ jobs:
                   html = re.sub(r'(<video\b[^>]*class="kumtas-corporate-bg")', r'\1 src="gemini_generated_video_73b490f5.mp4"', html, count=1)
               html = html.replace('preload="none"', 'preload="metadata"')
               if name == 'projelerimiz.html':
-                  html = re.sub(r'<img\\b(?![^>]*\\bloading=)', '<img loading="lazy" decoding="async"', html, flags=re.I)
-                  html = re.sub(r'(<video\\b[^>]*?)preload="metadata"', r'\1preload="auto"', html, count=1)
+                  html = re.sub(r'<img\b(?![^>]*\bloading=)', '<img loading="lazy" decoding="async"', html, flags=re.I)
+              player = """<script id="apk-local-player">(()=>{
+              const videos=[...document.querySelectorAll('video')];
+              let active=null;
+              for(const v of videos){
+                v.muted=true;v.defaultMuted=true;v.playsInline=true;v.loop=true;v.preload='auto';
+                if(v.closest('.kumtas-project-video')){
+                  v.controls=true;
+                  v.closest('.kumtas-project-video').querySelectorAll('.kumtas-video-toggle').forEach(b=>b.remove());
+                }
+                v.addEventListener('error',()=>console.warn('APK video error',v.currentSrc,v.error));
+              }
+              function sync(){
+                let best=null,score=0;
+                if(!document.hidden)for(const v of videos){
+                  const r=v.getBoundingClientRect();
+                  const visible=Math.max(0,Math.min(innerHeight,r.bottom)-Math.max(0,r.top));
+                  if(visible>score){best=v;score=visible;}
+                }
+                if(best===active)return;
+                active=best;
+                for(const v of videos)if(v!==best)v.pause();
+                if(best)best.play().catch(e=>console.warn('APK video play',e));
+              }
+              addEventListener('scroll',sync,{passive:true});
+              addEventListener('resize',sync);
+              document.addEventListener('visibilitychange',sync);
+              if('IntersectionObserver'in window){const io=new IntersectionObserver(sync,{threshold:[0,.1,.5,1]});videos.forEach(v=>io.observe(v));}
+              sync();
+              })();</script>"""
+              html = html.replace('</body>', player + '</body>', 1)
               p.write_text(html, encoding='utf-8')
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
           PY
