@@ -32,6 +32,9 @@ public final class YakutApiClient {
     private static final int MAX_8K_SAMPLES = 52_000;  // 6.5s @ 8 kHz
 
     private YakutApiClient() {}
+    private static volatile android.content.Context memoryContext;
+    public static void initMemory(android.content.Context c) { memoryContext = c.getApplicationContext(); }
+    private static final java.util.concurrent.ConcurrentHashMap<String,String> savedAudio = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Pre-warms DNS + TCP + TLS 1.3 connection pool to the Cloudflare Worker at app startup.
@@ -61,6 +64,18 @@ public final class YakutApiClient {
             JSONArray history,
             JSONObject weather
     ) throws Exception {
+        android.content.Context c = memoryContext;
+        if (!research && c != null) {
+            JSONObject record = PrivateMemory.lookupRecord(c, question);
+            if (record != null) {
+                String answer = record.optString("answer", "").trim();
+                String key = record.optString("mp3_key", "");
+                if (!answer.isEmpty()) {
+                    if (!key.isEmpty()) { if (savedAudio.size() > 64) savedAudio.clear(); savedAudio.put(answer, key); }
+                    return answer;
+                }
+            }
+        }
         JSONObject body = new JSONObject()
                 .put("question", question)
                 .put("reference", reference)
@@ -80,6 +95,10 @@ public final class YakutApiClient {
     }
 
     public static byte[] synthesizeEmel(String text) throws Exception {
+        String key = savedAudio.get(text);
+        if (key != null && memoryContext != null) {
+            try { byte[] audio = PrivateMemory.download(memoryContext, key); if (audio.length > 0) return audio; } catch (Exception ignored) {}
+        }
         JSONObject body = new JSONObject().put("readAloud", text);
         HttpURLConnection conn = openPost(WORKER_BASE + "/live", 4500, 15000);
         writeUtf8(conn, body.toString());
