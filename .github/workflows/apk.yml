@@ -26,7 +26,7 @@ jobs:
         run: |
           rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler app/src/main/assets/kumtas-images
           git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git /tmp/kentseldonusum-voice
-          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /yakut_v10.glb /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png /taahhut-proje.mp4 '/kentsel-donusum-proje (1).mp4' /insaat-proje.mp4
+          git -C /tmp/kentseldonusum-voice sparse-checkout disable
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q Pillow
           python3 - <<'PY'
           import json, re, shutil
@@ -132,6 +132,30 @@ jobs:
               shutil.copy2(src_video, VIDEO_DEST / name)
               print(f'Bundled project video: {name} ({src_video.stat().st_size} bytes)')
 
+          # Package production pages and media, excluding browser voice/test code.
+          SITE_DEST = Path('app/src/main/assets/offline-site')
+          SITE_DEST.mkdir(parents=True, exist_ok=True)
+          allowed = {'.html','.css','.js','.png','.jpg','.jpeg','.webp','.svg','.gif','.ico','.mp4','.webm','.woff','.woff2','.ttf','.json'}
+          for src in SRC.iterdir():
+              if not src.is_file() or src.suffix.lower() not in allowed:
+                  continue
+              if src.name.startswith(('yakut-', 'yandex_', 'kumtas-auto-update', 'kumtas-fresh-sw', 'kumtas-analytics')):
+                  continue
+              out = SITE_DEST / src.name
+              if src.suffix.lower() in {'.png','.jpg','.jpeg'} and (SRC / 'desktop-webp' / (src.name + '.webp')).is_file():
+                  # Preserve original URL and format; resize for mobile without changing layout.
+                  im = Image.open(src)
+                  im.thumbnail((1440,1440))
+                  if src.suffix.lower() in {'.jpg','.jpeg'}:
+                      im.convert('RGB').save(out, quality=85, optimize=True)
+                  else:
+                      im.save(out, optimize=True)
+              else:
+                  shutil.copy2(src, out)
+          if (SRC / 'desktop-webp').is_dir():
+              shutil.copytree(SRC / 'desktop-webp', SITE_DEST / 'desktop-webp', dirs_exist_ok=True)
+          for name in ('projelerimiz.html','kurumsal.html','hizmetlerimiz.html','kentsel-donusum.html','iletisim.html','style.css'):
+              assert (SITE_DEST / name).is_file(), f'Missing offline page: {name}'
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
           PY
           rm -rf /tmp/kentseldonusum-voice
