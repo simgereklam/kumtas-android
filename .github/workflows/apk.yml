@@ -157,6 +157,16 @@ jobs:
               shutil.copytree(SRC / 'desktop-webp', SITE_DEST / 'desktop-webp', dirs_exist_ok=True)
           for name in ('projelerimiz.html','kurumsal.html','hizmetlerimiz.html','kentsel-donusum.html','iletisim.html','style.css'):
               assert (SITE_DEST / name).is_file(), f'Missing offline page: {name}'
+          # Use mobile WebP for local photo URLs, retaining filenames for existing HTML/CSS references.
+          for photo in SITE_DEST.iterdir():
+              if photo.suffix.lower() not in {'.png','.jpg','.jpeg'}: continue
+              try:
+                  im = Image.open(photo)
+                  im.thumbnail((1080,1080))
+                  target = photo.with_name(photo.name + '.webp')
+                  im.save(target, 'WEBP', quality=80, method=4)
+                  if target.stat().st_size >= photo.stat().st_size: target.unlink()
+              except Exception as e: print('Photo conversion skipped', photo.name, e)
           # Android owns playback; remove competing website video controllers in bundled copies only.
           for name in ('kurumsal.html','hizmetlerimiz.html','projelerimiz.html'):
               p = SITE_DEST / name
@@ -170,6 +180,9 @@ jobs:
               if name == 'kurumsal.html':
                   html = re.sub(r'(<video\b[^>]*class="kumtas-corporate-bg")', r'\1 src="gemini_generated_video_73b490f5.mp4"', html, count=1)
               html = html.replace('preload="none"', 'preload="metadata"')
+              if name == 'projelerimiz.html':
+                  html = re.sub(r'<img\\b(?![^>]*\\bloading=)', '<img loading="lazy" decoding="async"', html, flags=re.I)
+                  html = re.sub(r'(<video\\b[^>]*?)preload="metadata"', r'\1preload="auto"', html, count=1)
               p.write_text(html, encoding='utf-8')
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
           PY
