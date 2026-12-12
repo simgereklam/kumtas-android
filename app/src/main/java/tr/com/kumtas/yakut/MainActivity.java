@@ -613,6 +613,29 @@ public class MainActivity extends Activity {
                     new ByteArrayInputStream("/* handled natively by Kumtas Yakut v14.0 APK */\n".getBytes(StandardCharsets.UTF_8))
             );
         }
+        if (isSiteHost(uri.getHost()) && "GET".equals(request.getMethod())) {
+            String rel = path.equals("/") ? "index.html" : path.substring(1);
+            if (!rel.contains("..") && !rel.contains("\\")) {
+                String asset = "offline-site/" + rel;
+                String lower = rel.toLowerCase(Locale.ROOT);
+                String mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                        android.webkit.MimeTypeMap.getFileExtensionFromUrl(lower.replace(" ", "%20")));
+                if (lower.endsWith(".mp4") || lower.endsWith(".webm")) {
+                    WebResourceResponse video = serveRangeAsset(asset, lower.endsWith(".mp4") ? "video/mp4" : "video/webm", request.getRequestHeaders());
+                    if (video != null) return video;
+                }
+                try {
+                    InputStream in = getAssets().open(asset);
+                    if (lower.endsWith(".html")) mime = "text/html";
+                    else if (lower.endsWith(".js")) mime = "application/javascript";
+                    else if (lower.endsWith(".css")) mime = "text/css";
+                    return new WebResourceResponse(mime != null ? mime : "application/octet-stream",
+                            lower.endsWith(".html") || lower.endsWith(".js") || lower.endsWith(".css") ? "UTF-8" : null, in);
+                } catch (IOException ignored) {}
+            }
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                    new HashMap<String,String>(), new ByteArrayInputStream(new byte[0]));
+        }
         return null;
     }
 
