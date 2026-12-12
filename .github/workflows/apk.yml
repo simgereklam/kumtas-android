@@ -132,6 +132,7 @@ jobs:
               shutil.copy2(src_video, VIDEO_DEST / name)
               print(f'Bundled project video: {name} ({src_video.stat().st_size} bytes)')
 
+          import re
           # Package production pages and media, excluding browser voice/test code.
           SITE_DEST = Path('app/src/main/assets/offline-site')
           SITE_DEST.mkdir(parents=True, exist_ok=True)
@@ -228,6 +229,14 @@ jobs:
           ls -lh app/src/main/assets/yakut-3d/hero-video.mp4 app/src/main/assets/yakut-3d/hero-poster.jpg
           rm -rf /tmp/kumtas-video
 
+      - name: Optimize bundled offline videos
+        run: |
+          set -e
+          find app/src/main/assets/offline-site -name '*.mp4' -print0 | while IFS= read -r -d '' f; do
+            ffmpeg -nostdin -v error -y -i "$f" -map 0:v:0 -map '0:a?' -vf "scale='min(960,iw)':-2" -c:v libx264 -preset fast -crf 26 -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart "$f.tmp.mp4"
+            mv "$f.tmp.mp4" "$f"
+          done
+
       - name: Run Unit Tests & Build APK
         run: gradle testDebugUnitTest assembleDebug
 
@@ -243,6 +252,10 @@ jobs:
                   'assets/yakut-sesler/manifest.json',
                   'assets/yakut-sesler/site-voice.json',
                   'assets/yakut-3d/app-shell.html',
+                  'assets/offline-site/projelerimiz.html',
+                  'assets/offline-site/kurumsal.html',
+                  'assets/offline-site/hizmetlerimiz.html',
+                  'assets/offline-site/hizmetlerimiz.mp4',
                   'assets/yakut-3d/hero-video.mp4',
                   'assets/project-videos/taahhut-proje.mp4',
                   'assets/project-videos/kentsel-donusum-proje (1).mp4',
