@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
         styleSystemBars();
         buildUi();
         setupWebView();
+        loadPersistentShell();
 
         controller = new ConversationController(this, new ConversationController.UiCallbacks() {
             @Override
@@ -200,8 +201,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        loadPersistentShell();
-        ensureMicPermissionAndStart();
+        webView.post(() -> { if (!isFinishing() && !isDestroyed()) ensureMicPermissionAndStart(); });
     }
 
     private void loadPersistentShell() {
@@ -338,7 +338,12 @@ public class MainActivity extends Activity {
         heroVideoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                startNativeHeroVideo(surface, width, height);
+                uiHandler.postDelayed(() -> {
+                    if (!isFinishing() && !isDestroyed() && heroVideoView != null
+                            && heroVideoView.isAvailable() && heroVideoView.getSurfaceTexture() == surface) {
+                        startNativeHeroVideo(surface, width, height);
+                    }
+                }, 1200L);
             }
 
             @Override
