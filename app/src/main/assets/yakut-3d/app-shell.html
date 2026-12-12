@@ -690,8 +690,7 @@
               if (pv) {
                 var vsrc = pv.getAttribute('src') || pv.getAttribute('data-src') || '';
                 if (vsrc) {
-                  pv.setAttribute('src', vsrc);
-                  pv.src = vsrc;
+                  if (!pv.getAttribute('src')) pv.setAttribute('src', vsrc);
                 }
                 pv.muted = true;
                 pv.defaultMuted = true;
@@ -704,7 +703,6 @@
                 pv.setAttribute('playsinline', '');
                 pv.setAttribute('webkit-playsinline', '');
                 pv.setAttribute('controls', '');
-                try { pv.load(); } catch (_) {}
                 var pp = pv.play();
                 if (pp && typeof pp.catch === 'function') pp.catch(function () {});
               }
