@@ -100,14 +100,14 @@ public final class ConversationController {
         this.ui = ui;
         this.knowledgeBase = new KumtasKnowledgeBase(context);
         this.audioSession = new VoiceAudioSession(context);
-        this.sedaRecognizer = new SedaTurkishRecognizer(context);
+        this.sedaRecognizer = null; // Seda disabled for Whisper-only question recognition test
 
         this.duplexEngine = new FullDuplexAec3Engine(context, new FullDuplexAec3Engine.Listener() {
             @Override
             public void onEngineStarted(boolean aec3Ready, boolean kwsReady, String statusNote) {
                 ui.onDiagnostics(statusNote
                         + " | VAD:" + (kwsReady ? "Hazır" : "Yükleniyor")
-                        + " Seda:" + sedaRecognizer.getStatus());
+                        + " Seda:" + (sedaRecognizer == null ? "OFF" : sedaRecognizer.getStatus()));
                 // Speak welcome IMMEDIATELY on high-priority fetchExecutor; warm TLS & prefetch AFTER!
                 if (!greeted) {
                     greeted = true;
@@ -191,11 +191,11 @@ public final class ConversationController {
 
             @Override
             public void onDiagnostics(String diagLine) {
-                String lh = sedaRecognizer.getLastHeard();
+                String lh = (sedaRecognizer == null ? "" : sedaRecognizer.getLastHeard());
                 String tag = (lh != null && !lh.isEmpty())
                         ? " [" + (lh.length() > 14 ? lh.substring(0, 14) : lh) + "]"
                         : "";
-                ui.onDiagnostics(diagLine + " Seda:" + sedaRecognizer.getStatus() + tag);
+                ui.onDiagnostics(diagLine + " Seda:" + (sedaRecognizer == null ? "OFF" : sedaRecognizer.getStatus()) + tag);
             }
 
             @Override
@@ -318,7 +318,7 @@ public final class ConversationController {
         sttExecutor.shutdownNow();
         sedaStopExecutor.shutdownNow();
         chatExecutor.shutdownNow();
-        sedaRecognizer.close();
+        if (sedaRecognizer != null) sedaRecognizer.close();
         duplexEngine.release();
     }
 
@@ -485,7 +485,7 @@ public final class ConversationController {
             float[] asrSamples = tr.com.kumtas.yakut.voice.AudioConditioner.conditionClip(samples16k);
             try {
                 // 1. Run fast on-device Seda (~50ms, 100% offline) first for instant stop/resume/page/bundled answers
-                boolean sedaReady = sedaRecognizer.isReady();
+                boolean sedaReady = sedaRecognizer != null && sedaRecognizer.isReady();
                 if (sedaReady) {
                     String sedaRaw = sedaRecognizer.transcribeClip(asrSamples);
                     long sedaMs = SystemClock.elapsedRealtime() - sttStartMs;
