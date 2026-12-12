@@ -645,38 +645,7 @@
             (doc.head || doc.documentElement).appendChild(style);
           }
 
-          // One visible video at a time, with local sources and no competing page controller.
-          var videos = Array.from(doc.querySelectorAll('video'));
-          var visible = new Map();
-          var sync = function () {
-            var best = null, score = 0;
-            if (!doc.hidden && viewPage.classList.contains('active')) {
-              videos.forEach(function(v) {
-                var ratio = visible.get(v) || 0;
-                if (ratio > score) { best = v; score = ratio; }
-              });
-            }
-            videos.forEach(function(v) {
-              if (v === best) { if (v.paused) v.play().catch(function(){}); }
-              else if (!v.paused) v.pause();
-            });
-          };
-          videos.forEach(function(v, index) {
-            v.muted = true; v.defaultMuted = true; v.playsInline = true;
-            v.preload = index === 0 ? 'auto' : 'metadata'; v.loop = true;
-            if (v.closest('.kumtas-project-video')) {
-              v.controls = true;
-              v.closest('.kumtas-project-video').querySelectorAll('.kumtas-video-toggle').forEach(function(b){b.remove();});
-            }
-          });
-          if (videos.length && pageFrame.contentWindow.IntersectionObserver) {
-            var observer = new pageFrame.contentWindow.IntersectionObserver(function(entries){
-              entries.forEach(function(entry){visible.set(entry.target, entry.intersectionRatio);});
-              sync();
-            }, {threshold:[0,0.1,0.5,0.9,1]});
-            videos.forEach(function(v){observer.observe(v);});
-            doc.addEventListener('visibilitychange', sync);
-          } else if (videos.length) { visible.set(videos[0],1); sync(); }
+          // Bundled pages manage their own video playback before iframe load.
           doc.addEventListener('click', function (ev) {
             var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
             if (!a) return;
