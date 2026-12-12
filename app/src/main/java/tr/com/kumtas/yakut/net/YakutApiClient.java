@@ -166,7 +166,11 @@ public final class YakutApiClient {
         JSONObject body = new JSONObject().put("audio", b64);
         byte[] response = postJson(WORKER_BASE + "/stop-stt", body.toString(), 3000, 6500);
         JSONObject json = new JSONObject(new String(response, StandardCharsets.UTF_8));
-        return json.optString("text", "").trim();
+        String transcript = json.optString("text", "").trim();
+        String normalized = java.text.Normalizer.normalize(transcript.toLowerCase(new java.util.Locale("tr", "TR")), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replace('ı', 'i').replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        if (normalized.matches("(?:kanalima |kanalimiza |kanala )?abone (?:olmak icin|olun|olmayi unutmayin|olmayi unutma)")) return "";
+        return transcript;
     }
 
     private static short floatToPcm16(float sample) {
