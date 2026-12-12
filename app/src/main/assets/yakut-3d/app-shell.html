@@ -681,6 +681,15 @@
           // 2. Projelerimiz page: remove invisible unmuted-click overlay & enable smooth muted playback + native controls
           var projCards = doc.querySelectorAll('.kumtas-project-video');
           if (projCards && projCards.length > 0) {
+            var projectObserver = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(function(entries) {
+              entries.forEach(function(entry) {
+                var video = entry.target;
+                if (entry.isIntersecting) {
+                  var play = video.play();
+                  if (play && play.catch) play.catch(function() {});
+                } else { video.pause(); }
+              });
+            }, {threshold: 0.2}) : null;
             projCards.forEach(function (card) {
               if (!card.parentNode) return;
               var cleanCard = card.cloneNode(true);
@@ -698,15 +707,16 @@
                 pv.loop = true;
                 pv.playsInline = true;
                 pv.controls = true;
-                pv.preload = 'auto';
+                pv.preload = 'none';
+                pv.removeAttribute('autoplay');
+                pv.autoplay = false;
                 pv.setAttribute('muted', '');
                 pv.setAttribute('loop', '');
                 pv.setAttribute('playsinline', '');
                 pv.setAttribute('webkit-playsinline', '');
                 pv.setAttribute('controls', '');
-                try { pv.load(); } catch (_) {}
-                var pp = pv.play();
-                if (pp && typeof pp.catch === 'function') pp.catch(function () {});
+                if (projectObserver) projectObserver.observe(pv);
+                else pv.preload = 'metadata';
               }
             });
           }
@@ -718,7 +728,7 @@
             v.playsInline = true;
             v.setAttribute('playsinline', '');
             v.setAttribute('webkit-playsinline', '');
-            if (v.getAttribute('preload') === 'none') {
+            if (v.getAttribute('preload') === 'none' && !v.closest('.kumtas-project-video')) {
               v.preload = 'metadata';
             }
           });
