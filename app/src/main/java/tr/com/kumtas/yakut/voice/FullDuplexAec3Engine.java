@@ -60,8 +60,8 @@ public final class FullDuplexAec3Engine {
     private static final int PLAYBACK_RATE = 48000;
     private static final int FRAME_16K = 160;   // 10.0 ms @ 16 kHz
     private static final int FRAME_48K = 480;   // 10.0 ms @ 48 kHz
-    private static final int PREFILL_FRAMES_DSP = 3; // 30 ms ultra-snappy pause cut in HW-DSP mode!
-    private static final int PREFILL_FRAMES_MEDIA = 6; // 60 ms cushion in Media mode
+    private static final int PREFILL_FRAMES_DSP = 2; // 30 ms ultra-snappy pause cut in HW-DSP mode!
+    private static final int PREFILL_FRAMES_MEDIA = 2; // 60 ms cushion in Media mode
     private static final int PRE_ROLL_FRAMES = 54; // 540 ms rolling clean pre-roll
     private static final int BARGE_PREROLL_FRAMES = 46; // 460 ms pre-roll preserves full onset of "Yakut..." / "Kurumsal..." / "Dur"
     private static final int FADE_SAMPLES_16K = 64; // 4 ms click-free fade-in
@@ -159,8 +159,8 @@ public final class FullDuplexAec3Engine {
     private volatile long suppressSpeechUntilMs = 0L;
 
     private SileroVadWrapper sileroVad;
-    private SherpaSileroBargeIn sherpaBargeIn;
-    private VoskCommandSpotter voskSpotter;
+    private tr.com.kumtas.yakut.aectest.audio.SileroBargeInDetector sherpaBargeIn;
+    private tr.com.kumtas.yakut.aectest.audio.DualAsrCommandManager voskSpotter;
 
     public FullDuplexAec3Engine(Context context, Listener listener) {
         this.appContext = context.getApplicationContext();
@@ -354,7 +354,9 @@ public final class FullDuplexAec3Engine {
             sileroVad = new SileroVadWrapper(appContext, Mode.NORMAL, 80, 320, "Yakut-SileroVAD");
         }
         if (sherpaBargeIn == null) {
-            sherpaBargeIn = new SherpaSileroBargeIn(appContext, (vadProb, speechOnsetMs, detectedMs) -> {
+            sherpaBargeIn = new tr.com.kumtas.yakut.aectest.audio.SileroBargeInDetector(appContext, new tr.com.kumtas.yakut.aectest.audio.SileroBargeInDetector.Callback() {
+                public void onVadReady(boolean ready, String statusText) {}
+                public void onNaturalBargeIn(float vadProb, long speechOnsetMs, long detectedMs) {
                 if (!running.get() || released.get()) return;
                 if (pauseInternal(true)) {
                     pendingNaturalBargeIn.set(true);
@@ -365,33 +367,36 @@ public final class FullDuplexAec3Engine {
                             "Natural Silero VAD Barge-In (prob=%.0f%%, cut=%dms) -> instant pause & seamless question capture!",
                             vadProb * 100f, cutMs));
                 }
+                }
             });
         }
         if (voskSpotter == null) {
-            voskSpotter = new VoskCommandSpotter(
-                    appContext,
-                    kw -> {
+            voskSpotter = new tr.com.kumtas.yakut.aectest.audio.DualAsrCommandManager(appContext,
+                tr.com.kumtas.yakut.aectest.audio.TurkishCommandEngine.EngineType.VOSK_GRAMMAR,
+                new tr.com.kumtas.yakut.aectest.audio.TurkishCommandEngine.Callback() {
+                    public void onRecognizerReady(boolean ready, String statusText) {}
+                    public void onLiveTranscript(String text) {}
+                    public void onEchoRejected(String text) {}
+                    public void onNonCommandSettled(String text) {}
+                    public void onCommandDetected(tr.com.kumtas.yakut.aectest.audio.CommandDetector.Command cmd, String label, String text, long detectedMs) {
                         if (!running.get() || released.get()) return;
+                        String kw;
+                        switch (cmd) {
+                            case STOP_DUR: kw = "dur"; break;
+                            case STOP_SUS: kw = "sus"; break;
+                            case RESUME_DEVAM: kw = "devam et"; break;
+                            default: return;
+                        }
                         if ("dur".equals(kw) || "sus".equals(kw)) {
                             pendingNaturalBargeIn.set(false);
                             pauseInternal(false);
-                        } else if ("yakut".equals(kw)) {
-                            pauseInternal(true);
                         }
                         eventExecutor.execute(() -> listener.onKeywordSpotted(kw));
-                    },
-                    new VoskCommandSpotter.StateProvider() {
-                        @Override
-                        public boolean isPlayingNow() {
-                            return isPlaying();
-                        }
-
-                        @Override
-                        public boolean isPausedNow() {
-                            return isPaused() || externalPausedFlag;
-                        }
                     }
-            );
+                }, new tr.com.kumtas.yakut.aectest.audio.TurkishCommandEngine.PlaybackStateProvider() {
+                    public boolean isSpeakingNow() { return isPlaying(); }
+                    public boolean isPausedNow() { return isPaused() || externalPausedFlag; }
+                });
         }
     }
 
@@ -473,7 +478,7 @@ public final class FullDuplexAec3Engine {
                         : MediaRecorder.AudioSource.VOICE_RECOGNITION;
                 int minRecBuf = AudioRecord.getMinBufferSize(
                         CAPTURE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int recBufBytes = Math.max(minRecBuf * 2, FRAME_16K * 2 * 12);
+                int recBufBytes = Math.max(minRecBuf * 2, FRAME_16K * 2 * 8);
                 mic = new AudioRecord(
                         audioSource,
                         CAPTURE_RATE,
@@ -602,7 +607,7 @@ public final class FullDuplexAec3Engine {
                 float[] capFloat = new float[FRAME_16K];
                 float[] rawNorm = new float[FRAME_16K];
                 float[] cleanNorm = new float[FRAME_16K];
-                float[] voskAccum = new float[FRAME_16K * 8]; // 80ms chunk for Vosk TR streaming commands
+                float[] voskAccum = new float[FRAME_16K * 4]; // 40ms chunk for Vosk TR streaming commands
                 int voskAccumLen = 0;
 
                 // 540ms rolling pre-roll ring buffer
@@ -875,7 +880,7 @@ public final class FullDuplexAec3Engine {
                         float minRms = hwAecActive
                                 ? NaturalBargeInTracker.DEFAULT_MIN_CLEAN_RMS
                                 : Math.max(0.010f, playbackEchoFloor * 2.2f);
-                        sherpaBargeIn.offerFrame10ms(cleanNorm, audioPlayingNow, hwAecActive || aec3Ready, minRms);
+                        sherpaBargeIn.offerFrame10ms(cleanNorm, audioPlayingNow, hwAecActive || aec3Ready);
                     }
 
                     // Feed proven 6/6 Vosk TR Closed-Grammar spotter (80ms chunks) during playback & pause!
