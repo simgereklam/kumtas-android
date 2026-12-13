@@ -82,7 +82,7 @@ public final class ConversationController {
     private volatile boolean greeted = false;
     private volatile boolean pendingBargeInVerify = false;
     private volatile boolean wakeWordOnly = false;
-    private volatile boolean hardwareDspMode = false;
+    private volatile boolean hardwareDspMode = true;
     private volatile long activeListenUntilMs = 0L;
     private volatile long standbySttBackoffUntilMs = 0L;
     private volatile int consecutiveRejectedStandby = 0;
