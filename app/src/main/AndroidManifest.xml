@@ -13,7 +13,7 @@
     <application
         android:label="KUMTAŞ YAKUT"
         android:icon="@drawable/kumtas"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/YakutTheme"
         android:hardwareAccelerated="true"
         android:allowBackup="false">
 
