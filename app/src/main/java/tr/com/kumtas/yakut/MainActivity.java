@@ -370,24 +370,6 @@ public class MainActivity extends Activity {
         heroVidLp.topMargin = dp(66);
         root.addView(heroVideoView, heroVidLp);
 
-        // 0C. 0ms Frame-1 Native Homepage Logo (rendered from unchanged SVG, auto-hidden on WebView commit)
-        try (InputStream lis = getAssets().open("yakut-3d/native-logo.png")) {
-            Bitmap logoBmp = BitmapFactory.decodeStream(lis);
-            if (logoBmp != null) {
-                heroNativeLogoView = new ImageView(this);
-                heroNativeLogoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                heroNativeLogoView.setImageBitmap(logoBmp);
-                int screenW = getResources().getDisplayMetrics().widthPixels;
-                int screenH = getResources().getDisplayMetrics().heightPixels;
-                int logoW = Math.min(Math.round(screenW * 0.78f), dp(358));
-                int logoH = Math.min(Math.round(logoW * (790f / 852f)), Math.round(screenH * 0.41f));
-                FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
-                        logoW, logoH, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                logoLp.topMargin = dp(66) + Math.round(screenH * 0.055f) + dp(14);
-                root.addView(heroNativeLogoView, logoLp);
-            }
-        } catch (Throwable ignored) {}
-
         // 1. Transparent Persistent Shell WebView (header + centered big logo + 3D Yakut + subpages)
         webView = new WebView(this);
         webView.setBackgroundColor(Color.TRANSPARENT);
