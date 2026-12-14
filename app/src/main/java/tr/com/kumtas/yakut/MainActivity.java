@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private int heroVideoH = 0;
 
     private WebView webView;
+    private ImageView startupLogo;
     private ProgressBar webProgress;
     private LinearLayout offlineBanner;
 
@@ -552,14 +553,14 @@ public class MainActivity extends Activity {
                 Gravity.BOTTOM);
         root.addView(chatSheet, sheetLp);
 
-        ImageView startupLogo = new ImageView(this);
+        startupLogo = new ImageView(this);
         startupLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         try (InputStream in = getAssets().open("yakut-3d/native-logo.png")) {
             startupLogo.setImageBitmap(BitmapFactory.decodeStream(in));
             FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(300), dp(260), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
             logoLp.topMargin = dp(95);
             root.addView(startupLogo, logoLp);
-            webView.postDelayed(() -> startupLogo.setVisibility(View.GONE), 1800L);
+
         } catch (IOException ignored) {}
         setContentView(root);
     }
@@ -736,12 +737,14 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
+                if (startupLogo != null) startupLogo.setVisibility(View.GONE);
                 super.onPageCommitVisible(view, url);
                 pushNativeYakut3d(lastYakut3dState, 0f);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (startupLogo != null) startupLogo.setVisibility(View.GONE);
                 super.onPageFinished(view, url);
                 webMenuOpen = false;
                 webProgress.setVisibility(View.GONE);
