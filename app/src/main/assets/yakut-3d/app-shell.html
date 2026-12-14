@@ -10,7 +10,7 @@
     --navy-900: #05265f;
     --blue-600: #0755a6;
     --cyan-400: #00d9ff;
-    --header-h: 66px;
+    --header-h: 82px;
   }
 
   * {
@@ -57,8 +57,8 @@
   }
 
   .brand-mark {
-    width: 36px;
-    height: 46px;
+    width: 45px;
+    height: 60px;
     flex: none;
     filter: drop-shadow(0 1px 3px rgba(7, 85, 166, 0.25));
   }
@@ -70,7 +70,7 @@
   }
 
   .brand-copy strong {
-    font-size: clamp(15px, 4.2vw, 18.5px);
+    font-size: clamp(16px, 4.5vw, 21px);
     font-weight: 900;
     letter-spacing: 0.15px;
     line-height: 1.05;
@@ -81,7 +81,7 @@
   }
 
   .brand-copy span {
-    font-size: clamp(7.2px, 2vw, 8.6px);
+    font-size: clamp(8px, 2.1vw, 10px);
     font-weight: 800;
     letter-spacing: 0.2px;
     color: #064583;
@@ -104,13 +104,13 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-height: 40px;
+    min-height: 49px;
     padding: 7px 8px;
     border-radius: 11px;
     border: 1.5px solid rgba(255, 255, 255, 0.72);
     background: linear-gradient(180deg, #00e5ff 0%, #00b8e6 100%);
     color: #042254;
-    font-size: clamp(10px, 2.75vw, 11.5px);
+    font-size: clamp(11px, 3vw, 13px);
     font-weight: 900;
     letter-spacing: 0.05px;
     white-space: nowrap;
@@ -129,13 +129,13 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    min-height: 40px;
+    min-height: 49px;
     padding: 7px 10px;
     border-radius: 11px;
     border: 1.5px solid rgba(255, 255, 255, 0.55);
     background: linear-gradient(180deg, #1786e0 0%, #074494 58%, #04255c 100%);
     color: #ffffff;
-    font-size: clamp(11.5px, 3.1vw, 13.5px);
+    font-size: clamp(13px, 3.5vw, 16px);
     font-weight: 800;
     white-space: nowrap;
     box-shadow: 0 3px 10px rgba(4, 37, 92, 0.34);
@@ -233,21 +233,15 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 5.5dvh 14px 0;
+    padding: 2.5dvh 4px 0;
     pointer-events: none;
   }
 
   .hero-logo-halo {
-    width: 84vw;
-    max-width: 390px;
-    padding: 14px 16px 12px;
-    border-radius: 36px;
-    background: radial-gradient(
-      ellipse at center,
-      rgba(255, 255, 255, 0.68) 0%,
-      rgba(244, 250, 255, 0.34) 48%,
-      rgba(255, 255, 255, 0.0) 74%
-    );
+    width: 96vw;
+    max-width: 460px;
+    padding: 0;
+    background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -256,10 +250,9 @@
   .hero-company-logo {
     width: 100%;
     height: auto;
-    max-height: 41dvh;
+    max-height: 49dvh;
     display: block;
-    filter: drop-shadow(0 2px 10px rgba(255, 255, 255, 0.92))
-            drop-shadow(0 6px 20px rgba(4, 22, 48, 0.45));
+    filter: drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40));
   }
 
   /* ---- 3B. Live Website Subpage Container (solid white bg hides native home video cleanly!) ---- */
@@ -435,6 +428,13 @@
   #apk-float-wa:active {
     transform: scale(0.95);
   }
+@media (max-width: 380px) {
+  #apk-header {gap: 3px; padding: 5px 4px;}
+  #apk-brand {gap: 3px;}
+  .brand-mark {width: 40px; height: 55px;}
+  .header-actions {gap: 3px;}
+  #apk-apply-btn, #apk-burger {padding-left: 5px; padding-right: 5px;}
+}
 </style>
 </head>
 <body>
