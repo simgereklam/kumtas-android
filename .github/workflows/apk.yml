@@ -101,14 +101,12 @@ jobs:
 
           copied = 0
           total = 0
-          for name in sorted(set(manifest.values())):
-              src_mp3 = SRC / 'yakut-sesler' / name
-              if src_mp3.is_file() and src_mp3.stat().st_size > 500:
-                  shutil.copy2(src_mp3, DEST / name)
-                  copied += 1
-                  total += src_mp3.stat().st_size
+          for src_mp3 in sorted((SRC / 'yakut-sesler').glob('*.mp3')):
+              shutil.copy2(src_mp3, DEST / src_mp3.name)
+              copied += 1
+              total += src_mp3.stat().st_size
           print(f'Bundled {copied} Emel MP3 recordings ({total/1048576:.2f} MB) + {len(site_voice)} site topics')
-          assert copied >= 150, f'Too few MP3s bundled: {copied}'
+          assert copied >= 372, f'Too few MP3s bundled: {copied}'
 
           # 2. Bundle 3D Yakut GLB with fast 1024px embedded textures (unchanged mesh, morphs & 13 animations!)
           AVATAR_DEST = Path('app/src/main/assets/yakut-3d')
@@ -471,7 +469,7 @@ jobs:
               assert three_size > 400_000, f'three.module.min.js too small: {three_size}'
               assert seda_enc > 20_000_000, f'Expected Seda FULL 66M encoder (>20MB), got {seda_enc}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
-              assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
+              assert len(mp3s) >= 372, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
               offline_htmls = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.html')]
               assert len(offline_htmls) >= 19, f'Expected >=19 bundled offline HTML pages, found {len(offline_htmls)}'
               offline_webps = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.webp')]
