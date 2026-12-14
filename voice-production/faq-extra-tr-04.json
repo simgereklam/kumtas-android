@@ -1,0 +1,352 @@
+[
+  {
+    "question": "Beton dökümünde irsaliye neden kontrol edilir?",
+    "answer": "Beton sınıfı, teslim zamanı ve sipariş bilgilerinin projeyle uyumu kontrol edilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Beton pompası ne işe yarar?",
+    "answer": "Hazır betonu döküm yapılacak noktaya iletir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Beton vibratörü neden kullanılır?",
+    "answer": "Taze betonun sıkışmasına ve hava boşluklarının azaltılmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Soğuk derz nasıl oluşur?",
+    "answer": "Ardışık beton dökümleri arasında uygun olmayan süre veya uygulama koşulları nedeniyle oluşabilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Beton segregasyonu nedir?",
+    "answer": "Beton bileşenlerinin birbirinden ayrılmasıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Donatı bindirme boyu nasıl belirlenir?",
+    "answer": "Taşıyıcı sistem projesi ve ilgili teknik kurallara göre belirlenir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Mekanik manşon ne işe yarar?",
+    "answer": "Donatı çubuklarının tasarlanmış bağlantı koşullarında birleştirilmesini sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Çiroz donatı ne işe yarar?",
+    "answer": "Donatı düzeninin korunmasına ve betonarme elemanın sarılmasına katkı sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Filiz donatı nedir?",
+    "answer": "Bir sonraki betonarme elemanla bağlantı için bırakılan donatıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kalıp iskelesi ne zaman sökülür?",
+    "answer": "Beton dayanımı ve mühendislik değerlendirmesine göre sökülür.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kazık bütünlük testi neyi inceler?",
+    "answer": "Kazık gövdesindeki olası süreksizliklerin değerlendirilmesine yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kazık yükleme testi neden yapılır?",
+    "answer": "Kazığın yük altındaki davranışını değerlendirmek için yapılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kazık başlığı ne işe yarar?",
+    "answer": "Üst yapı yüklerinin kazıklara aktarılmasını sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Tremi borusu ne işe yarar?",
+    "answer": "Su veya destek sıvısı bulunan kuyularda betonun kontrollü yerleştirilmesine yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Bentonit kazıda neden kullanılır?",
+    "answer": "Uygun kazı yöntemlerinde kuyu duvarlarının stabilitesine yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Zemin sondajında numune neden alınır?",
+    "answer": "Zemin tabakalarının laboratuvar incelemesi için alınır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Yeraltı su seviyesi neden ölçülür?",
+    "answer": "Kazı, temel ve su yalıtımı tasarımına veri sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Oturma farkı nedir?",
+    "answer": "Temelin farklı bölgelerinin farklı miktarlarda düşey hareket etmesidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Komşu bina çatlakları nasıl belgelenir?",
+    "answer": "Kazı öncesi uzman incelemesi ve fotoğraflı durum tespiti yapılabilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "İnklinometre neyi ölçer?",
+    "answer": "Zemin veya iksa sistemindeki yatay hareketlerin izlenmesine yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Piezometre neyi ölçer?",
+    "answer": "Zemindeki su basıncının izlenmesinde kullanılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Şantiye röper noktası nedir?",
+    "answer": "Ölçümlerde referans alınan sabit noktadır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Total station ne işe yarar?",
+    "answer": "Arazide açı ve mesafe ölçümleriyle konum belirlemeye yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kot farkı nasıl değerlendirilir?",
+    "answer": "Onaylı proje, arazi ölçümleri ve imar koşulları birlikte incelenir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Su tutucu bant nerede kullanılır?",
+    "answer": "Beton birleşimlerinde su geçişini sınırlamak için tasarlanır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kristalize su yalıtımı nedir?",
+    "answer": "Uygun beton yüzeylerinde su geçişini azaltmayı amaçlayan bir yalıtım yöntemidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Drenaj levhası ne işe yarar?",
+    "answer": "Toprakla temas eden yüzeylerde yalıtımın korunmasına ve suyun yönlendirilmesine yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Geotekstil ne işe yarar?",
+    "answer": "Uygulamaya göre ayırma, filtreleme veya koruma işlevi görür.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Çatı süzgeci neden önemlidir?",
+    "answer": "Yağmur suyunun kontrollü uzaklaştırılmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Teras eğimi neden yapılır?",
+    "answer": "Suyun giderlere yönelmesini sağlamak için yapılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Pencere denizlik eğimi ne işe yarar?",
+    "answer": "Yağmur suyunun cepheden uzaklaştırılmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Pencere montaj bandı neden kullanılır?",
+    "answer": "Doğrama birleşimlerinde hava ve su sızdırmazlığına katkı sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Cam ara boşluğu ne işe yarar?",
+    "answer": "Isı ve ses geçişinin azaltılmasına katkı sağlayabilir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Low E cam nedir?",
+    "answer": "Isı ışınımı geçişini azaltmaya yönelik kaplamalı camdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Lamine cam nedir?",
+    "answer": "Cam katmanlarının ara tabakayla birleştirildiği cam türüdür.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Temperli cam nedir?",
+    "answer": "Isıl işlemle mekanik dayanımı artırılmış camdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Parke genleşme boşluğu neden bırakılır?",
+    "answer": "Kaplamanın nem ve sıcaklık değişimlerine bağlı hareketine izin verir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Seramik derzleri neden gereklidir?",
+    "answer": "Kaplama birleşimlerini düzenler ve uygun sistemde hareketleri karşılamaya yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Islak hacim su testi neden yapılır?",
+    "answer": "Kaplama öncesinde yalıtımın sızdırmazlığını değerlendirmek için yapılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Yerden ısıtma basınç testi neden yapılır?",
+    "answer": "Boru devrelerinin sızdırmazlığını kontrol etmek için yapılır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Isıtma kollektörü ne işe yarar?",
+    "answer": "Isıtma suyunu farklı devrelere dağıtır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Oda termostatı ne işe yarar?",
+    "answer": "Oda sıcaklığına göre ısıtmanın kontrol edilmesini sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Hidrolik dengeleme nedir?",
+    "answer": "Isıtma devrelerindeki su debilerinin tasarıma uygun ayarlanmasıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Kombi yoğuşma gideri neden gerekir?",
+    "answer": "Cihazda oluşan yoğuşma suyunun uygun biçimde uzaklaştırılmasını sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Tesisat şaftı nedir?",
+    "answer": "Bina tesisatlarının düşey geçişine ayrılan alandır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Pis su havalık borusu ne işe yarar?",
+    "answer": "Atık su sisteminde hava dolaşımına ve basınç dengesine yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Sifon neden kullanılır?",
+    "answer": "Su kapanı oluşturarak kanalizasyon kokusunun iç mekana geçmesini azaltır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Su darbesi nedir?",
+    "answer": "Boru hattında akışın ani değişmesiyle oluşan basınç dalgalanmasıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Basınç düşürücü vana ne işe yarar?",
+    "answer": "Su tesisatındaki basıncın uygun seviyede tutulmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Hidrofor ne işe yarar?",
+    "answer": "Su tesisatında gerekli basıncın sağlanmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Yangın kapısı neden kendiliğinden kapanır?",
+    "answer": "Yangın ve dumanın yayılmasını sınırlayan bölümlendirmeyi korumaya yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Duman damperi ne işe yarar?",
+    "answer": "Tasarlanan yangın senaryosunda havalandırma kanallarındaki duman hareketini kontrol etmeye yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Acil aydınlatma ne işe yarar?",
+    "answer": "Elektrik kesintisinde güvenli tahliye yollarının görünürlüğünü destekler.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Eşpotansiyel bağlantı nedir?",
+    "answer": "İletken bölümler arasındaki tehlikeli potansiyel farklarını azaltmaya yönelik bağlantıdır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Parafudr ne işe yarar?",
+    "answer": "Geçici aşırı gerilimlere karşı elektrik tesisatının korunmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Elektrik panosu etiketleri neden önemlidir?",
+    "answer": "Devrelerin güvenli biçimde tanımlanmasını ve bakımını kolaylaştırır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Asansör kuyu dibi nedir?",
+    "answer": "Asansör kuyusunun en alt bölümüdür.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Asansör kurtarma sistemi ne işe yarar?",
+    "answer": "Uygun sistemlerde elektrik kesintisi sırasında güvenli tahliyeye yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Bina enerji kimlik belgesi neyi gösterir?",
+    "answer": "Binanın enerji performansına ilişkin sınıflandırma ve bilgileri gösterir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Isı yalıtım kalınlığı nasıl seçilir?",
+    "answer": "İklim koşulları, enerji hesabı ve geçerli teknik gerekliliklere göre belirlenir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Buhar dengeleyici katman ne işe yarar?",
+    "answer": "Yapı katmanları arasındaki nem hareketinin kontrolüne yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Akustik şilte ne işe yarar?",
+    "answer": "Uygun döşeme sisteminde darbe sesi geçişini azaltmaya yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Yüzer döşeme nedir?",
+    "answer": "Taşıyıcı döşemeden ayırıcı katmanla ayrılan kaplama veya şap sistemidir.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Alçıpan derz bandı neden kullanılır?",
+    "answer": "Levha birleşimlerinin düzgün ve dayanıklı biçimde tamamlanmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Boya astarı neden sürülür?",
+    "answer": "Yüzey emiciliğini düzenlemeye ve boya aderansına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Cephe dübeli ne işe yarar?",
+    "answer": "Yalıtım levhalarının uygun alt yüzeye mekanik bağlantısını destekler.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Fileli sıva ne işe yarar?",
+    "answer": "Yalıtım sistemi yüzeyinde gerilmelerin dağıtılmasına yardımcı olur.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Damlalık profili ne işe yarar?",
+    "answer": "Yağmur suyunun cephe yüzeyine geri dönmesini azaltır.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "Numune daire neden hazırlanır?",
+    "answer": "Malzeme ve işçilik tercihlerinin uygulama öncesinde görülmesini sağlar.",
+    "voice": "tr-TR-EmelNeural"
+  },
+  {
+    "question": "İmalat kontrol formu nedir?",
+    "answer": "Yapılan işin kontrol sonuçlarını kayıt altına alan belgedir.",
+    "voice": "tr-TR-EmelNeural"
+  }
+]
