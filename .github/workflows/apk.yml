@@ -307,9 +307,12 @@ jobs:
                   shutil.copy2(src_f, SITE_DEST / name)
               elif low.endswith(('.png', '.jpg', '.jpeg')):
                   # Pre-convert to crisp mobile WebP (<name>.webp) served by MainActivity.serveOfflineSiteAsset
-                  im = Image.open(src_f).convert('RGB')
-                  im.thumbnail((960, 960), Image.Resampling.LANCZOS)
-                  im.save(SITE_DEST / (name + '.webp'), 'WEBP', quality=80, method=4)
+                  try:
+                      im = Image.open(src_f).convert('RGB')
+                      im.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                      im.save(SITE_DEST / (name + '.webp'), 'WEBP', quality=80, method=4)
+                  except (OSError, ValueError) as exc:
+                      print(f'Skipping invalid image {name}: {exc}')
 
           if (SRC / 'desktop-webp').is_dir():
               dwebp_dst = SITE_DEST / 'desktop-webp'
