@@ -44,7 +44,7 @@ jobs:
                           if attempt==3: raise
                           await asyncio.sleep(2**attempt)
                   manifest[item['question']]={'answer':answer,'file':name}
-              assert len(manifest)==58, len(manifest)
+              assert len(manifest)==len({item['question'] for item in entries}), len(manifest)
               (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
           asyncio.run(main())
           PY
