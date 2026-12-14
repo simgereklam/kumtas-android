@@ -217,12 +217,15 @@ jobs:
               src_img = SRC / rel_src
               if not src_img.is_file():
                   continue
-              im = Image.open(src_img).convert('RGB')
-              if im.width > 720:
-                  h = max(1, int(round(im.height * (720 / im.width))))
-                  im = im.resize((720, h), Image.Resampling.LANCZOS)
-              im.save(IMG_DEST / dst_name, 'WEBP', quality=76, method=4)
-              img_count += 1
+              try:
+                  im = Image.open(src_img).convert('RGB')
+                  if im.width > 720:
+                      h = max(1, int(round(im.height * (720 / im.width))))
+                      im = im.resize((720, h), Image.Resampling.LANCZOS)
+                  im.save(IMG_DEST / dst_name, 'WEBP', quality=76, method=4)
+                  img_count += 1
+              except (OSError, ValueError) as exc:
+                  print(f'Skipping invalid gallery image {rel_src}: {exc}')
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
 
           # 4. Build 100% Offline Website Bundle (assets/offline-site/) — ZERO website server dependency!
@@ -319,9 +322,12 @@ jobs:
               dwebp_dst.mkdir(parents=True, exist_ok=True)
               for wf in sorted((SRC / 'desktop-webp').iterdir()):
                   if wf.is_file() and wf.suffix.lower() == '.webp':
-                      im = Image.open(wf).convert('RGB')
-                      im.thumbnail((960, 960), Image.Resampling.LANCZOS)
-                      im.save(dwebp_dst / wf.name, 'WEBP', quality=80, method=4)
+                      try:
+                          im = Image.open(wf).convert('RGB')
+                          im.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                          im.save(dwebp_dst / wf.name, 'WEBP', quality=80, method=4)
+                      except (OSError, ValueError) as exc:
+                          print(f'Skipping invalid WebP {wf.name}: {exc}')
 
           # Encode all 7 offline subpage videos with +faststart (moov at byte 32, zero 970KB free padding!)
           subpage_videos = [
