@@ -340,7 +340,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         FrameLayout.LayoutParams heroBgLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        heroBgLp.topMargin = dp(66);
+        heroBgLp.topMargin = dp(82);
         root.addView(heroPosterView, heroBgLp);
 
         // 0B. 100% Native 60fps Hardware TextureView + MediaPlayer Hero Video (zero WebView <video> bugs!)
@@ -367,7 +367,7 @@ public class MainActivity extends Activity {
         });
         FrameLayout.LayoutParams heroVidLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        heroVidLp.topMargin = dp(66);
+        heroVidLp.topMargin = dp(82);
         root.addView(heroVideoView, heroVidLp);
 
         // 1. Transparent Persistent Shell WebView (header + centered big logo + 3D Yakut + subpages)
