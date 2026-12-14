@@ -48,7 +48,36 @@ jobs:
               (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
           asyncio.run(main())
           PY
+      - name: Combine website and new MP3 files
+        run: |
+          git clone --depth 1 https://github.com/simgereklam/kentseldonusum.git website
+          python - <<'PY'
+          import json, shutil, hashlib
+          from pathlib import Path
+          src=Path('website/yakut-sesler')
+          out=Path('yakut-500')
+          shutil.copytree(src,out)
+          assert len(list(out.glob('*.mp3')))==372
+          base=json.loads((out/'manifest.json').read_text())
+          extra=json.loads(Path('generated-emel/manifest.json').read_text())
+          hashes={hashlib.sha256(p.read_bytes()).digest() for p in out.glob('*.mp3')}
+          added={}
+          for question,item in extra.items():
+              answer=item['answer']
+              name=item['file']
+              p=Path('generated-emel')/name
+              h=hashlib.sha256(p.read_bytes()).digest()
+              if answer in base or h in hashes or (out/name).exists(): continue
+              shutil.copy2(p,out/name)
+              hashes.add(h)
+              base[answer]=name
+              added[question]=item
+          (out/'manifest.json').write_text(json.dumps(base,ensure_ascii=False,indent=2))
+          (out/'extra-faq.json').write_text(json.dumps(added,ensure_ascii=False,indent=2))
+          print('TOTAL MP3:',len(list(out.glob('*.mp3'))))
+          assert len(list(out.glob('*.mp3')))==500
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: emel-faq-mp3
-          path: generated-emel/
+          name: yakut-500-mp3
+          path: yakut-500/
