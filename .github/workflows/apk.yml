@@ -4,6 +4,10 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -414,6 +418,32 @@ jobs:
           ls -lh app/src/main/assets/yakut-3d/hero-video.mp4 app/src/main/assets/yakut-3d/hero-poster.jpg
           rm -rf /tmp/kumtas-video
 
+      - name: Download verified 500 MP3 archive
+        uses: actions/download-artifact@v4
+        with:
+          name: yakut-500-mp3
+          run-id: 49353249308
+          github-token: ${{ github.token }}
+          path: /tmp/yakut-500
+
+      - name: Install 500 MP3 assets
+        run: |
+          python3 - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          src=Path('/tmp/yakut-500')
+          dst=Path('app/src/main/assets/yakut-sesler')
+          files=list(src.glob('*.mp3'))
+          assert len(files)==500, len(files)
+          for p in dst.glob('*.mp3'):
+              assert (src/p.name).read_bytes()==p.read_bytes(), p.name
+          for p in files:
+              shutil.copy2(p,dst/p.name)
+          for name in ['manifest.json','extra-faq.json']:
+              shutil.copy2(src/name,dst/name)
+          assert len(list(dst.glob('*.mp3')))==500
+          PY
+
       - name: Run Unit Tests & Build APK
         run: gradle testDebugUnitTest assembleDebug
 
@@ -469,7 +499,7 @@ jobs:
               assert three_size > 400_000, f'three.module.min.js too small: {three_size}'
               assert seda_enc > 20_000_000, f'Expected Seda FULL 66M encoder (>20MB), got {seda_enc}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
-              assert len(mp3s) >= 372, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
+              assert len(mp3s) == 500, f'Expected exactly 500 bundled Emel MP3s, found {len(mp3s)}'
               offline_htmls = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.html')]
               assert len(offline_htmls) >= 19, f'Expected >=19 bundled offline HTML pages, found {len(offline_htmls)}'
               offline_webps = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.webp')]
