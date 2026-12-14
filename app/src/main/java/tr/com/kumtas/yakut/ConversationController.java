@@ -215,12 +215,6 @@ public final class ConversationController {
         });
 
         this.duplexEngine.setHardwareDspMode(this.hardwareDspMode);
-        this.duplexEngine.setBeforeOpenHook(() -> {
-            VoiceAudioSession.AudioMode mode = hardwareDspMode
-                    ? VoiceAudioSession.AudioMode.HW_DSP_VOIP
-                    : VoiceAudioSession.AudioMode.MEDIA_SW_AEC3;
-            audioSession.start(mode);
-        });
     }
 
     public State getState() {
@@ -289,9 +283,6 @@ public final class ConversationController {
     }
 
     public void startSession() {
-        audioSession.start(hardwareDspMode
-                ? VoiceAudioSession.AudioMode.HW_DSP_VOIP
-                : VoiceAudioSession.AudioMode.MEDIA_SW_AEC3);
         if (state == State.STOPPED || state == State.INITIALIZING) {
             setState(State.INITIALIZING, hardwareDspMode
                     ? "Donanımsal DSP yankı iptali ve mikrofon açılıyor..."
@@ -305,7 +296,6 @@ public final class ConversationController {
         pendingBargeInVerify = false;
         activeListenUntilMs = 0L;
         duplexEngine.stop();
-        audioSession.stop();
         synchronized (lock) {
             heldPausedSentences = null;
         }
@@ -433,7 +423,7 @@ public final class ConversationController {
             return true;
         }
         if (kw.equals("devam et")) {
-            if (cur != State.PAUSED_MUTED) return false;
+            if (cur != State.PAUSED_MUTED && !duplexEngine.isPaused()) return false;
             if (isDuplicateCommand(CommandParser.Action.RESUME)) return true;
             Log.i(TAG, "Instant Vosk resume: " + rawKeyword);
             triggerResume();

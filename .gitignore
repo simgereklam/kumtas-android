@@ -7,3 +7,5 @@ app/libs/*.aar
 app/src/main/assets/seda/
 app/src/main/assets/yakut-sesler/
 app/src/main/assets/kumtas-images/
+app/src/main/assets/offline-site/
+app/src/main/assets/yakut-3d/native-logo.png

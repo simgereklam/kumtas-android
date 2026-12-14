@@ -60,46 +60,32 @@
   }
 
   async function loadThreeModules() {
-    try {
-      return await Promise.all([
-        import('/__kumtas_apk_assets/three.module.min.js'),
-        import('/__kumtas_apk_assets/GLTFLoader.js')
-      ]);
-    } catch (localErr) {
-      console.warn('Local offline Three.js import fallback:', localErr);
-      try {
-        return await Promise.all([
-          import('https://esm.sh/three@0.164.1'),
-          import('https://esm.sh/three@0.164.1/examples/jsm/loaders/GLTFLoader.js')
-        ]);
-      } catch (_) {
-        return await Promise.all([
-          import('https://cdn.jsdelivr.net/npm/three@0.164.1/+esm'),
-          import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/GLTFLoader.js/+esm')
-        ]);
-      }
-    }
+    return await Promise.all([
+      import('/__kumtas_apk_assets/three.module.min.js'),
+      import('/__kumtas_apk_assets/GLTFLoader.js')
+    ]);
   }
 
   async function fetchModelBuffer() {
-    var urls = ['/__kumtas_apk_assets/yakut_v10.glb?v=1211', '/yakut_v10.glb'];
-    for (var i = 0; i < urls.length; i++) {
-      try {
-        var r = await fetch(urls[i], { priority: 'high', cache: 'no-store' });
-        if (r.ok) return await r.arrayBuffer();
-      } catch (_) {}
-    }
-    throw new Error('yakut_v10.glb load failed');
+    var r = await fetch('/__kumtas_apk_assets/yakut_v10.glb?v=143', { priority: 'high', cache: 'force-cache' });
+    if (r.ok) return await r.arrayBuffer();
+    throw new Error('yakut_v10.glb load failed: ' + r.status);
   }
+
+  // Start loading Three.js + GLB immediately without waiting for DOMContentLoaded!
+  var preloadPromise = Promise.all([loadThreeModules(), fetchModelBuffer()]).catch(function () { return null; });
 
   async function boot3D(attempt) {
     if (!document.body) {
-      setTimeout(function () { boot3D(attempt); }, 60);
+      setTimeout(function () { boot3D(attempt); }, 25);
       return;
     }
     try {
       ensureStyleAndStage();
-      var results = await Promise.all([loadThreeModules(), fetchModelBuffer()]);
+      var results = (attempt === 1 && preloadPromise) ? await preloadPromise : null;
+      if (!results) {
+        results = await Promise.all([loadThreeModules(), fetchModelBuffer()]);
+      }
       var THREE = results[0][0];
       var GLTFLoader = results[0][1].GLTFLoader;
       var modelData = results[1];
@@ -357,9 +343,5 @@
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { boot3D(1); }, { once: true });
-  } else {
-    boot3D(1);
-  }
+  boot3D(1);
 })();

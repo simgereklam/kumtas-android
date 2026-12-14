@@ -36,22 +36,19 @@ import cn.enaium.webrtc.aec3.Aec3Factory;
 import cn.enaium.webrtc.aec3.Aec3Metrics;
 import cn.enaium.webrtc.aec3.Aec3_jvmKt;
 
+import tr.com.kumtas.yakut.aectest.audio.AudioRoutingManager;
+import tr.com.kumtas.yakut.aectest.audio.CommandDetector;
+import tr.com.kumtas.yakut.aectest.audio.DualAsrCommandManager;
+import tr.com.kumtas.yakut.aectest.audio.SileroBargeInDetector;
+import tr.com.kumtas.yakut.aectest.audio.TurkishCommandEngine;
+
 /**
- * Synchronized 10ms Lock-Step Full-Duplex Voice Engine powered by Google WebRTC C++ AEC3.
- *
- * Architecture:
- * - Single URGENT_AUDIO thread drives AudioRecord (16 kHz, VOICE_RECOGNITION, 160 samples / 10ms)
- *   and continuous low-latency AudioTrack (48 kHz, USAGE_MEDIA, 480 samples / 10ms) in exact 1:1
- *   10ms frame lock-step (zero clock drift, constant acoustic delay, zero mic blinking).
- * - Every 10ms render frame (16 kHz, PCM16 float scale [-32768..32767]) feeds WebRTC AEC3
- *   analyzeRender() before analyzeCapture() + processCapture(), cancelling Emel's loudspeaker
- *   echo by 20-30 dB ERLE directly in C++ without relying on broken OEM VoIP hardware AEC.
- * - Post-AEC3 clean audio feeds:
- *   1) Custom Turkish command CNN (kws_tr_commands.tflite) for ~120ms local dur / sus / devam et.
- *   2) BargeInDetector for 140ms conversational interruption: immediately pauses Emel (<15ms),
- *      preserves exact paused word cursor for "devam et", and keeps recording the user's speech
- *      (including 280ms pre-roll) cleanly in silence for Whisper /stop-stt.
- *   3) Adaptive noise-floor speech segmenter for natural full-sentence Turkish Q&A.
+ * Synchronized 10ms Lock-Step Full-Duplex Voice Engine running the exact v1.3-bargein
+ * (kumtas-yakut-ses-test @ 7a88049) audio pipeline verbatim:
+ * - AudioRoutingManager (DSP_HW_ONLY default, AEC3_MEDIA fallback)
+ * - SileroBargeInDetector + NaturalBargeInTracker (~160ms instant natural human-voice barge-in)
+ * - DualAsrCommandManager + VoskGrammarRecognizer + CommandDetector (continuous 40ms chunks)
+ * - 20ms prefill, ~40ms low-latency AudioTrack ring, 100% speaker gain, queued16k+1600 pause rewind
  */
 public final class FullDuplexAec3Engine {
     private static final String TAG = "YakutDuplexAEC3";
@@ -60,11 +57,11 @@ public final class FullDuplexAec3Engine {
     private static final int PLAYBACK_RATE = 48000;
     private static final int FRAME_16K = 160;   // 10.0 ms @ 16 kHz
     private static final int FRAME_48K = 480;   // 10.0 ms @ 48 kHz
-    private static final int PREFILL_FRAMES_DSP = 3; // 30 ms ultra-snappy pause cut in HW-DSP mode!
-    private static final int PREFILL_FRAMES_MEDIA = 6; // 60 ms cushion in Media mode
+    private static final int PREFILL_FRAMES = 2; // Exact v1.3: 20 ms silence prefill
+    private static final int STREAM_CHUNK_FRAMES = 4; // Exact v1.3: 40 ms (640 samples) continuous ASR chunks
     private static final int PRE_ROLL_FRAMES = 54; // 540 ms rolling clean pre-roll
-    private static final int BARGE_PREROLL_FRAMES = 46; // 460 ms pre-roll preserves full onset of "Yakut..." / "Kurumsal..." / "Dur"
-    private static final int FADE_SAMPLES_16K = 64; // 4 ms click-free fade-in
+    private static final int BARGE_PREROLL_FRAMES = 46; // 460 ms pre-roll preserves full onset of mid-speech questions
+    private static final int FADE_SAMPLES_16K = 64; // Exact v1.3: 4 ms click-free fade-in / fade-out
     private static final int SENTENCE_GAP_TICKS = 10; // 100 ms natural breath between sentences
     private static final int TAIL_FLUSH_TICKS = 6; // 60 ms tail before notifying natural end
 
@@ -141,8 +138,10 @@ public final class FullDuplexAec3Engine {
     private final AtomicBoolean released = new AtomicBoolean(false);
     private final AtomicInteger loopGeneration = new AtomicInteger(0);
     private final AtomicBoolean pendingNaturalBargeIn = new AtomicBoolean(false);
+    private final AtomicBoolean cancelActiveUtterance = new AtomicBoolean(false);
+    private final AudioRoutingManager routingManager;
 
-    // Default ON: Android Hardware DSP VoIP Full-Duplex (proven 0.000 echo + 154ms Silero VAD barge-in!)
+    // Default ON: Exact v1.3 DSP_HW_ONLY Android Hardware DSP VoIP Full-Duplex
     private volatile boolean hardwareDspMode = true;
     private volatile Runnable beforeOpenHook = null;
 
@@ -157,14 +156,16 @@ public final class FullDuplexAec3Engine {
     private volatile boolean externalPausedFlag = false;
     private volatile boolean wakeWordStandby = false;
     private volatile long suppressSpeechUntilMs = 0L;
+    private volatile long lastNaturalBargeInMs = 0L;
 
     private SileroVadWrapper sileroVad;
-    private SherpaSileroBargeIn sherpaBargeIn;
-    private VoskCommandSpotter voskSpotter;
+    private SileroBargeInDetector sileroBargeIn;
+    private DualAsrCommandManager asrManager;
 
     public FullDuplexAec3Engine(Context context, Listener listener) {
         this.appContext = context.getApplicationContext();
         this.listener = listener;
+        this.routingManager = new AudioRoutingManager(this.appContext);
     }
 
     public boolean isRunning() {
@@ -177,6 +178,8 @@ public final class FullDuplexAec3Engine {
 
     public void setHardwareDspMode(boolean enabled) {
         this.hardwareDspMode = enabled;
+        if (asrManager != null) asrManager.resetState();
+        if (sileroBargeIn != null) sileroBargeIn.resetState();
     }
 
     public void setBeforeOpenHook(Runnable hook) {
@@ -210,6 +213,8 @@ public final class FullDuplexAec3Engine {
     public void start() {
         if (released.get()) return;
         if (!running.compareAndSet(false, true)) return;
+        if (asrManager != null) asrManager.resetState();
+        if (sileroBargeIn != null) sileroBargeIn.resetState();
         final int myGen = loopGeneration.incrementAndGet();
         audioThread.execute(() -> runDuplexLoop(myGen));
     }
@@ -221,6 +226,8 @@ public final class FullDuplexAec3Engine {
     public void restart() {
         if (released.get()) return;
         cancelPlayback();
+        if (asrManager != null) asrManager.resetState();
+        if (sileroBargeIn != null) sileroBargeIn.resetState();
         running.set(true);
         final int myGen = loopGeneration.incrementAndGet();
         audioThread.execute(() -> runDuplexLoop(myGen));
@@ -230,6 +237,9 @@ public final class FullDuplexAec3Engine {
         loopGeneration.incrementAndGet();
         running.set(false);
         cancelPlayback();
+        routingManager.release();
+        if (asrManager != null) asrManager.resetState();
+        if (sileroBargeIn != null) sileroBargeIn.resetState();
     }
 
     public void release() {
@@ -237,18 +247,19 @@ public final class FullDuplexAec3Engine {
         released.set(true);
         running.set(false);
         cancelPlayback();
+        routingManager.release();
         audioThread.execute(() -> {
             if (sileroVad != null) {
                 try { sileroVad.close(); } catch (Exception ignored) {}
                 sileroVad = null;
             }
-            if (sherpaBargeIn != null) {
-                try { sherpaBargeIn.close(); } catch (Exception ignored) {}
-                sherpaBargeIn = null;
+            if (sileroBargeIn != null) {
+                try { sileroBargeIn.close(); } catch (Exception ignored) {}
+                sileroBargeIn = null;
             }
-            if (voskSpotter != null) {
-                try { voskSpotter.close(); } catch (Exception ignored) {}
-                voskSpotter = null;
+            if (asrManager != null) {
+                try { asrManager.close(); } catch (Exception ignored) {}
+                asrManager = null;
             }
         });
         audioThread.shutdown();
@@ -304,21 +315,15 @@ public final class FullDuplexAec3Engine {
 
     private boolean pauseInternal(boolean triggeredByBargeIn) {
         boolean changed;
-        boolean hadJob;
         synchronized (playLock) {
-            hadJob = (activeJob != null);
-            if (!hadJob) return false;
-            changed = !paused;
+            if (activeJob == null || paused) return false;
             paused = true;
-            if (changed) {
-                pendingRewindOnPause = true;
-            }
+            pendingRewindOnPause = true;
+            changed = true;
         }
-        if (changed) {
-            final boolean barge = triggeredByBargeIn;
-            eventExecutor.execute(() -> listener.onPlaybackPaused(barge));
-        }
-        return true;
+        final boolean barge = triggeredByBargeIn;
+        eventExecutor.execute(() -> listener.onPlaybackPaused(barge));
+        return changed;
     }
 
     public boolean resumePlayback() {
@@ -326,6 +331,7 @@ public final class FullDuplexAec3Engine {
         synchronized (playLock) {
             if (activeJob == null || !paused) return false;
             paused = false;
+            pendingRewindOnPause = false;
             fadeInRemaining = FADE_SAMPLES_16K;
             resumed = true;
         }
@@ -353,36 +359,77 @@ public final class FullDuplexAec3Engine {
         if (sileroVad == null) {
             sileroVad = new SileroVadWrapper(appContext, Mode.NORMAL, 80, 320, "Yakut-SileroVAD");
         }
-        if (sherpaBargeIn == null) {
-            sherpaBargeIn = new SherpaSileroBargeIn(appContext, (vadProb, speechOnsetMs, detectedMs) -> {
-                if (!running.get() || released.get()) return;
-                if (pauseInternal(true)) {
-                    pendingNaturalBargeIn.set(true);
-                    long cutMs = (speechOnsetMs > 0L && (detectedMs - speechOnsetMs) <= 2000L)
-                            ? Math.max(1L, detectedMs - speechOnsetMs)
-                            : 160L;
-                    Log.i(TAG, String.format(Locale.US,
-                            "Natural Silero VAD Barge-In (prob=%.0f%%, cut=%dms) -> instant pause & seamless question capture!",
-                            vadProb * 100f, cutMs));
+        if (sileroBargeIn == null) {
+            sileroBargeIn = new SileroBargeInDetector(appContext, new SileroBargeInDetector.Callback() {
+                @Override
+                public void onVadReady(boolean ready, String statusText) {
+                    Log.i(TAG, "v1.3 SileroBargeInDetector ready=" + ready + " (" + statusText + ")");
+                }
+
+                @Override
+                public void onNaturalBargeIn(float vadProb, long speechOnsetMs, long detectedMs) {
+                    if (!running.get() || released.get()) return;
+                    if (pauseInternal(true)) {
+                        lastNaturalBargeInMs = SystemClock.elapsedRealtime();
+                        pendingNaturalBargeIn.set(true);
+                        long cutMs = (speechOnsetMs > 0L && (detectedMs - speechOnsetMs) <= 2000L)
+                                ? Math.max(1L, detectedMs - speechOnsetMs)
+                                : 160L;
+                        Log.i(TAG, String.format(Locale.US,
+                                "v1.3 Natural Silero VAD Barge-In (prob=%.0f%%, cut=%dms) -> instant pause & seamless capture!",
+                                vadProb * 100f, cutMs));
+                    }
                 }
             });
         }
-        if (voskSpotter == null) {
-            voskSpotter = new VoskCommandSpotter(
+        if (asrManager == null) {
+            asrManager = new DualAsrCommandManager(
                     appContext,
-                    kw -> {
-                        if (!running.get() || released.get()) return;
-                        if ("dur".equals(kw) || "sus".equals(kw)) {
-                            pendingNaturalBargeIn.set(false);
-                            pauseInternal(false);
-                        } else if ("yakut".equals(kw)) {
-                            pauseInternal(true);
-                        }
-                        eventExecutor.execute(() -> listener.onKeywordSpotted(kw));
-                    },
-                    new VoskCommandSpotter.StateProvider() {
+                    TurkishCommandEngine.EngineType.VOSK_GRAMMAR,
+                    new TurkishCommandEngine.Callback() {
                         @Override
-                        public boolean isPlayingNow() {
+                        public void onRecognizerReady(boolean ready, String statusText) {
+                            Log.i(TAG, "v1.3 DualAsrCommandManager ready=" + ready + " (" + statusText + ")");
+                        }
+
+                        @Override
+                        public void onLiveTranscript(String text) {}
+
+                        @Override
+                        public void onEchoRejected(String text) {}
+
+                        @Override
+                        public void onNonCommandSettled(String text) {}
+
+                        @Override
+                        public void onCommandDetected(
+                                CommandDetector.Command cmd,
+                                String label,
+                                String heardText,
+                                long detectedMs
+                        ) {
+                            if (!running.get() || released.get()) return;
+                            long now = SystemClock.elapsedRealtime();
+                            if (cmd == CommandDetector.Command.STOP_DUR || cmd == CommandDetector.Command.STOP_SUS) {
+                                String kw = (cmd == CommandDetector.Command.STOP_DUR) ? "dur" : "sus";
+                                pendingNaturalBargeIn.set(false);
+                                cancelActiveUtterance.set(true);
+                                if ((now - lastNaturalBargeInMs) >= 800L || isPlaying()) {
+                                    pauseInternal(false);
+                                }
+                                eventExecutor.execute(() -> listener.onKeywordSpotted(kw));
+                            } else if (cmd == CommandDetector.Command.RESUME_DEVAM) {
+                                if (!isPlaying()) {
+                                    pendingNaturalBargeIn.set(false);
+                                    cancelActiveUtterance.set(true);
+                                    eventExecutor.execute(() -> listener.onKeywordSpotted("devam et"));
+                                }
+                            }
+                        }
+                    },
+                    new TurkishCommandEngine.PlaybackStateProvider() {
+                        @Override
+                        public boolean isSpeakingNow() {
                             return isPlaying();
                         }
 
@@ -459,21 +506,23 @@ public final class FullDuplexAec3Engine {
             String aecNote = "OK";
 
             try {
-                // 0. Configure AudioManager routing (MODE_IN_COMMUNICATION vs MODE_NORMAL) cleanly before opening HAL streams
+                // 0. Exact v1.3 AudioRoutingManager (DSP_HW_ONLY default, AEC3_MEDIA fallback)
+                AudioRoutingManager.AecMode routeMode = useHwDsp
+                        ? AudioRoutingManager.AecMode.DSP_HW_ONLY
+                        : AudioRoutingManager.AecMode.AEC3_MEDIA;
+                routingManager.applyMode(routeMode);
                 Runnable hook = beforeOpenHook;
                 if (hook != null) {
                     hook.run();
                 }
 
-                // 1. Initialize AudioRecord:
-                //    - HW_DSP_VOIP: AudioSource.VOICE_COMMUNICATION -> activates Qualcomm Hexagon DSP hardware AEC/Fluence
-                //    - MEDIA_SW_AEC3: AudioSource.VOICE_RECOGNITION -> raw linear gain for software WebRTC AEC3
+                // 1. Initialize AudioRecord (exact v1.3 buffer sizing: 8 frames)
                 int audioSource = useHwDsp
                         ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
                         : MediaRecorder.AudioSource.VOICE_RECOGNITION;
                 int minRecBuf = AudioRecord.getMinBufferSize(
                         CAPTURE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int recBufBytes = Math.max(minRecBuf * 2, FRAME_16K * 2 * 12);
+                int recBufBytes = Math.max(minRecBuf * 2, FRAME_16K * 2 * 8);
                 mic = new AudioRecord(
                         audioSource,
                         CAPTURE_RATE,
@@ -485,8 +534,7 @@ public final class FullDuplexAec3Engine {
                     throw new IllegalStateException("Mikrofon başlatılamadı");
                 }
 
-                // 2. Attach Android Hardware DSP AcousticEchoCanceler + NoiseSuppressor in HW_DSP_VOIP mode
-                //    (Deliberately leaves AGC OFF so residual speaker floor is never amplified between words!)
+                // 2. Attach Android Hardware DSP AcousticEchoCanceler + NoiseSuppressor in DSP_HW_ONLY mode
                 if (useHwDsp) {
                     int sessionId = mic.getAudioSessionId();
                     try {
@@ -511,19 +559,16 @@ public final class FullDuplexAec3Engine {
                     } catch (Throwable t) {
                         Log.w(TAG, "Hardware NoiseSuppressor attach warning: " + t.getMessage());
                     }
-                    Log.i(TAG, "HW_DSP_VOIP initialized: hwAec=" + hwAecActive + " hwNs=" + hwNsActive);
+                    Log.i(TAG, "v1.3 DSP_HW_ONLY initialized: hwAec=" + hwAecActive + " hwNs=" + hwNsActive);
                 }
 
-                // 3. Software Google WebRTC C++ AEC3:
-                //    - Always active in MEDIA_SW_AEC3 mode.
-                //    - In HW_DSP_VOIP mode, only engaged as automatic safety net if device lacks Hardware AEC,
-                //      so software nonlinear suppression never crushes human double-talk on top of Qualcomm DSP!
+                // 3. Exact v1.3 Google WebRTC C++ AEC3 setup (bypassed in DSP_HW_ONLY when HW-AEC is active)
                 final boolean runSwAec3 = !useHwDsp || !hwAecActive;
                 if (runSwAec3) {
                     try {
                         aecConfig = Aec3_jvmKt.createAec3Config();
-                        aecConfig.setDelayDefaultDelay(useHwDsp ? 20 : 65);
-                        aecConfig.setFilterInitialStateSeconds(0.5f);
+                        aecConfig.setDelayDefaultDelay(useHwDsp ? 8 : 30);
+                        aecConfig.setFilterInitialStateSeconds(0.4f);
                         aecConfig.setFilterConservativeInitialPhase(false);
                         aecEnv = Aec3_jvmKt.createAec3Environment();
                         aecFactory = Aec3_jvmKt.createAec3FactoryWithConfig(aecConfig);
@@ -541,9 +586,7 @@ public final class FullDuplexAec3Engine {
                     aecNote = hwNsActive ? "HW-DSP+NS" : "HW-DSP";
                 }
 
-                // 4. Initialize ONE unbroken continuous low-latency AudioTrack matched to the active audio path:
-                //    - HW_DSP_VOIP: USAGE_VOICE_COMMUNICATION (routes through Qualcomm ADSP echo reference!)
-                //    - MEDIA_SW_AEC3: USAGE_MEDIA (full-range loudspeaker)
+                // 4. Exact v1.3 ultra-low-latency AudioTrack (~40ms ring buffer)
                 int trackUsage = useHwDsp
                         ? AudioAttributes.USAGE_VOICE_COMMUNICATION
                         : AudioAttributes.USAGE_MEDIA;
@@ -562,36 +605,35 @@ public final class FullDuplexAec3Engine {
                 if (sileroVad != null) {
                     sileroVad.resetState();
                 }
-                if (sherpaBargeIn != null) {
-                    sherpaBargeIn.resetState();
+                if (sileroBargeIn != null) {
+                    sileroBargeIn.resetState();
                 }
-                if (voskSpotter != null) {
-                    voskSpotter.resetState();
+                if (asrManager != null) {
+                    asrManager.resetState();
                 }
                 pendingNaturalBargeIn.set(false);
+                cancelActiveUtterance.set(false);
 
-                // Start microphone FIRST and discard 3 warm-up frames (~30ms) so ADC DMA is streaming steadily,
-                // THEN pre-fill minimal silence (30ms in HW-DSP / 60ms in Media) and start speaker!
+                // Exact v1.3 startup sequence: start mic first, warm up 2 frames, prefill 20ms silence, start speaker
                 mic.startRecording();
                 if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                     throw new IllegalStateException("Mikrofon kaydı başlatılamadı");
                 }
                 short[] warmupMic = new short[FRAME_16K];
-                for (int wIdx = 0; wIdx < 3 && running.get() && loopGeneration.get() == myGen; wIdx++) {
+                for (int wIdx = 0; wIdx < 2 && running.get() && loopGeneration.get() == myGen; wIdx++) {
                     mic.read(warmupMic, 0, FRAME_16K);
                 }
-                int prefillFrames = useHwDsp ? PREFILL_FRAMES_DSP : PREFILL_FRAMES_MEDIA;
                 int prefillFrameLen = trackIs16k ? FRAME_16K : FRAME_48K;
-                short[] silencePrefill = new short[prefillFrameLen * prefillFrames];
+                short[] silencePrefill = new short[prefillFrameLen * PREFILL_FRAMES];
                 long totalWrittenTrack = Math.max(0, speaker.write(silencePrefill, 0, silencePrefill.length));
                 speaker.play();
 
                 final boolean fAecReady = hwAecActive || aec3Ready;
-                final boolean fVadReady = (sherpaBargeIn != null && sherpaBargeIn.isReady())
+                final boolean fVadReady = (sileroBargeIn != null && sileroBargeIn.isReady())
                         || (sileroVad != null && sileroVad.isReady());
                 final String fNote = hwAecActive
-                        ? (hwNsActive ? "DSP:HW-AEC+NS" : "DSP:HW-AEC")
-                        : (useHwDsp ? "DSP:SW-AEC3" : ("MEDYA:AEC3" + (aec3Ready ? "" : " (" + aecNote + ")")));
+                        ? (hwNsActive ? "v1.3 DSP:HW-AEC+NS" : "v1.3 DSP:HW-AEC")
+                        : (useHwDsp ? "v1.3 DSP:SW-AEC3" : ("v1.3 MEDYA:AEC3" + (aec3Ready ? "" : " (" + aecNote + ")")));
                 eventExecutor.execute(() -> listener.onEngineStarted(fAecReady, fVadReady, fNote));
 
                 // Reusable real-time buffers (zero per-frame heap churn!)
@@ -602,8 +644,8 @@ public final class FullDuplexAec3Engine {
                 float[] capFloat = new float[FRAME_16K];
                 float[] rawNorm = new float[FRAME_16K];
                 float[] cleanNorm = new float[FRAME_16K];
-                float[] voskAccum = new float[FRAME_16K * 8]; // 80ms chunk for Vosk TR streaming commands
-                int voskAccumLen = 0;
+                float[] streamAccum = new float[FRAME_16K * STREAM_CHUNK_FRAMES]; // Exact v1.3: 40ms continuous ASR chunk
+                int streamAccumPos = 0;
 
                 // 540ms rolling pre-roll ring buffer
                 float[] preRoll = new float[FRAME_16K * PRE_ROLL_FRAMES];
@@ -619,9 +661,6 @@ public final class FullDuplexAec3Engine {
                 int speechStartFrames = 0;
                 int trailingSilenceFrames = 0;
 
-                float playbackEchoFloor = 0.003f;
-
-                // Production 4-gate room-adaptive LiveBargeInDetector (30ms frame accumulator = 3 x 10ms)
                 LiveBargeInDetector liveBargeIn = new LiveBargeInDetector();
                 AudioConditioner idleVadConditioner = new AudioConditioner();
                 int bargeSubCount = 0;
@@ -659,7 +698,7 @@ public final class FullDuplexAec3Engine {
                     frameCounter++;
                     long now = SystemClock.elapsedRealtime();
 
-                    // ---- A. Pull next 10ms (160 samples @ 16 kHz) of Emel render audio ----
+                    // ---- A. Exact v1.3 AudioTrack queue & render reference PCM (speakerGain = 1.0f) ----
                     long headTrack = speaker.getPlaybackHeadPosition() & 0xFFFFFFFFL;
                     long queuedTrack = Math.max(0L, totalWrittenTrack - headTrack);
                     int queued16k = trackIs16k ? (int) queuedTrack : (int) (queuedTrack / 3L);
@@ -668,7 +707,7 @@ public final class FullDuplexAec3Engine {
                         if (pendingRewindOnPause) {
                             pendingRewindOnPause = false;
                             if (activeJob != null && activeJob.currentPcm != null) {
-                                int rewindSamples = queued16k + 2400; // unplayed track buffer + 150ms word onset
+                                int rewindSamples = queued16k + 1600; // Exact v1.3: unplayed AudioTrack samples + 100ms onset
                                 activeJob.samplePos16k = Math.max(0, activeJob.samplePos16k - rewindSamples);
                             }
                         }
@@ -677,18 +716,19 @@ public final class FullDuplexAec3Engine {
                     boolean audioPlayingNow = pullRenderFrame16k(render16k);
                     if (audioPlayingNow) {
                         lastAudioActiveMs = now;
-                        // Keep speaker out of nonlinear clipping: 0.85x in HW DSP call path, 0.72x in Media SW AEC3
-                        float headroom = useHwDsp ? 0.85f : 0.72f;
-                        for (int i = 0; i < FRAME_16K; i++) {
-                            render16k[i] = (short) Math.round(render16k[i] * headroom);
+                        if (!useHwDsp) {
+                            // In Media software-AEC3 mode only, keep speaker linear
+                            for (int i = 0; i < FRAME_16K; i++) {
+                                render16k[i] = (short) Math.round(render16k[i] * 0.85f);
+                            }
                         }
                     }
 
-                    // Smooth 4ms click-free fade-out when transitioning from audio to silence without flushing AudioTrack
+                    // Exact v1.3: 4ms click-free fade-out when transitioning from audio to silence
                     if (!audioPlayingNow && prevRenderSample != 0) {
-                        for (int i = 0; i < 64; i++) {
-                            float w = (float) (64 - i) / 64.0f;
-                            render16k[i] = (short) Math.round(prevRenderSample * w);
+                        for (int i = 0; i < FADE_SAMPLES_16K; i++) {
+                            float wFade = (float) (FADE_SAMPLES_16K - i) / (float) FADE_SAMPLES_16K;
+                            render16k[i] = (short) Math.round(prevRenderSample * wFade);
                         }
                     }
 
@@ -704,7 +744,7 @@ public final class FullDuplexAec3Engine {
                         totalWrittenTrack += w;
                     }
 
-                    // ---- B. Process Capture: Qualcomm Hardware DSP AEC (HW_DSP_VOIP) OR WebRTC C++ AEC3 ----
+                    // ---- B. Exact v1.3 DC-block raw mic & run WebRTC C++ AEC3 (when active) ----
                     double sumSqRender = 0.0;
                     double sumSqRaw = 0.0;
                     for (int i = 0; i < FRAME_16K; i++) {
@@ -723,7 +763,6 @@ public final class FullDuplexAec3Engine {
                         sumSqRaw += hp * hp;
                     }
                     float renderRms = (float) Math.sqrt(sumSqRender / FRAME_16K);
-                    float rawRms = (float) Math.sqrt(sumSqRaw / FRAME_16K);
 
                     if (audioPlayingNow && (now - lastSpeakerMeterMs >= 55L)) {
                         lastSpeakerMeterMs = now;
@@ -750,18 +789,28 @@ public final class FullDuplexAec3Engine {
                             cleanNorm[i] = v;
                         }
 
-                        if (frameCounter % 25 == 0) {
+                        if (frameCounter % 20 == 0) {
                             Aec3Metrics m = aecControl.getMetrics();
                             aecErleDb = m.getEchoReturnLossEnhancement();
                             aecDelayMs = m.getDelayMs();
                         }
                     } else {
-                        // In HW_DSP_VOIP mode with hwAecActive=true, rawNorm is ALREADY hardware-echo-cancelled
-                        // by Qualcomm Hexagon DSP (proven 0.000 RMS echo on Redmi Note 10 Pro)!
                         System.arraycopy(rawNorm, 0, cleanNorm, 0, FRAME_16K);
                     }
 
-                    // Check if SherpaSileroBargeIn just paused Yakut because the user started speaking!
+                    if (cancelActiveUtterance.compareAndSet(true, false)) {
+                        if (inUtterance) {
+                            inUtterance = false;
+                            uttTriggeredByBargeIn = false;
+                            uttLen = 0;
+                            uttPeakRms = 0f;
+                            speechStartFrames = 0;
+                            trailingSilenceFrames = 0;
+                            bargeInHoldFrames = 0;
+                            eventExecutor.execute(() -> listener.onSpeechActivity(false));
+                        }
+                    }
+
                     boolean naturalBargeHandoff = pendingNaturalBargeIn.compareAndSet(true, false);
 
                     long echoTailMs = (useHwDsp && hwAecActive)
@@ -822,7 +871,6 @@ public final class FullDuplexAec3Engine {
                         } else {
                             eventExecutor.execute(() -> listener.onSpeakerLevel(0f));
                             if (!naturalBargeHandoff) {
-                                // Normal playback finish or manual pause: wipe echo tail cleanly
                                 if (sileroVad != null) sileroVad.resetState();
                                 Arrays.fill(preRoll, 0f);
                                 suppressSpeechUntilMs = Math.max(suppressSpeechUntilMs, now + echoTailMs);
@@ -830,7 +878,7 @@ public final class FullDuplexAec3Engine {
                         }
                     }
 
-                    // SEAMLESS BARGE-IN HANDOFF: Yakut just silenced in ~155ms — immediately capture the
+                    // SEAMLESS BARGE-IN HANDOFF: Yakut just silenced in ~160ms — immediately capture the
                     // user's ongoing speech INCLUDING 460ms pre-roll so NOT A SINGLE SYLLABLE is lost!
                     if (naturalBargeHandoff && !audioPlayingNow) {
                         int preSamples = FRAME_16K * BARGE_PREROLL_FRAMES;
@@ -838,7 +886,7 @@ public final class FullDuplexAec3Engine {
                         uttLen = preSamples;
                         inUtterance = true;
                         uttTriggeredByBargeIn = true;
-                        bargeInHoldFrames = 24; // 240ms hold lets user continue speaking smoothly ("Yakut, ...")
+                        bargeInHoldFrames = 24;
                         speechStartFrames = 0;
                         trailingSilenceFrames = 0;
                         uttPeakRms = Math.max(0.025f, cleanRms);
@@ -870,27 +918,23 @@ public final class FullDuplexAec3Engine {
                         }
                     }
 
-                    // Feed proven 154ms neural Silero VAD barge-in detector continuously during playback!
-                    if (sherpaBargeIn != null) {
-                        float minRms = hwAecActive
-                                ? NaturalBargeInTracker.DEFAULT_MIN_CLEAN_RMS
-                                : Math.max(0.010f, playbackEchoFloor * 2.2f);
-                        sherpaBargeIn.offerFrame10ms(cleanNorm, audioPlayingNow, hwAecActive || aec3Ready, minRms);
+                    // ---- Exact v1.3: Feed 10ms post-AEC frame into SileroBargeInDetector & continuous 40ms chunks into DualAsrCommandManager ----
+                    boolean aecProtected = hwAecActive || aec3Ready;
+                    if (sileroBargeIn != null) {
+                        sileroBargeIn.offerFrame10ms(cleanNorm, audioPlayingNow, aecProtected);
                     }
 
-                    // Feed proven 6/6 Vosk TR Closed-Grammar spotter (80ms chunks) during playback & pause!
-                    if (voskSpotter != null && voskSpotter.isReady() && (audioPlayingNow || pausedNow)) {
-                        System.arraycopy(cleanNorm, 0, voskAccum, voskAccumLen, FRAME_16K);
-                        voskAccumLen += FRAME_16K;
-                        if (voskAccumLen >= voskAccum.length) {
-                            voskSpotter.offerChunk(Arrays.copyOf(voskAccum, voskAccumLen), audioPlayingNow);
-                            voskAccumLen = 0;
+                    if (asrManager != null) {
+                        System.arraycopy(cleanNorm, 0, streamAccum, streamAccumPos, FRAME_16K);
+                        streamAccumPos += FRAME_16K;
+                        if (streamAccumPos >= streamAccum.length) {
+                            float[] chunkCopy = Arrays.copyOf(streamAccum, streamAccum.length);
+                            streamAccumPos = 0;
+                            asrManager.offerChunk(chunkCopy, audioPlayingNow);
                         }
-                    } else {
-                        voskAccumLen = 0;
                     }
 
-                    // Stream clean mic audio (conditioned for quiet HW-DSP VOICE_COMMUNICATION mic gain) to idle Silero VAD
+                    // Stream clean mic audio to idle Silero VAD for full-sentence Q&A capture
                     boolean sileroReady = sileroVad != null && sileroVad.isReady();
                     if (!audioPlayingNow && (inUtterance || (!useAecSignal && now >= suppressSpeechUntilMs)) && sileroReady) {
                         float[] vadInput = (useHwDsp && hwAecActive)
@@ -899,22 +943,22 @@ public final class FullDuplexAec3Engine {
                         sileroVad.feedSamples(vadInput, FRAME_16K);
                     }
 
-                    // ---- Live HW-DSP / WebRTC AEC3 + Neural Silero VAD Telemetry ----
-                    if (now - lastDiagMs >= 260L) {
+                    // ---- Live v1.3 HW-DSP / WebRTC AEC3 + Neural Silero VAD Telemetry ----
+                    if (now - lastDiagMs >= 220L) {
                         lastDiagMs = now;
-                        int vadPct = (sherpaBargeIn != null)
-                                ? Math.min(100, Math.max(0, Math.round(sherpaBargeIn.getLastVadProb() * 100f)))
+                        int vadPct = (sileroBargeIn != null)
+                                ? Math.min(100, Math.max(0, Math.round(sileroBargeIn.getLastVadProb() * 100f)))
                                 : 0;
                         final String diag;
                         if (useHwDsp && hwAecActive) {
                             diag = String.format(Locale.US,
-                                    "DSP:HW-AEC%s | Mic:%.3f | VAD:%%%d (Araya Gir AÇIK)",
+                                    "v1.3 DSP:HW-AEC%s | Mic:%.3f | VAD:%%%d (Araya Gir AÇIK)",
                                     hwNsActive ? "+NS" : "", cleanRms, vadPct);
                         } else if (aec3Ready) {
                             double dispErle = liveBargeIn.getMeasuredErleDb() > 0.0
                                     ? liveBargeIn.getMeasuredErleDb() : aecErleDb;
                             diag = String.format(Locale.US,
-                                    "%s ERLE:%.0fdB Dly:%dms | Tmz:%.3f | VAD:%%%d",
+                                    "v1.3 %s ERLE:%.0fdB Dly:%dms | Tmz:%.3f | VAD:%%%d",
                                     useHwDsp ? "DSP:SW-AEC3" : "MEDYA:AEC3",
                                     dispErle, aecDelayMs, cleanRms, vadPct);
                         } else {
@@ -924,15 +968,7 @@ public final class FullDuplexAec3Engine {
                         eventExecutor.execute(() -> listener.onDiagnostics(diag));
                     }
 
-                    // ---- C2. During PLAYBACK: Track residual echo floor (SherpaSileroBargeIn handles 155ms cut!) ----
                     if (audioPlayingNow) {
-                        if (cleanRms < playbackEchoFloor) {
-                            playbackEchoFloor = playbackEchoFloor * 0.78f + cleanRms * 0.22f;
-                        } else if (cleanRms < playbackEchoFloor * 2.0f) {
-                            playbackEchoFloor = playbackEchoFloor * 0.985f + cleanRms * 0.015f;
-                        }
-                        if (playbackEchoFloor < 0.0012f) playbackEchoFloor = 0.0012f;
-                        if (playbackEchoFloor > 0.018f) playbackEchoFloor = 0.018f;
                         continue;
                     }
 
@@ -956,7 +992,7 @@ public final class FullDuplexAec3Engine {
                                 speechStartFrames = 0;
                                 trailingSilenceFrames = 0;
                                 uttPeakRms = cleanRms;
-                                int preSamples = FRAME_16K * 30; // 300ms pre-roll so first syllable never clips
+                                int preSamples = FRAME_16K * 30;
                                 copyFromRing(preRoll, preRollWrite, preSamples, uttBuf);
                                 uttLen = preSamples;
                                 if (!strictStandby) {
@@ -1090,7 +1126,7 @@ public final class FullDuplexAec3Engine {
                     Log.w(TAG, "Duplex audio loop interrupted, recovering...", e);
                     eventExecutor.execute(() -> listener.onError("Ses motoru yenileniyor..."));
                     try {
-                        Thread.sleep(450);
+                        Thread.sleep(350);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         break;
@@ -1128,9 +1164,8 @@ public final class FullDuplexAec3Engine {
             int minTrackBuf = AudioTrack.getMinBufferSize(
                     sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (minTrackBuf <= 0) return null;
-            // Tight ~60ms ring in HW-DSP VoIP path for instant <40ms acoustic pause cut!
-            int ringFrames = (usage == AudioAttributes.USAGE_VOICE_COMMUNICATION) ? 6 : 14;
-            int trackBufBytes = Math.max(minTrackBuf, frameSamples * 2 * ringFrames);
+            // Exact v1.3 buildLowLatencyTrack: tight ~40ms ring (4 frames)
+            int trackBufBytes = Math.max(minTrackBuf, frameSamples * 2 * 4);
             AudioTrack.Builder tb = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
                             .setUsage(usage)

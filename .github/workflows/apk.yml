@@ -19,24 +19,76 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Verify Verbatim v1.3-bargein Audio System (Zero-Modification Check)
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          expected = {
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/AudioConditioner.java': '683de06351',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/AudioRoutingManager.java': 'a68d3f0515',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/CommandDetector.java': '7693cdbb82',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/DualAsrCommandManager.java': 'b8bacc88d4',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/NaturalBargeInTracker.java': 'af75fd40e2',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/SileroBargeInDetector.java': '30c6acea16',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/StreamingSedaRecognizer.java': '0abba6f93a',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/TestSpeechLoader.java': 'c28e2d0506',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/TurkishCommandEngine.java': '293bee8e89',
+              'app/src/main/java/tr/com/kumtas/yakut/aectest/audio/VoskGrammarRecognizer.java': '5d97b010ad',
+              'app/src/test/java/tr/com/kumtas/yakut/aectest/audio/CommandDetectorTest.java': 'b8e0289f00',
+          }
+          for rel, prefix in expected.items():
+              data = Path(rel).read_bytes()
+              git_sha = hashlib.sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
+              assert git_sha.startswith(prefix), f'v1.3 file modified! {rel}: got {git_sha}, expected {prefix}'
+          print(f'Verified {len(expected)} v1.3-bargein (7a88049) audio files 100% byte-for-byte identical!')
+          PY
+
       - name: Install Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
 
-      - name: Bundle Official Emel MP3 Recordings, Site Knowledge & Kumtas WebP Photos
+      - name: Bundle Emel MP3s, 100% Offline Website (Pages + WebP + Faststart Videos), Fast 3D Yakut & Frame-0 Logo
         run: |
-          rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler app/src/main/assets/kumtas-images
+          set -e
+          which ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libcairo2)
+          python3 -c "import PIL, cairosvg" 2>/dev/null || python3 -m pip install --break-system-packages -q Pillow cairosvg
+
+          rm -rf /tmp/kentseldonusum-voice app/src/main/assets/yakut-sesler app/src/main/assets/kumtas-images app/src/main/assets/offline-site
           git clone --depth 1 --filter=blob:none --sparse https://github.com/simgereklam/kentseldonusum.git /tmp/kentseldonusum-voice
-          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone /yakut-sesler /yakut-site-voice.js /yakut_v10.glb /desktop-webp /kentsel.1.png /kentsel.3.png /kentsel.5.png /kentsel.6.png /kentsel.8.png /kentsel.9.png
-          python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q Pillow
+          git -C /tmp/kentseldonusum-voice sparse-checkout set --no-cone \
+            '/yakut-sesler' \
+            '/yakut-site-voice.js' \
+            '/yakut_v10.glb' \
+            '/desktop-webp' \
+            '/*.html' \
+            '/style.css' \
+            '/script.js' \
+            '/*.png' \
+            '/*.jpg' \
+            '/*.jpeg' \
+            '/*.webp' \
+            '/*.svg' \
+            '/*.ico' \
+            '/taahhut-proje.mp4' \
+            '/kentsel-donusum-proje (1).mp4' \
+            '/insaat-proje.mp4' \
+            '/hizmetlerimiz.mp4' \
+            '/gemini_generated_video_73b490f5.mp4' \
+            '/kentsel-banner-hd-24.mp4' \
+            '/kentsel-donusum.mp4'
+
           python3 - <<'PY'
-          import json, re, shutil
+          import io, json, re, shutil, struct, subprocess, urllib.request
           from pathlib import Path
           from PIL import Image
+          import cairosvg
 
           SRC = Path('/tmp/kentseldonusum-voice')
           DEST = Path('app/src/main/assets/yakut-sesler')
           DEST.mkdir(parents=True, exist_ok=True)
 
+          # 1. Bundle 198 studio Emel MP3 recordings + site-voice.json
           manifest_path = SRC / 'yakut-sesler' / 'manifest.json'
           manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
           shutil.copy2(manifest_path, DEST / 'manifest.json')
@@ -58,14 +110,64 @@ jobs:
           print(f'Bundled {copied} Emel MP3 recordings ({total/1048576:.2f} MB) + {len(site_voice)} site topics')
           assert copied >= 150, f'Too few MP3s bundled: {copied}'
 
+          # 2. Bundle 3D Yakut GLB with fast 1024px embedded textures (unchanged mesh, morphs & 13 animations!)
           AVATAR_DEST = Path('app/src/main/assets/yakut-3d')
           AVATAR_DEST.mkdir(parents=True, exist_ok=True)
           src_glb = SRC / 'yakut_v10.glb'
           assert src_glb.is_file() and src_glb.stat().st_size > 5_000_000, f'Missing yakut_v10.glb: {src_glb}'
-          shutil.copy2(src_glb, AVATAR_DEST / 'yakut_v10.glb')
-          print(f'Bundled 3D Yakut GLB ({src_glb.stat().st_size/1048576:.2f} MB)')
+          raw_glb = src_glb.read_bytes()
+          magic, ver, _ = struct.unpack_from('<4sII', raw_glb, 0)
+          assert magic == b'glTF' and ver == 2, 'Unexpected GLB header'
+          jlen, _ = struct.unpack_from('<II', raw_glb, 12)
+          doc = json.loads(raw_glb[20:20 + jlen])
+          boff = 20 + jlen
+          blen, _ = struct.unpack_from('<II', raw_glb, boff)
+          bdata = raw_glb[boff + 8:boff + 8 + blen]
+          img_bvs = {im['bufferView']: im for im in doc.get('images', []) if 'bufferView' in im}
+          new_bin = bytearray()
+          for idx, bv in enumerate(doc['bufferViews']):
+              st = bv.get('byteOffset', 0)
+              chunk = bdata[st:st + bv['byteLength']]
+              if idx in img_bvs and img_bvs[idx].get('mimeType') == 'image/jpeg':
+                  im = Image.open(io.BytesIO(chunk)).convert('RGB')
+                  im.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+                  buf = io.BytesIO()
+                  im.save(buf, format='JPEG', quality=86, optimize=True)
+                  if len(buf.getvalue()) < len(chunk):
+                      chunk = buf.getvalue()
+              while len(new_bin) % 4:
+                  new_bin.append(0)
+              bv['byteOffset'] = len(new_bin)
+              bv['byteLength'] = len(chunk)
+              new_bin.extend(chunk)
+          while len(new_bin) % 4:
+              new_bin.append(0)
+          doc['buffers'][0]['byteLength'] = len(new_bin)
+          jbytes = json.dumps(doc, separators=(',', ':')).encode('utf-8')
+          jbytes += b' ' * (-len(jbytes) % 4)
+          opt_glb = (
+              struct.pack('<4sII', b'glTF', 2, 28 + len(jbytes) + len(new_bin))
+              + struct.pack('<II', len(jbytes), 0x4E4F534A)
+              + jbytes
+              + struct.pack('<II', len(new_bin), 0x004E4942)
+              + new_bin
+          )
+          out_glb = AVATAR_DEST / 'yakut_v10.glb'
+          out_glb.write_bytes(opt_glb)
+          print(f'Bundled fast 3D Yakut GLB: {len(raw_glb)/1048576:.2f} MB -> {len(opt_glb)/1048576:.2f} MB')
 
-          import urllib.request
+          # Render frame-0 native-logo.png directly from unchanged app-shell.html SVG
+          shell_html = (AVATAR_DEST / 'app-shell.html').read_text(encoding='utf-8')
+          svg_match = re.search(r'<svg class="hero-company-logo".*?</svg>', shell_html, re.S)
+          assert svg_match, 'Missing hero-company-logo SVG in app-shell.html'
+          cairosvg.svg2png(
+              bytestring=svg_match.group(0).encode('utf-8'),
+              write_to=str(AVATAR_DEST / 'native-logo.png'),
+              output_width=852,
+              output_height=790,
+          )
+          print(f'Rendered frame-0 native-logo.png ({(AVATAR_DEST / "native-logo.png").stat().st_size / 1024:.1f} KB)')
+
           three_base = 'https://raw.githubusercontent.com/mrdoob/three.js/r164'
           three_files = {
               'three.module.min.js': f'{three_base}/build/three.module.min.js',
@@ -81,6 +183,7 @@ jobs:
               out_f.write_text(raw, encoding='utf-8')
               print(f'Bundled offline Three.js r164 asset: {fname} ({out_f.stat().st_size/1024:.1f} KB)')
 
+          # 3. Legacy KumtasPagesView WebP photos
           IMG_DEST = Path('app/src/main/assets/kumtas-images')
           IMG_DEST.mkdir(parents=True, exist_ok=True)
           img_map = [
@@ -110,7 +213,6 @@ jobs:
               ('desktop-webp/kaba.6.png.webp', 'kaba_6.webp'),
           ]
           img_count = 0
-          img_bytes = 0
           for rel_src, dst_name in img_map:
               src_img = SRC / rel_src
               if not src_img.is_file():
@@ -119,12 +221,135 @@ jobs:
               if im.width > 720:
                   h = max(1, int(round(im.height * (720 / im.width))))
                   im = im.resize((720, h), Image.Resampling.LANCZOS)
-              out_path = IMG_DEST / dst_name
-              im.save(out_path, 'WEBP', quality=76, method=4)
+              im.save(IMG_DEST / dst_name, 'WEBP', quality=76, method=4)
               img_count += 1
-              img_bytes += out_path.stat().st_size
-          print(f'Bundled {img_count} Kumtas WebP photos ({img_bytes/1024:.1f} KB total)')
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
+
+          # 4. Build 100% Offline Website Bundle (assets/offline-site/) — ZERO website server dependency!
+          SITE_DEST = Path('app/src/main/assets/offline-site')
+          SITE_DEST.mkdir(parents=True, exist_ok=True)
+
+          POLISH_CSS = (
+              '<style id="kumtas-iframe-polish">'
+              'html,body{overflow-x:hidden!important;max-width:100vw!important;-webkit-text-size-adjust:100%!important;}'
+              'body{padding-bottom:175px!important;box-sizing:border-box!important;}'
+              '.header,.header-preview-videos,#yakut-v9,.yakut-widget,.yakut-fab,.float-wa{display:none!important;}'
+              '.container{width:100%!important;max-width:100%!important;padding-left:14px!important;padding-right:14px!important;box-sizing:border-box!important;}'
+              'img,svg,iframe,table{max-width:100%!important;height:auto!important;}'
+              'video{max-width:100%!important;}'
+              '.kumtas-project-video{width:100%!important;aspect-ratio:3/2!important;background:#000!important;overflow:hidden!important;}'
+              '.kumtas-project-video video{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important;}'
+              '.section{padding:18px 0!important;}'
+              '</style>'
+          )
+
+          html_count = 0
+          for src_f in sorted(SRC.iterdir()):
+              if not src_f.is_file():
+                  continue
+              name = src_f.name
+              low = name.lower()
+              if name.startswith(('yakut-', 'yandex_', 'kumtas-auto-update', 'kumtas-fresh-sw', 'kumtas-analytics')):
+                  continue
+              if low.endswith('.html'):
+                  html = src_f.read_text(encoding='utf-8', errors='replace')
+                  # Strip browser voice/analytics script tags
+                  html = re.sub(
+                      r'<script\b[^>]*\bsrc=["\'][^"\']*(?:yakut-|kumtas-analytics|kumtas-fresh-sw|kumtas-auto-update)[^"\']*["\'][^>]*>\s*</script>',
+                      '',
+                      html,
+                      flags=re.I,
+                  )
+                  # Strip competing website video controllers so bundled offline videos start in <50ms
+                  def strip_competing_video_js(m):
+                      block = m.group(0)
+                      if any(k in block for k in (
+                          'corporate-video-efficient',
+                          'let visible=false, ready=false, autoPaused=false',
+                          'let active=null,pinned=null',
+                          'navigator.serviceWorker',
+                      )):
+                          return ''
+                      return block
+                  html = re.sub(r'<script\b[^>]*>.*?</script\s*>', strip_competing_video_js, html, flags=re.S | re.I)
+                  # Remove invisible unmuted-click button overlays on project videos
+                  html = re.sub(r'<button\b[^>]*class=["\'][^"\']*kumtas-video-toggle[^"\']*["\'][^>]*>.*?</button>', '', html, flags=re.S | re.I)
+                  if low == 'kurumsal.html':
+                      html = re.sub(
+                          r'<video\b[^>]*class=["\'][^"\']*kumtas-corporate-bg[^"\']*["\'][^>]*>',
+                          '<video class="kumtas-corporate-bg" src="gemini_generated_video_73b490f5.mp4" autoplay muted loop playsinline preload="auto" aria-hidden="true">',
+                          html,
+                          count=1,
+                          flags=re.I,
+                      )
+                  elif low == 'hizmetlerimiz.html':
+                      html = re.sub(
+                          r'<video\b([^>]*)\bpreload=["\']none["\']([^>]*)>',
+                          r'<video\1autoplay preload="auto"\2>',
+                          html,
+                          flags=re.I,
+                      )
+                  elif low == 'projelerimiz.html':
+                      html = re.sub(
+                          r'<video\b([^>]*)\bpreload=["\']metadata["\']([^>]*)>',
+                          r'<video\1autoplay controls preload="auto"\2>',
+                          html,
+                          flags=re.I,
+                      )
+                      html = re.sub(r'<img\b(?![^>]*\bloading=)', '<img loading="lazy" decoding="async"', html, flags=re.I)
+                  else:
+                      html = html.replace('preload="none"', 'autoplay preload="auto"')
+                  if '</head>' in html:
+                      html = html.replace('</head>', POLISH_CSS + '</head>', 1)
+                  (SITE_DEST / name).write_text(html, encoding='utf-8')
+                  html_count += 1
+              elif low in ('style.css', 'script.js') or low.endswith(('.svg', '.ico', '.webp')):
+                  shutil.copy2(src_f, SITE_DEST / name)
+              elif low.endswith(('.png', '.jpg', '.jpeg')):
+                  # Pre-convert to crisp mobile WebP (<name>.webp) served by MainActivity.serveOfflineSiteAsset
+                  im = Image.open(src_f).convert('RGB')
+                  im.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                  im.save(SITE_DEST / (name + '.webp'), 'WEBP', quality=80, method=4)
+
+          if (SRC / 'desktop-webp').is_dir():
+              dwebp_dst = SITE_DEST / 'desktop-webp'
+              dwebp_dst.mkdir(parents=True, exist_ok=True)
+              for wf in sorted((SRC / 'desktop-webp').iterdir()):
+                  if wf.is_file() and wf.suffix.lower() == '.webp':
+                      im = Image.open(wf).convert('RGB')
+                      im.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                      im.save(dwebp_dst / wf.name, 'WEBP', quality=80, method=4)
+
+          # Encode all 7 offline subpage videos with +faststart (moov at byte 32, zero 970KB free padding!)
+          subpage_videos = [
+              'taahhut-proje.mp4',
+              'kentsel-donusum-proje (1).mp4',
+              'insaat-proje.mp4',
+              'hizmetlerimiz.mp4',
+              'gemini_generated_video_73b490f5.mp4',
+              'kentsel-banner-hd-24.mp4',
+              'kentsel-donusum.mp4',
+          ]
+          vid_total = 0
+          for vname in subpage_videos:
+              vsrc = SRC / vname
+              assert vsrc.is_file() and vsrc.stat().st_size > 100_000, f'Missing subpage video: {vname}'
+              vdst = SITE_DEST / vname
+              subprocess.run([
+                  'ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(vsrc),
+                  '-an',
+                  '-vf', "scale='if(gt(iw,ih),min(960,iw),-2)':'if(gt(iw,ih),-2,min(960,ih))'",
+                  '-c:v', 'libx264', '-profile:v', 'baseline', '-level', '3.1', '-pix_fmt', 'yuv420p',
+                  '-r', '30', '-crf', '26', '-maxrate', '2.2M', '-bufsize', '4.4M',
+                  '-preset', 'veryfast', '-movflags', '+faststart',
+                  str(vdst),
+              ], check=True)
+              vid_total += vdst.stat().st_size
+              print(f'Optimized offline video: {vname} ({vsrc.stat().st_size/1048576:.2f} MB -> {vdst.stat().st_size/1048576:.2f} MB)')
+
+          webp_total = sum(p.stat().st_size for p in SITE_DEST.rglob('*.webp'))
+          print(f'Bundled 100% offline website: {html_count} HTML pages, {webp_total/1048576:.2f} MB WebP photos, {vid_total/1048576:.2f} MB +faststart videos')
+          assert html_count >= 19, f'Expected >=19 offline HTML pages, got {html_count}'
           PY
           rm -rf /tmp/kentseldonusum-voice
 
@@ -199,11 +424,31 @@ jobs:
                   'assets/yakut-3d/app-shell.html',
                   'assets/yakut-3d/hero-video.mp4',
                   'assets/yakut-3d/hero-poster.jpg',
+                  'assets/yakut-3d/native-logo.png',
                   'assets/yakut-3d/yakut-3d-stage.js',
                   'assets/yakut-3d/three.module.min.js',
                   'assets/yakut-3d/GLTFLoader.js',
                   'assets/yakut-3d/BufferGeometryUtils.js',
                   'assets/yakut-3d/yakut_v10.glb',
+                  'assets/offline-site/style.css',
+                  'assets/offline-site/script.js',
+                  'assets/offline-site/projelerimiz.html',
+                  'assets/offline-site/hizmetlerimiz.html',
+                  'assets/offline-site/kurumsal.html',
+                  'assets/offline-site/kentsel-donusum.html',
+                  'assets/offline-site/bolgeler.html',
+                  'assets/offline-site/sss.html',
+                  'assets/offline-site/imar-plani.html',
+                  'assets/offline-site/malzeme-listesi.html',
+                  'assets/offline-site/iletisim.html',
+                  'assets/offline-site/basvuru.html',
+                  'assets/offline-site/taahhut-proje.mp4',
+                  'assets/offline-site/kentsel-donusum-proje (1).mp4',
+                  'assets/offline-site/insaat-proje.mp4',
+                  'assets/offline-site/hizmetlerimiz.mp4',
+                  'assets/offline-site/gemini_generated_video_73b490f5.mp4',
+                  'assets/offline-site/kentsel-banner-hd-24.mp4',
+                  'assets/offline-site/kentsel-donusum.mp4',
                   'assets/vosk-tr/manifest.txt',
                   'assets/seda-tr/encoder.int8.onnx',
               ]:
@@ -212,26 +457,28 @@ jobs:
               vid_size = z.getinfo('assets/yakut-3d/hero-video.mp4').file_size
               three_size = z.getinfo('assets/yakut-3d/three.module.min.js').file_size
               seda_enc = z.getinfo('assets/seda-tr/encoder.int8.onnx').file_size
-              assert glb_size > 5_000_000, f'3D Yakut GLB too small: {glb_size}'
+              assert glb_size > 3_500_000, f'3D Yakut GLB too small: {glb_size}'
               assert vid_size > 100_000, f'Hero video too small: {vid_size}'
               assert three_size > 400_000, f'three.module.min.js too small: {three_size}'
               assert seda_enc > 20_000_000, f'Expected Seda FULL 66M encoder (>20MB), got {seda_enc}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
               assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
-              imgs = [n for n in names if n.startswith('assets/kumtas-images/') and n.endswith('.webp')]
-              assert len(imgs) >= 20, f'Expected >=20 bundled Kumtas WebP photos, found {len(imgs)}'
+              offline_htmls = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.html')]
+              assert len(offline_htmls) >= 19, f'Expected >=19 bundled offline HTML pages, found {len(offline_htmls)}'
+              offline_webps = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.webp')]
+              assert len(offline_webps) >= 60, f'Expected >=60 bundled offline WebP photos, found {len(offline_webps)}'
               assert any(n.endswith('/libLiteRt.so') or 'litert' in n.lower() for n in names), 'Missing LiteRT native lib'
               assert 'lib/arm64-v8a/libsherpa-onnx-jni.so' in names, 'Missing arm64-v8a sherpa-onnx native lib'
               assert 'lib/arm64-v8a/libvosk.so' in names, 'Missing arm64-v8a Vosk native lib'
               assert 'lib/arm64-v8a/libwebrtc_aec3_jni.so' in names, 'Missing arm64-v8a WebRTC AEC3 native lib'
               assert 'lib/armeabi-v7a/libwebrtc_aec3_jni.so' in names, 'Missing armeabi-v7a WebRTC AEC3 native lib'
-          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} WebP photos + Hero Video ({vid_size/1048576:.2f} MB) + Offline 3D Yakut ({glb_size/1048576:.2f} MB) + Vosk TR + Seda FULL ({seda_enc/1048576:.1f} MB) + Silero VAD + WebRTC AEC3.')
+          print(f'APK v14.3 verification passed! Bundled {len(offline_htmls)} offline pages + {len(offline_webps)} offline WebPs + 7 offline videos + {len(mp3s)} Emel MP3s + Hero Video ({vid_size/1048576:.2f} MB) + Fast 3D Yakut ({glb_size/1048576:.2f} MB) + Verbatim v1.3 Audio Engine.')
           PY
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Kumtas-Yakut-v14.2.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Kumtas-Yakut-v14.3.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Kumtas-Yakut-v14.2-APK
-          path: Kumtas-Yakut-v14.2.apk
+          name: Kumtas-Yakut-v14.3-APK
+          path: Kumtas-Yakut-v14.3.apk
