@@ -258,6 +258,15 @@ jobs:
                   continue
               if low.endswith('.html'):
                   html = src_f.read_text(encoding='utf-8', errors='replace')
+                  # APK-only: remove the entire Kentsel Donusum visual-process card section.
+                  if low == 'kentsel-donusum.html':
+                      heading = re.search(r'<h2>\s*Kentsel Dönüşüm\s*<span[^>]*>\s*Görsel Süreci\s*</span>\s*</h2>', html, flags=re.I)
+                      if heading:
+                          section_start = html.rfind('<section', 0, heading.start())
+                          section_end = html.find('</section>', heading.end())
+                          if section_start >= 0 and section_end >= 0:
+                              html = html[:section_start] + html[section_end + len('</section>'):]
+                              print('Removed APK-only Kentsel Donusum Görsel Süreci section')
                   # Strip browser voice/analytics script tags
                   html = re.sub(
                       r'<script\b[^>]*\bsrc=["\'][^"\']*(?:yakut-|kumtas-analytics|kumtas-fresh-sw|kumtas-auto-update)[^"\']*["\'][^>]*>\s*</script>',

@@ -329,19 +329,8 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xFF041936);
         root.setFitsSystemWindows(true);
 
-        // 0A. Instant Native Hero Video Poster (never blank while MediaPlayer prepares frame 1)
-        heroPosterView = new ImageView(this);
-        heroPosterView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        try (InputStream pis = getAssets().open("yakut-3d/hero-poster.jpg")) {
-            Bitmap posterBmp = BitmapFactory.decodeStream(pis);
-            if (posterBmp != null) {
-                heroPosterView.setImageBitmap(posterBmp);
-            }
-        } catch (Throwable ignored) {}
-        FrameLayout.LayoutParams heroBgLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        heroBgLp.topMargin = dp(82);
-        root.addView(heroPosterView, heroBgLp);
+        // 0A. Do not add the frame-0 poster here: it contains the company logo already
+        // shown by app-shell.html. Keeping both layers caused a duplicate logo at startup.
 
         // 0B. 100% Native 60fps Hardware TextureView + MediaPlayer Hero Video (zero WebView <video> bugs!)
         heroVideoView = new TextureView(this);
