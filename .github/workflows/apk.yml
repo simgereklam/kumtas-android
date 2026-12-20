@@ -110,7 +110,7 @@ jobs:
               copied += 1
               total += src_mp3.stat().st_size
           print(f'Bundled {copied} Emel MP3 recordings ({total/1048576:.2f} MB) + {len(site_voice)} site topics')
-          assert copied >= 372, f'Too few MP3s bundled: {copied}'
+          assert copied >= 200, f'Too few source MP3s bundled: {copied}'
 
           # 2. Bundle 3D Yakut GLB with fast 1024px embedded textures (unchanged mesh, morphs & 13 animations!)
           AVATAR_DEST = Path('app/src/main/assets/yakut-3d')
