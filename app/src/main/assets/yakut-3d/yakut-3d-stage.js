@@ -40,7 +40,7 @@
       st.textContent =
         '#kumtas-native-yakut-3d{' +
         'position:fixed!important;left:-14px!important;bottom:52px!important;' +
-        'width:clamp(170px,45vw,230px)!important;height:clamp(260px,39dvh,350px)!important;' +
+        'width:clamp(185px,49vw,250px)!important;height:clamp(285px,43dvh,385px)!important;' +
         'z-index:99990!important;pointer-events:none!important;will-change:transform;' +
         'opacity:1!important;visibility:visible!important;' +
         'filter:drop-shadow(0 8px 14px rgba(0,28,50,0.44));' +
