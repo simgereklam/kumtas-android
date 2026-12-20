@@ -432,7 +432,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams capLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.END);
-        capLp.setMargins(dp(16), 0, dp(16), dp(72));
+        capLp.setMargins(dp(16), 0, dp(16), dp(142));
         root.addView(floatingCaption, capLp);
 
         // 4. Sleek Floating Yakut Pill (bottom-left — symmetrical opposite of website's bottom-right WhatsApp button!)
@@ -462,8 +462,8 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.START);
-        pillLp.setMargins(dp(16), 0, 0, dp(18));
+                Gravity.BOTTOM | Gravity.END);
+        pillLp.setMargins(dp(12), 0, dp(16), dp(78));
         root.addView(floatingYakutPill, pillLp);
 
         // 5. Sleek Floating Yakut Sohbet Bottom Sheet (opened only when user taps Yakut pill or says "Sohbet")
