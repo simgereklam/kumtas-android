@@ -291,6 +291,10 @@ public final class KumtasPagesView {
             addPhotoFeatureCard(root, s[0], s[1], s[2]);
         }
 
+        addInfoCard(root, "Fore kazık ve jetgrout zemin güçlendirmesi fiyata dahil",
+                "Projenin zemin koşullarına ve teknik gerekliliklerine uygun fore kazık ve jetgrout zemin güçlendirmesi, teklif edilen fiyata dahildir.",
+                "kentsel-donusum", "Detayları Dinle");
+
         addInfoCard(root, "Yarısı Bizden Devlet Desteği",
                 "Konut başına 875.000 TL hibe + 875.000 TL kredi + 125.000 TL taşınma yardımı (toplam 1.875.000 TL). Dükkan/iş yeri desteği de mevcuttur.",
                 "bilgi-1", "Desteği Dinle");
