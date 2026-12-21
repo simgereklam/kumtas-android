@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -35,6 +36,8 @@ public final class KumtasKnowledgeBase {
     private final Map<String, String> normalizedPhraseToMp3 = new HashMap<>();
     // logical key (e.g. "adres", "bilgi-1", "malzeme-23") -> exact phrase
     private final Map<String, String> keyToPhrase = new HashMap<>();
+    // Structured Turkish Q&A content bundled locally in app/src/main/assets.
+    private final List<JSONObject> structuredEntries = new ArrayList<>();
 
     public KumtasKnowledgeBase(Context context) {
         this.assets = context.getApplicationContext().getAssets();
@@ -77,6 +80,22 @@ public final class KumtasKnowledgeBase {
                     String phrase = voice.optString(key, "");
                     if (!phrase.isEmpty()) {
                         keyToPhrase.put(key, phrase);
+                    }
+                }
+            }
+            // Load the full offline question/answer catalogue. Answers are text-first;
+            // an existing bundled MP3 is used when its manifest contains the exact phrase,
+            // otherwise the current Emel synthesis fallback speaks the local answer text.
+            String bankStr = readAssetText("yakut-bilgi-bankasi.json");
+            if (bankStr != null) {
+                JSONObject bank = new JSONObject(bankStr);
+                JSONArray entries = bank.optJSONArray("entries");
+                if (entries != null) {
+                    for (int i = 0; i < entries.length(); i++) {
+                        JSONObject entry = entries.optJSONObject(i);
+                        if (entry != null && !entry.optString("answer", "").isEmpty()) {
+                            structuredEntries.add(entry);
+                        }
                     }
                 }
             }
@@ -130,6 +149,13 @@ public final class KumtasKnowledgeBase {
     public List<String> matchQuestion(String rawQuestion) {
         String n = CommandParser.normalize(rawQuestion);
         if (n.isEmpty()) return null;
+
+        // Prefer the richer local Q&A answer only when no exact studio recording
+        // already exists for that answer. Existing MP3 answers keep their priority.
+        List<String> structuredAnswer = matchStructuredQuestion(n);
+        if (structuredAnswer != null && !hasBundledMapping(structuredAnswer.get(0))) {
+            return structuredAnswer;
+        }
 
         // Never intercept explicit weather / web search / dynamic queries
         if (n.contains("hava durumu") || n.contains("hava nasil") || n.contains("kac derece")
@@ -308,6 +334,62 @@ public final class KumtasKnowledgeBase {
         if (n.contains("yenibosna")) return single("yenibosna-kentsel-donusum");
         if (n.contains("zeytinburnu")) return single("zeytinburnu-kentsel-donusum");
         return null;
+    }
+
+    private boolean hasBundledMapping(String phrase) {
+        if (phrase == null) return false;
+        String p = phrase.trim();
+        return exactPhraseToMp3.containsKey(p)
+                || normalizedPhraseToMp3.containsKey(CommandParser.normalize(p));
+    }
+
+    /**
+     * High-confidence matching against the bundled question bank.
+     * Exact question/alias matches win; keyword matching requires multiple signals
+     * to avoid answering unrelated questions from a single generic word.
+     */
+    private List<String> matchStructuredQuestion(String normalizedQuestion) {
+        if (normalizedQuestion == null || normalizedQuestion.isEmpty() || structuredEntries.isEmpty()) return null;
+        JSONObject best = null;
+        double bestScore = 0.0;
+        for (JSONObject entry : structuredEntries) {
+            double score = 0.0;
+            String question = CommandParser.normalize(entry.optString("question", ""));
+            if (!question.isEmpty()) {
+                if (normalizedQuestion.equals(question)) score = Math.max(score, 14.0);
+                else if (normalizedQuestion.contains(question) || question.contains(normalizedQuestion)) score = Math.max(score, 8.0);
+            }
+            JSONArray aliases = entry.optJSONArray("aliases");
+            if (aliases != null) {
+                for (int i = 0; i < aliases.length(); i++) {
+                    String alias = CommandParser.normalize(aliases.optString(i, ""));
+                    if (alias.isEmpty()) continue;
+                    if (normalizedQuestion.equals(alias)) score = Math.max(score, 15.0);
+                    else if (alias.length() >= 7 && normalizedQuestion.contains(alias)) score = Math.max(score, 10.0);
+                    else if (normalizedQuestion.length() >= 8 && alias.contains(normalizedQuestion)) score = Math.max(score, 7.0);
+                }
+            }
+            JSONArray keywords = entry.optJSONArray("keywords");
+            int keywordHits = 0;
+            if (keywords != null) {
+                for (int i = 0; i < keywords.length(); i++) {
+                    String keyword = CommandParser.normalize(keywords.optString(i, ""));
+                    if (!keyword.isEmpty() && normalizedQuestion.contains(keyword)) {
+                        keywordHits++;
+                        score += keyword.length() >= 7 ? 2.4 : 1.5;
+                    }
+                }
+            }
+            // Require either an explicit question/alias match or at least two topic signals.
+            if (score > bestScore && (score >= 7.0 || keywordHits >= 2)) {
+                bestScore = score;
+                best = entry;
+            }
+        }
+        if (best == null) return null;
+        String answer = best.optString("answer", "").trim();
+        if (answer.isEmpty()) return null;
+        return Collections.singletonList(answer);
     }
 
     private List<String> single(String... keys) {
