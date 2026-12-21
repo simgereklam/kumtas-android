@@ -159,10 +159,10 @@ jobs:
                       failed.append(f"{entry.get('id', '?')}: {type(exc).__name__}: {exc}")
                       if len(failed) <= 10:
                           print(f"MP3 ERROR {entry.get('id', '?')}: {type(exc).__name__}: {exc}", flush=True)
-              manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8')
+              manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
               print(f'Generated {generated}/{len(entries)} offline Emel Neural Q&A MP3 recordings', flush=True)
               if failed:
-                  print(f'Failed recordings: {len(failed)}', *failed[:10], sep='\\n', flush=True)
+                  print(f'Failed recordings: {len(failed)}', *failed[:10], sep='\n', flush=True)
               assert len(entries) == 500, f'Expected exactly 500 offline Q&A entries, found {len(entries)}'
               assert generated == 500, f'Incomplete Q&A MP3 recordings: {generated}/500'
 
