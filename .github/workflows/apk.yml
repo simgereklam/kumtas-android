@@ -146,7 +146,8 @@ jobs:
               print(f'Generated {generated}/{len(entries)} offline Emel Neural Q&A MP3 recordings')
               if failed:
                   print('Failed recordings:', *failed, sep='\\n')
-              assert generated == len(entries), f'Incomplete Q&A MP3 recordings: {generated}/{len(entries)}'
+              assert len(entries) == 500, f'Expected exactly 500 offline Q&A entries, found {len(entries)}'
+          assert generated == 500, f'Incomplete Q&A MP3 recordings: {generated}/500'
 
           asyncio.run(main())
           PY
@@ -168,13 +169,14 @@ jobs:
               ]:
                   assert required in names, f'Missing asset: {required}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
-              assert len(mp3s) >= 150, f'Expected >=150 bundled Emel MP3s, found {len(mp3s)}'
+              assert len(mp3s) >= 650, f'Expected 500 Q&A MP3s plus at least 150 official recordings, found {len(mp3s)}'
               imgs = [n for n in names if n.startswith('assets/kumtas-images/') and n.endswith('.webp')]
               assert len(imgs) >= 20, f'Expected >=20 bundled Kumtas WebP photos, found {len(imgs)}'
               assert any(n.endswith('/libLiteRt.so') or 'litert' in n.lower() for n in names), 'Missing LiteRT native lib'
               assert 'lib/arm64-v8a/libwebrtc_aec3_jni.so' in names, 'Missing arm64-v8a WebRTC AEC3 native lib'
               assert 'lib/armeabi-v7a/libwebrtc_aec3_jni.so' in names, 'Missing armeabi-v7a WebRTC AEC3 native lib'
-          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s + {len(imgs)} Kumtas WebP photos + WebRTC AEC3 JNI.')
+          assert sum(1 for n in mp3s if '/kb-' in n) >= 500, 'Missing generated offline Q&A MP3 recordings'
+          print(f'APK verification passed! Bundled {len(mp3s)} Emel MP3s including 500 Q&A recordings + {len(imgs)} Kumtas WebP photos + WebRTC AEC3 JNI.')
           PY
 
       - name: Rename APK
