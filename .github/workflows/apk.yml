@@ -65,6 +65,7 @@ jobs:
             '/yakut-site-voice.js' \
             '/yakut_v10.glb' \
             '/desktop-webp' \
+            '/public-webp' \
             '/*.html' \
             '/style.css' \
             '/script.js' \
@@ -339,6 +340,22 @@ jobs:
                           im.save(dwebp_dst / wf.name, 'WEBP', quality=80, method=4)
                       except (OSError, ValueError) as exc:
                           print(f'Skipping invalid WebP {wf.name}: {exc}')
+
+          # Include the public-webp directory used by Bolgelerimiz and other public pages.
+          if (SRC / 'public-webp').is_dir():
+              pwebp_dst = SITE_DEST / 'public-webp'
+              pwebp_dst.mkdir(parents=True, exist_ok=True)
+              for wf in sorted((SRC / 'public-webp').iterdir()):
+                  if wf.is_file() and wf.suffix.lower() == '.webp':
+                      try:
+                          im = Image.open(wf).convert('RGB')
+                          im.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                          im.save(pwebp_dst / wf.name, 'WEBP', quality=80, method=4)
+                      except (OSError, ValueError) as exc:
+                          print(f'Skipping invalid public WebP {wf.name}: {exc}')
+          required_region_images = [f'mahalle-{i}.webp' for i in range(1, 7)]
+          missing_region_images = [name for name in required_region_images if not (SITE_DEST / 'public-webp' / name).is_file()]
+          assert not missing_region_images, f'Missing Bolgelerimiz images: {missing_region_images}'
 
           # Encode all 7 offline subpage videos with +faststart (moov at byte 32, zero 970KB free padding!)
           subpage_videos = [
