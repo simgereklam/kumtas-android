@@ -147,18 +147,25 @@ jobs:
 
           async def main():
               global generated
-              for index, entry in enumerate(entries, start=1):
-                  try:
-                      answer, filename = await make_one(entry)
-                      manifest[answer] = filename
-                      generated += 1
-                      if index % 25 == 0:
-                          print(f'Emel MP3 progress: {generated}/{len(entries)}', flush=True)
-                      await asyncio.sleep(0.25)
-                  except Exception as exc:
-                      failed.append(f"{entry.get('id', '?')}: {type(exc).__name__}: {exc}")
-                      if len(failed) <= 10:
-                          print(f"MP3 ERROR {entry.get('id', '?')}: {type(exc).__name__}: {exc}", flush=True)
+              progress_lock = asyncio.Lock()
+              semaphore = asyncio.Semaphore(3)
+
+              async def process(index, entry):
+                  global generated
+                  async with semaphore:
+                      try:
+                          answer, filename = await make_one(entry)
+                          manifest[answer] = filename
+                          generated += 1
+                          if generated % 25 == 0:
+                              print(f'Emel MP3 progress: {generated}/{len(entries)}', flush=True)
+                          await asyncio.sleep(0.3)
+                      except Exception as exc:
+                          failed.append(f"{entry.get('id', '?')}: {type(exc).__name__}: {exc}")
+                          if len(failed) <= 10:
+                              print(f"MP3 ERROR {entry.get('id', '?')}: {type(exc).__name__}: {exc}", flush=True)
+
+              await asyncio.gather(*(process(i, entry) for i, entry in enumerate(entries, start=1)))
               manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
               print(f'Generated {generated}/{len(entries)} offline Emel Neural Q&A MP3 recordings', flush=True)
               if failed:
