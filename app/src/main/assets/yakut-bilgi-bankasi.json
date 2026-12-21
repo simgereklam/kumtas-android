@@ -2525,7 +2525,7 @@
         "riskli yapi tespit basvuru",
         "malik haklari"
       ],
-      "answer": "Riskli yapı tespit başvurusu, başvuru, yapının 6306 sayılı Kanun kapsamında teknik incelemeye alınmasını sağlayan resmî sürecin başlangıcıdır. Tapu kaydı, malik veya temsilci yetkisi, lisanslı kuruluş bilgisi ve başvuru evrakı birlikte kontrol edilmelidir.",
+      "answer": "Riskli yapı tespit başvurusu önemlidir; başvuru, yapının 6306 sayılı Kanun kapsamında teknik incelemeye alınmasını sağlayan resmî sürecin başlangıcıdır Uygulamada Tapu kaydı, malik veya temsilci yetkisi, lisanslı kuruluş bilgisi ve başvuru evrakı birlikte kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -2640,7 +2640,7 @@
         "riskli yapi rapor icerik",
         "malik haklari"
       ],
-      "answer": "Riskli yapı raporunun içeriği, rapor; yapının taşıyıcı sistemi, inceleme verileri, hesap ve değerlendirmeler üzerinden hazırlanır; yalnızca gözle görülen çatlaklardan ibaret değildir. Raporun bina adresi, ada-parseli, inceleme kapsamı, ekleri ve resmî kayıt durumunun aynı yapıya ait olduğu doğrulanmalıdır.",
+      "answer": "Riskli yapı raporunun içeriği önemlidir; rapor; yapının taşıyıcı sistemi, inceleme verileri, hesap ve değerlendirmeler üzerinden hazırlanır; yalnızca gözle görülen çatlaklardan ibaret değildir Uygulamada Raporun bina adresi, ada-parseli, inceleme kapsamı, ekleri ve resmî kayıt durumunun aynı yapıya ait olduğu doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -2755,7 +2755,7 @@
         "riskli yapi tebligat",
         "malik haklari"
       ],
-      "answer": "Riskli yapı tebligatı, tebligat ve ilan, maliklerin itiraz ve sonraki işlemlerden haberdar edilmesini sağlayan usul adımlarıdır. Tebliğ/ilan tarihi, muhatap, adres, ilan tutanağı ve başvuru süresi evrak üzerinden kontrol edilmelidir.",
+      "answer": "Riskli yapı tebligatı önemlidir; tebligat ve ilan, maliklerin itiraz ve sonraki işlemlerden haberdar edilmesini sağlayan usul adımlarıdır Uygulamada Tebliğ/ilan tarihi, muhatap, adres, ilan tutanağı ve başvuru süresi evrak üzerinden kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -2870,7 +2870,7 @@
         "tahliye suresi",
         "malik haklari"
       ],
-      "answer": "Riskli yapı tahliye süreci, tahliye takvimi, resmî bildirim ve ilgili mevzuat uyarınca yürütülür; her bina için sözlü olarak aynı tarih varsayılmamalıdır. Yazılı tebligattaki tarih, uzatma kararı, elektrik-su-gaz işlemleri ve eşya taşıma planı birlikte değerlendirilmelidir.",
+      "answer": "Riskli yapı tahliye süreci önemlidir; tahliye takvimi, resmî bildirim ve ilgili mevzuat uyarınca yürütülür; her bina için sözlü olarak aynı tarih varsayılmamalıdır Uygulamada Yazılı tebligattaki tarih, uzatma kararı, elektrik-su-gaz işlemleri ve eşya taşıma planı birlikte değerlendirilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -2985,7 +2985,7 @@
         "yikim karari",
         "malik haklari"
       ],
-      "answer": "Riskli yapı yıkım kararı, yıkım işlemi, riskli yapı süreci ve yetkili idarenin bildirimleri doğrultusunda gerçekleştirilir. Yıkım ruhsatı/izni, tahliye, abonelik kesintileri, çevre güvenliği ve yüklenici sorumlulukları yazılı teyit edilmelidir.",
+      "answer": "Riskli yapı yıkım kararı önemlidir; yıkım işlemi, riskli yapı süreci ve yetkili idarenin bildirimleri doğrultusunda gerçekleştirilir Uygulamada Yıkım ruhsatı/izni, tahliye, abonelik kesintileri, çevre güvenliği ve yüklenici sorumlulukları yazılı teyit edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -3100,7 +3100,7 @@
         "arsa payi hesap",
         "malik haklari"
       ],
-      "answer": "Arsa payı hesabı, arsa payı, bağımsız bölümün ana taşınmazdaki mülkiyet oranını gösterir ve dönüşüm kararları ile paylaşımda önemli olabilir. Güncel tapu kaydı, bağımsız bölüm listesi ve arsa payı toplamı kontrol edilmeli; fiilî metrekare ile aynı şey sayılmamalıdır.",
+      "answer": "Arsa payı hesabı önemlidir; arsa payı, bağımsız bölümün ana taşınmazdaki mülkiyet oranını gösterir ve dönüşüm kararları ile paylaşımda önemli olabilir Uygulamada Güncel tapu kaydı, bağımsız bölüm listesi ve arsa payı toplamı kontrol edilmeli; fiilî metrekare ile aynı şey sayılmamalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
       ],
@@ -3215,7 +3215,7 @@
         "arsa payi duzeltme",
         "malik haklari"
       ],
-      "answer": "Arsa payı düzeltme, arsa payının hatalı belirlendiği iddiası, tapu ve kuruluş belgeleri ile diğer bağımsız bölümlerin değerleri incelenerek değerlendirilir. Tapu senedi, ilk kat irtifakı belgeleri, onaylı proje ve değerleme dayanakları toplanıp uzman hukukçuya gösterilmelidir.",
+      "answer": "Arsa payı düzeltme önemlidir; arsa payının hatalı belirlendiği iddiası, tapu ve kuruluş belgeleri ile diğer bağımsız bölümlerin değerleri incelenerek değerlendirilir Uygulamada Tapu senedi, ilk kat irtifakı belgeleri, onaylı proje ve değerleme dayanakları toplanıp uzman hukukçuya gösterilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
       ],
@@ -3330,7 +3330,7 @@
         "hisseli tapu",
         "malik haklari"
       ],
-      "answer": "Hisseli tapu, hisseli tapuda bir taşınmazın mülkiyeti birden fazla kişiye paylı olarak aittir; karar ve temsil işlemleri pay durumuna göre yürür. Pay oranları, paydaş listesi, vekâlet kapsamı ve varsa miras/intikal kayıtları güncel tapudan alınmalıdır.",
+      "answer": "Hisseli tapu önemlidir; hisseli tapuda bir taşınmazın mülkiyeti birden fazla kişiye paylı olarak aittir; karar ve temsil işlemleri pay durumuna göre yürür Uygulamada Pay oranları, paydaş listesi, vekâlet kapsamı ve varsa miras/intikal kayıtları güncel tapudan alınmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
       ],
@@ -3445,7 +3445,7 @@
         "vekalet malik",
         "malik haklari"
       ],
-      "answer": "Malik vekâleti, vekâlet, malikin belirli işlemleri temsilci aracılığıyla yapmasına izin verir; kapsamı metindeki yetkilerle sınırlıdır. Satış, devir, ipotek, bedel tahsili, sözleşme ve ruhsat yetkileri ayrı ayrı okunmalı; gereksiz geniş yetki verilmemelidir.",
+      "answer": "Malik vekâleti önemlidir; vekâlet, malikin belirli işlemleri temsilci aracılığıyla yapmasına izin verir; kapsamı metindeki yetkilerle sınırlıdır Uygulamada Satış, devir, ipotek, bedel tahsili, sözleşme ve ruhsat yetkileri ayrı ayrı okunmalı; gereksiz geniş yetki verilmemelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -3560,7 +3560,7 @@
         "kiraci tahliye",
         "malik haklari"
       ],
-      "answer": "Kiracının tahliyesi, kiracının tahliyesi, kira ilişkisi ve dönüşüm mevzuatındaki bildirim süreçleri birlikte değerlendirilerek yürütülür. Kira sözleşmesi, tebligat, tahliye tarihi, depozito ve varsa yardım başvurusu belgeleri saklanmalıdır.",
+      "answer": "Kiracının tahliyesi önemlidir; kiracının tahliyesi, kira ilişkisi ve dönüşüm mevzuatındaki bildirim süreçleri birlikte değerlendirilerek yürütülür Uygulamada Kira sözleşmesi, tebligat, tahliye tarihi, depozito ve varsa yardım başvurusu belgeleri saklanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -3675,7 +3675,7 @@
         "isyeri donusum",
         "malik haklari"
       ],
-      "answer": "İşyerinin dönüşümü, i̇şyerlerinde kullanım türü, ruhsat, kira ilişkisi, taşınma ve faaliyet kesintisi konuları konuta göre farklılaşabilir. İşyeri ruhsatı, vergi kaydı, kira sözleşmesi, tahliye bildirimi ve destek şartları ayrı ayrı kontrol edilmelidir.",
+      "answer": "İşyerinin dönüşümü önemlidir; i̇şyerlerinde kullanım türü, ruhsat, kira ilişkisi, taşınma ve faaliyet kesintisi konuları konuta göre farklılaşabilir Uygulamada İşyeri ruhsatı, vergi kaydı, kira sözleşmesi, tahliye bildirimi ve destek şartları ayrı ayrı kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -3790,7 +3790,7 @@
         "malik toplanti tutanak",
         "malik haklari"
       ],
-      "answer": "Malik toplantı tutanağı, toplantı tutanağı, alınan kararın kimlerce ve hangi şartlarla kabul edildiğini belgeleyen önemli kayıttır. Tarih, katılımcılar, arsa payları, gündem, karar metni, imzalar ve ekli tekliflerin tutarlılığı kontrol edilmelidir.",
+      "answer": "Malik toplantı tutanağı önemlidir; toplantı tutanağı, alınan kararın kimlerce ve hangi şartlarla kabul edildiğini belgeleyen önemli kayıttır Uygulamada Tarih, katılımcılar, arsa payları, gündem, karar metni, imzalar ve ekli tekliflerin tutarlılığı kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -3905,7 +3905,7 @@
         "karar teklif",
         "malik haklari"
       ],
-      "answer": "Dönüşüm karar teklifi, maliklere sunulan teklif; paylaşım, bedel, süre, teknik kapsam ve teminat gibi temel şartları anlaşılır biçimde içermelidir. Teklifin tüm maliklere aynı sürümle ulaştığı, eklerinin tam olduğu ve değişikliklerin yazılı kaydedildiği doğrulanmalıdır.",
+      "answer": "Dönüşüm karar teklifi önemlidir; maliklere sunulan teklif; paylaşım, bedel, süre, teknik kapsam ve teminat gibi temel şartları anlaşılır biçimde içermelidir Uygulamada Teklifin tüm maliklere aynı sürümle ulaştığı, eklerinin tam olduğu ve değişikliklerin yazılı kaydedildiği doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -4020,7 +4020,7 @@
         "malik bilgi belge",
         "malik haklari"
       ],
-      "answer": "Maliklerin bilgi alma hakkı, malikler, kendi taşınmazlarını ve kararlarını etkileyen proje, sözleşme ve resmî süreç belgelerini inceleyebilmelidir. İmar durumu, mimari proje, teknik şartname, paylaşım tablosu, ruhsat ve toplantı kararlarının kopyaları istenmelidir.",
+      "answer": "Maliklerin bilgi alma hakkı önemlidir; malikler, kendi taşınmazlarını ve kararlarını etkileyen proje, sözleşme ve resmî süreç belgelerini inceleyebilmelidir Uygulamada İmar durumu, mimari proje, teknik şartname, paylaşım tablosu, ruhsat ve toplantı kararlarının kopyaları istenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
       ],
@@ -4135,7 +4135,7 @@
         "gecici konut",
         "malik haklari"
       ],
-      "answer": "Geçici konut planlaması, tahliye ile yeni konuta yerleşme arasında geçici konaklama ihtiyacı doğabilir; bu plan bütçe ve sözleşme takvimiyle birlikte ele alınmalıdır. Taşınma tarihi, kira/yardım koşulları, depozito, nakliye ve olası gecikme süresi önceden hesaplanmalıdır.",
+      "answer": "Geçici konut planlaması önemlidir; tahliye ile yeni konuta yerleşme arasında geçici konaklama ihtiyacı doğabilir; bu plan bütçe ve sözleşme takvimiyle birlikte ele alınmalıdır Uygulamada Taşınma tarihi, kira/yardım koşulları, depozito, nakliye ve olası gecikme süresi önceden hesaplanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -4250,7 +4250,7 @@
         "malik olum",
         "malik haklari"
       ],
-      "answer": "Malikin vefatı, malikin vefatı halinde taşınmazdaki hak ve yükümlülüklerin mirasçılara geçişi, mirasçılık ve tapu kayıtlarıyla belirlenir. Veraset ilamı, intikal işlemi, mirasçıların payları ve temsil belgeleri tamamlanmadan imza listesi varsayılmamalıdır.",
+      "answer": "Malikin vefatı önemlidir; malikin vefatı halinde taşınmazdaki hak ve yükümlülüklerin mirasçılara geçişi, mirasçılık ve tapu kayıtlarıyla belirlenir Uygulamada Veraset ilamı, intikal işlemi, mirasçıların payları ve temsil belgeleri tamamlanmadan imza listesi varsayılmamalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
       ],
@@ -4365,7 +4365,7 @@
         "engelli malik",
         "malik haklari"
       ],
-      "answer": "Engelli malikin dönüşüm süreci, engelli veya hareket kısıtlılığı bulunan malik için toplantı, tahliye, geçici konut ve yeni daire erişilebilirliği önem taşır. Vekâlet/temsil, erişilebilir giriş, asansör, rampa, banyo düzeni ve proje teslim kriterleri yazılı talep edilmelidir.",
+      "answer": "Engelli malikin dönüşüm süreci önemlidir; engelli veya hareket kısıtlılığı bulunan malik için toplantı, tahliye, geçici konut ve yeni daire erişilebilirliği önem taşır Uygulamada Vekâlet/temsil, erişilebilir giriş, asansör, rampa, banyo düzeni ve proje teslim kriterleri yazılı talep edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
       ],
@@ -4480,7 +4480,7 @@
         "malik yurt disi",
         "malik haklari"
       ],
-      "answer": "Yurt dışında yaşayan malik, yurt dışında yaşayan malik, usulüne uygun temsil ve tebligat düzeniyle sürece katılabilir. Vekâletin düzenlenme/onay şekli, tercüme, apostil gerekliliği ve Türkiye'deki temsilcinin yetkisi konsolosluk ve hukukçu ile teyit edilmelidir.",
+      "answer": "Yurt dışında yaşayan malik önemlidir; yurt dışında yaşayan malik, usulüne uygun temsil ve tebligat düzeniyle sürece katılabilir Uygulamada Vekâletin düzenlenme/onay şekli, tercüme, apostil gerekliliği ve Türkiye'deki temsilcinin yetkisi konsolosluk ve hukukçu ile teyit edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -4595,7 +4595,7 @@
         "malik ortak borc",
         "malik haklari"
       ],
-      "answer": "Taşınmazın ortak borçları, aidat, vergi, abonelik ve diğer ortak borçlar dönüşüm öncesi hesaplaşmayı etkileyebilir. Yönetimden borç dökümü, ödeme makbuzları ve borcun hangi döneme ait olduğu yazılı alınmalıdır.",
+      "answer": "Taşınmazın ortak borçları önemlidir; aidat, vergi, abonelik ve diğer ortak borçlar dönüşüm öncesi hesaplaşmayı etkileyebilir Uygulamada Yönetimden borç dökümü, ödeme makbuzları ve borcun hangi döneme ait olduğu yazılı alınmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
       ],
@@ -4710,7 +4710,7 @@
         "malik esya",
         "malik haklari"
       ],
-      "answer": "Tahliye öncesi eşya ve sayaç işlemleri, tahliye öncesinde kişisel eşyaların taşınması ve sayaçların kapatılması güvenli ve belgeli yapılmalıdır. Sayaç son endeksleri fotoğraflanmalı, abonelik fesih/devir makbuzları saklanmalı ve ortak alan eşyaları tutanakla ayrılmalıdır.",
+      "answer": "Tahliye öncesi eşya ve sayaç işlemleri önemlidir; tahliye öncesinde kişisel eşyaların taşınması ve sayaçların kapatılması güvenli ve belgeli yapılmalıdır Uygulamada Sayaç son endeksleri fotoğraflanmalı, abonelik fesih/devir makbuzları saklanmalı ve ortak alan eşyaları tutanakla ayrılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -4825,7 +4825,7 @@
         "sozlesme taraflar",
         "sozlesme"
       ],
-      "answer": "Sözleşme taraflarının belirlenmesi, sözleşmede maliklerin, yüklenicinin ve varsa temsilcilerin kimliği ile yetkileri açıkça yazılmalıdır. Tapu malik listesi, şirket ticaret sicili, imza sirküleri ve vekâletler sözleşme öncesi karşılaştırılmalıdır.",
+      "answer": "Sözleşme taraflarının belirlenmesi önemlidir; sözleşmede maliklerin, yüklenicinin ve varsa temsilcilerin kimliği ile yetkileri açıkça yazılmalıdır Uygulamada Tapu malik listesi, şirket ticaret sicili, imza sirküleri ve vekâletler sözleşme öncesi karşılaştırılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -4940,7 +4940,7 @@
         "sozlesme konu",
         "sozlesme"
       ],
-      "answer": "Sözleşmenin konusu, sözleşme konusu; hangi parselde, hangi projenin, hangi bağımsız bölümlerin ve hangi işlerin yapılacağını tanımlamalıdır. Ada-parsel, proje eki, bağımsız bölüm numarası, iş kapsamı ve teslim edilecek alanlar tereddütsüz yazılmalıdır.",
+      "answer": "Sözleşmenin konusu önemlidir; sözleşme konusu; hangi parselde, hangi projenin, hangi bağımsız bölümlerin ve hangi işlerin yapılacağını tanımlamalıdır Uygulamada Ada-parsel, proje eki, bağımsız bölüm numarası, iş kapsamı ve teslim edilecek alanlar tereddütsüz yazılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5055,7 +5055,7 @@
         "sozlesme sure baslangic",
         "sozlesme"
       ],
-      "answer": "İnşaat süresinin başlangıcı, i̇nşaat süresinin hangi olayla başlayacağı, gecikme hesabı bakımından belirleyicidir. Yer teslimi, ruhsat, tahliye veya yıkım gibi başlangıç koşullarından hangisinin esas olduğu ve belge tarihi açıkça yazılmalıdır.",
+      "answer": "İnşaat süresinin başlangıcı önemlidir; i̇nşaat süresinin hangi olayla başlayacağı, gecikme hesabı bakımından belirleyicidir Uygulamada Yer teslimi, ruhsat, tahliye veya yıkım gibi başlangıç koşullarından hangisinin esas olduğu ve belge tarihi açıkça yazılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5170,7 +5170,7 @@
         "sozlesme mucbir sebep",
         "sozlesme"
       ],
-      "answer": "Mücbir sebep maddesi, mücbir sebep maddesi, tarafların kontrolü dışındaki olağanüstü olayların süre ve sorumluluk üzerindeki etkisini düzenler. Mücbir sebep tanımı, bildirim süresi, kanıt, etkilenme ölçüsü ve süre uzatım yöntemi somutlaştırılmalıdır.",
+      "answer": "Mücbir sebep maddesi önemlidir; mücbir sebep maddesi, tarafların kontrolü dışındaki olağanüstü olayların süre ve sorumluluk üzerindeki etkisini düzenler Uygulamada Mücbir sebep tanımı, bildirim süresi, kanıt, etkilenme ölçüsü ve süre uzatım yöntemi somutlaştırılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5285,7 +5285,7 @@
         "sozlesme fesih",
         "sozlesme"
       ],
-      "answer": "Sözleşmenin feshi, fesih, sözleşmenin sona erdirilmesine ilişkin ciddi sonuç doğuran hukuki işlemdir. Fesih sebepleri, ihtar süreci, düzeltme süresi, tasfiye, yapılan imalat ve teminatın akıbeti hukukçu tarafından incelenmelidir.",
+      "answer": "Sözleşmenin feshi önemlidir; fesih, sözleşmenin sona erdirilmesine ilişkin ciddi sonuç doğuran hukuki işlemdir Uygulamada Fesih sebepleri, ihtar süreci, düzeltme süresi, tasfiye, yapılan imalat ve teminatın akıbeti hukukçu tarafından incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5400,7 +5400,7 @@
         "sozlesme cezai sart",
         "sozlesme"
       ],
-      "answer": "Cezai şart, cezai şart, sözleşmede belirlenen yükümlülüğün ihlaline bağlanan parasal sonuçtur. Hangi ihlalde, hangi taraf aleyhine, hangi tutar veya hesap yöntemiyle uygulanacağı ve üst sınır açıkça yazılmalıdır.",
+      "answer": "Cezai şart önemlidir; cezai şart, sözleşmede belirlenen yükümlülüğün ihlaline bağlanan parasal sonuçtur Uygulamada Hangi ihlalde, hangi taraf aleyhine, hangi tutar veya hesap yöntemiyle uygulanacağı ve üst sınır açıkça yazılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5515,7 +5515,7 @@
         "sozlesme gecikme kira",
         "sozlesme"
       ],
-      "answer": "Gecikme halinde kira bedeli, gecikme tazminatı veya kira ödemesi, sözleşmede açıkça kararlaştırılabilir ve somut koşullara bağlanabilir. Başlangıç tarihi, aylık tutar, artış yöntemi, ödeme günü, üst sınır ve gecikmenin nasıl belgeleneceği yazılmalıdır.",
+      "answer": "Gecikme halinde kira bedeli önemlidir; gecikme tazminatı veya kira ödemesi, sözleşmede açıkça kararlaştırılabilir ve somut koşullara bağlanabilir Uygulamada Başlangıç tarihi, aylık tutar, artış yöntemi, ödeme günü, üst sınır ve gecikmenin nasıl belgeleneceği yazılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5630,7 +5630,7 @@
         "sozlesme fiyat sabit",
         "sozlesme"
       ],
-      "answer": "Sabit fiyat hükmü, sabit fiyat veya fiyat farkı düzenlemesi, tarafların maliyet artışlarının kime ait olacağını önceden belirlemesine yarar. Fiyata dahil işler, hariç işler, vergi/harç, malzeme değişimi ve ek iş onayı ayrı maddelerde açıklanmalıdır.",
+      "answer": "Sabit fiyat hükmü önemlidir; sabit fiyat veya fiyat farkı düzenlemesi, tarafların maliyet artışlarının kime ait olacağını önceden belirlemesine yarar Uygulamada Fiyata dahil işler, hariç işler, vergi/harç, malzeme değişimi ve ek iş onayı ayrı maddelerde açıklanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5745,7 +5745,7 @@
         "sozlesme ek is",
         "sozlesme"
       ],
-      "answer": "Ek iş ve değişiklik talebi, sözleşme dışı ek işlerin bedeli ve takvimi, tarafların yazılı onayı olmadan belirsiz bırakılmamalıdır. İş tanımı, fiyat, süre etkisi ve onay veren kişinin yetkisi imzalı değişiklik formunda gösterilmelidir.",
+      "answer": "Ek iş ve değişiklik talebi önemlidir; sözleşme dışı ek işlerin bedeli ve takvimi, tarafların yazılı onayı olmadan belirsiz bırakılmamalıdır Uygulamada İş tanımı, fiyat, süre etkisi ve onay veren kişinin yetkisi imzalı değişiklik formunda gösterilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5860,7 +5860,7 @@
         "sozlesme devretme",
         "sozlesme"
       ],
-      "answer": "Sözleşmenin devri, yüklenicinin sözleşmeyi veya işi başka bir şirkete devretmesi, sözleşme ve hukuki şartlara bağlıdır. Devir izni, alt yüklenici kullanımı, asıl yüklenicinin sorumluluğu ve malik onayı hükümleri kontrol edilmelidir.",
+      "answer": "Sözleşmenin devri önemlidir; yüklenicinin sözleşmeyi veya işi başka bir şirkete devretmesi, sözleşme ve hukuki şartlara bağlıdır Uygulamada Devir izni, alt yüklenici kullanımı, asıl yüklenicinin sorumluluğu ve malik onayı hükümleri kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -5975,7 +5975,7 @@
         "sozlesme sigorta",
         "sozlesme"
       ],
-      "answer": "İnşaat sigortaları, şantiye ve inşaat sigortaları, belirli hasar ve sorumluluk risklerinin poliçe şartları çerçevesinde yönetilmesine yardımcı olur. Poliçe süresi, sigortalı taraflar, teminat limitleri, muafiyetler, istisnalar ve hasar ihbar süresi incelenmelidir.",
+      "answer": "İnşaat sigortaları önemlidir; şantiye ve inşaat sigortaları, belirli hasar ve sorumluluk risklerinin poliçe şartları çerçevesinde yönetilmesine yardımcı olur Uygulamada Poliçe süresi, sigortalı taraflar, teminat limitleri, muafiyetler, istisnalar ve hasar ihbar süresi incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -6090,7 +6090,7 @@
         "sozlesme teminat mektubu",
         "sozlesme"
       ],
-      "answer": "Banka teminat mektubu, banka teminat mektubu, şartları gerçekleştiğinde belirli tutarda güvence sağlayan banka taahhüdüdür. Lehtar, tutar, vade, kesin/geçici niteliği, talep koşulu ve iade şartı banka ve hukukçu ile doğrulanmalıdır.",
+      "answer": "Banka teminat mektubu önemlidir; banka teminat mektubu, şartları gerçekleştiğinde belirli tutarda güvence sağlayan banka taahhüdüdür Uygulamada Lehtar, tutar, vade, kesin/geçici niteliği, talep koşulu ve iade şartı banka ve hukukçu ile doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -6205,7 +6205,7 @@
         "sozlesme ipotek",
         "sozlesme"
       ],
-      "answer": "İpotek teminatı, i̇potek, taşınmaz üzerinde alacağı güvence altına alan ayni teminattır; kapsamı ve derecesi tapu kaydıyla belirlenir. İpotek veren, alacak, derece, limit, fek şartı ve diğer takyidatlar tapudan incelenmelidir.",
+      "answer": "İpotek teminatı önemlidir; i̇potek, taşınmaz üzerinde alacağı güvence altına alan ayni teminattır; kapsamı ve derecesi tapu kaydıyla belirlenir Uygulamada İpotek veren, alacak, derece, limit, fek şartı ve diğer takyidatlar tapudan incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -6320,7 +6320,7 @@
         "sozlesme noter masraf",
         "sozlesme"
       ],
-      "answer": "Noter ve sözleşme masrafları, noterlik ve sözleşme giderlerinin hangi tarafa ait olacağı taraflar arasında açıkça düzenlenmelidir. Masraf kalemleri, harç/istisna şartları, vekâlet ve tescil giderleri ayrı ayrı listelenmelidir.",
+      "answer": "Noter ve sözleşme masrafları önemlidir; noterlik ve sözleşme giderlerinin hangi tarafa ait olacağı taraflar arasında açıkça düzenlenmelidir Uygulamada Masraf kalemleri, harç/istisna şartları, vekâlet ve tescil giderleri ayrı ayrı listelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
       ],
@@ -6435,7 +6435,7 @@
         "sozlesme uyusmazlik",
         "sozlesme"
       ],
-      "answer": "Sözleşme uyuşmazlığı, uyuşmazlık maddesi, tarafların anlaşmazlık halinde hangi usulleri izleyeceğini düzenler. Yetkili mahkeme, arabuluculuk zorunluluğu, tebligat adresi ve delil kayıtları güncel mevzuata göre hukukçuya kontrol ettirilmelidir.",
+      "answer": "Sözleşme uyuşmazlığı önemlidir; uyuşmazlık maddesi, tarafların anlaşmazlık halinde hangi usulleri izleyeceğini düzenler Uygulamada Yetkili mahkeme, arabuluculuk zorunluluğu, tebligat adresi ve delil kayıtları güncel mevzuata göre hukukçuya kontrol ettirilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -6550,7 +6550,7 @@
         "sozlesme imza nusha",
         "sozlesme"
       ],
-      "answer": "Sözleşme nüshaları ve imzalar, i̇mzalanan sözleşmenin tüm ekleriyle birlikte taraflarda aynı ve eksiksiz nüshası bulunmalıdır. Her sayfa ve ekin numarası, imza/paraf, tarih, sürüm ve teslim alındı kaydı kontrol edilmelidir.",
+      "answer": "Sözleşme nüshaları ve imzalar önemlidir; i̇mzalanan sözleşmenin tüm ekleriyle birlikte taraflarda aynı ve eksiksiz nüshası bulunmalıdır Uygulamada Her sayfa ve ekin numarası, imza/paraf, tarih, sürüm ve teslim alındı kaydı kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -6665,7 +6665,7 @@
         "sozlesme ek proje",
         "sozlesme"
       ],
-      "answer": "Sözleşme eki projeler, mimari, statik, mekanik ve elektrik proje ekleri, yapılacak işin teknik sınırlarını belirler. Eklerin revizyon numarası, onay durumu ve sözleşme metniyle çelişip çelişmediği kontrol edilmelidir.",
+      "answer": "Sözleşme eki projeler önemlidir; mimari, statik, mekanik ve elektrik proje ekleri, yapılacak işin teknik sınırlarını belirler Uygulamada Eklerin revizyon numarası, onay durumu ve sözleşme metniyle çelişip çelişmediği kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -6780,7 +6780,7 @@
         "sozlesme malzeme marka",
         "sozlesme"
       ],
-      "answer": "Malzeme marka ve modeli, malzeme kalitesi yalnızca marka adıyla değil, model, teknik özellik ve performans kriteriyle tanımlanmalıdır. Ürün kodu, sınıfı, garanti süresi, muadil ürün onayı ve değişiklik halinde malik onayı yazılmalıdır.",
+      "answer": "Malzeme marka ve modeli önemlidir; malzeme kalitesi yalnızca marka adıyla değil, model, teknik özellik ve performans kriteriyle tanımlanmalıdır Uygulamada Ürün kodu, sınıfı, garanti süresi, muadil ürün onayı ve değişiklik halinde malik onayı yazılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -6895,7 +6895,7 @@
         "sozlesme numune onay",
         "sozlesme"
       ],
-      "answer": "Malzeme numunesi onayı, numune onayı, uygulamada kullanılacak renk, doku ve ürün kalitesini önceden görmeye yarar. Onaylı numune, ürün kodu ve tarih fotoğraflı tutanakla saklanmalı; seri üretimle aynı ürün olduğu doğrulanmalıdır.",
+      "answer": "Malzeme numunesi onayı önemlidir; numune onayı, uygulamada kullanılacak renk, doku ve ürün kalitesini önceden görmeye yarar Uygulamada Onaylı numune, ürün kodu ve tarih fotoğraflı tutanakla saklanmalı; seri üretimle aynı ürün olduğu doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
       ],
@@ -7010,7 +7010,7 @@
         "zemin sondaj",
         "insaat teknik"
       ],
-      "answer": "Zemin sondajı, zemin sondajı, yer altı tabakalarını ve mühendislik özelliklerini belirlemek için yapılan saha araştırmasıdır. Sondaj noktaları, derinlikler, numuneler, yeraltı suyu ve raporun proje parseline aitliği kontrol edilmelidir.",
+      "answer": "Zemin sondajı önemlidir; zemin sondajı, yer altı tabakalarını ve mühendislik özelliklerini belirlemek için yapılan saha araştırmasıdır Uygulamada Sondaj noktaları, derinlikler, numuneler, yeraltı suyu ve raporun proje parseline aitliği kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -7125,7 +7125,7 @@
         "zemin sivi",
         "insaat teknik"
       ],
-      "answer": "Zemin sıvılaşması, sıvılaşma, uygun koşullarda suya doygun gevşek zeminlerin deprem sarsıntısıyla dayanım ve rijitlik kaybetmesi olayıdır. Zemin etüt raporunda sıvılaşma değerlendirmesi, yeraltı suyu ve önerilen temel/iyileştirme önlemleri incelenmelidir.",
+      "answer": "Zemin sıvılaşması önemlidir; sıvılaşma, uygun koşullarda suya doygun gevşek zeminlerin deprem sarsıntısıyla dayanım ve rijitlik kaybetmesi olayıdır Uygulamada Zemin etüt raporunda sıvılaşma değerlendirmesi, yeraltı suyu ve önerilen temel/iyileştirme önlemleri incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -7240,7 +7240,7 @@
         "zemin oturma",
         "insaat teknik"
       ],
-      "answer": "Zemin oturması, zemin oturması, temel yükleri altında zeminin sıkışması veya şekil değiştirmesi sonucu yapının düşey hareketidir. Zemin raporu, temel basınçları, farklı oturma hesabı ve komşu yapı etkileri geoteknik mühendisince değerlendirilmelidir.",
+      "answer": "Zemin oturması önemlidir; zemin oturması, temel yükleri altında zeminin sıkışması veya şekil değiştirmesi sonucu yapının düşey hareketidir Uygulamada Zemin raporu, temel basınçları, farklı oturma hesabı ve komşu yapı etkileri geoteknik mühendisince değerlendirilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -7355,7 +7355,7 @@
         "zemin iyilestirme",
         "insaat teknik"
       ],
-      "answer": "Zemin iyileştirme, zemin iyileştirme, zeminin taşıma, oturma veya sıvılaşma performansını artırmak için uygulanan mühendislik yöntemleridir. Yöntem seçiminin zemin raporuna dayandığı, kalite kontrol deneyleri ve uygulama kayıtlarıyla doğrulanmalıdır.",
+      "answer": "Zemin iyileştirme önemlidir; zemin iyileştirme, zeminin taşıma, oturma veya sıvılaşma performansını artırmak için uygulanan mühendislik yöntemleridir Uygulamada Yöntem seçiminin zemin raporuna dayandığı, kalite kontrol deneyleri ve uygulama kayıtlarıyla doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -7470,7 +7470,7 @@
         "iksa ankraj",
         "insaat teknik"
       ],
-      "answer": "Zemin ankrajı, zemin ankrajı, iksa veya istinat sistemine zeminden çekme dayanımı sağlayan elemandır. Ankraj boyu, taşıma kapasitesi, test sonuçları, komşu parsel sınırları ve izin gereklilikleri proje üzerinden kontrol edilmelidir.",
+      "answer": "Zemin ankrajı önemlidir; zemin ankrajı, iksa veya istinat sistemine zeminden çekme dayanımı sağlayan elemandır Uygulamada Ankraj boyu, taşıma kapasitesi, test sonuçları, komşu parsel sınırları ve izin gereklilikleri proje üzerinden kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -7585,7 +7585,7 @@
         "iksa kazik",
         "insaat teknik"
       ],
-      "answer": "İksa kazık sistemi, i̇ksa kazıkları, derin kazılarda çevre zemini ve komşu yapıları desteklemek için tasarlanabilir. Kazık çapı, aralığı, gömülme boyu, deplasman takibi ve uygulama sırası onaylı geoteknik projeye göre izlenmelidir.",
+      "answer": "İksa kazık sistemi önemlidir; i̇ksa kazıkları, derin kazılarda çevre zemini ve komşu yapıları desteklemek için tasarlanabilir Uygulamada Kazık çapı, aralığı, gömülme boyu, deplasman takibi ve uygulama sırası onaylı geoteknik projeye göre izlenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -7700,7 +7700,7 @@
         "temel mikrokazik",
         "insaat teknik"
       ],
-      "answer": "Mikrokazık, mikrokazık, sınırlı erişim veya özel zemin koşullarında yük aktarımı için kullanılan küçük çaplı derin temel elemanıdır. Taşıma kapasitesi, enjeksiyon, donatı, deney ve uygulama kayıtları tasarım mühendisi tarafından doğrulanmalıdır.",
+      "answer": "Mikrokazık önemlidir; mikrokazık, sınırlı erişim veya özel zemin koşullarında yük aktarımı için kullanılan küçük çaplı derin temel elemanıdır Uygulamada Taşıma kapasitesi, enjeksiyon, donatı, deney ve uygulama kayıtları tasarım mühendisi tarafından doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -7815,7 +7815,7 @@
         "temel kazik",
         "insaat teknik"
       ],
-      "answer": "Kazıklı temel, kazıklı temel, yapı yüklerini daha derin ve uygun zemin tabakalarına aktarmak için kullanılır. Kazık boyu, çapı, donatısı, beton kalitesi, süreklilik ve yükleme deneyleri proje ve kontrol kayıtlarıyla incelenmelidir.",
+      "answer": "Kazıklı temel önemlidir; kazıklı temel, yapı yüklerini daha derin ve uygun zemin tabakalarına aktarmak için kullanılır Uygulamada Kazık boyu, çapı, donatısı, beton kalitesi, süreklilik ve yükleme deneyleri proje ve kontrol kayıtlarıyla incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -7930,7 +7930,7 @@
         "beton segregasyon",
         "insaat teknik"
       ],
-      "answer": "Betonda segregasyon, segregasyon, beton bileşenlerinin ayrışmasıdır ve homojenlik ile dayanımı olumsuz etkileyebilir. Döküm, taşıma, vibrasyon ve kalıp sızdırmazlığı denetlenmeli; ayrışmış yüzeyler teknik sorumluya gösterilmelidir.",
+      "answer": "Betonda segregasyon önemlidir; segregasyon, beton bileşenlerinin ayrışmasıdır ve homojenlik ile dayanımı olumsuz etkileyebilir Uygulamada Döküm, taşıma, vibrasyon ve kalıp sızdırmazlığı denetlenmeli; ayrışmış yüzeyler teknik sorumluya gösterilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
       ],
@@ -8045,7 +8045,7 @@
         "beton vibrasyon",
         "insaat teknik"
       ],
-      "answer": "Beton vibrasyonu, vibrasyon, taze betonun kalıp içinde sıkışmasını ve boşlukların azaltılmasını sağlar. Uygun vibratör, kontrollü süre ve donatı/kalıba zarar vermeyen uygulama gözlenmeli; aşırı vibrasyondan kaçınılmalıdır.",
+      "answer": "Beton vibrasyonu önemlidir; vibrasyon, taze betonun kalıp içinde sıkışmasını ve boşlukların azaltılmasını sağlar Uygulamada Uygun vibratör, kontrollü süre ve donatı/kalıba zarar vermeyen uygulama gözlenmeli; aşırı vibrasyondan kaçınılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
       ],
@@ -8160,7 +8160,7 @@
         "beton dokum",
         "insaat teknik"
       ],
-      "answer": "Beton döküm planı, beton döküm planı; döküm sırası, erişim, ekipman, hava koşulları ve kalite kontrollerini düzenler. Döküm öncesi kalıp, donatı, pas payı, gömülü elemanlar, beton irsaliyesi ve numune planı kontrol edilmelidir.",
+      "answer": "Beton döküm planı önemlidir; beton döküm planı; döküm sırası, erişim, ekipman, hava koşulları ve kalite kontrollerini düzenler Uygulamada Döküm öncesi kalıp, donatı, pas payı, gömülü elemanlar, beton irsaliyesi ve numune planı kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
       ],
@@ -8275,7 +8275,7 @@
         "beton soguk derz",
         "insaat teknik"
       ],
-      "answer": "Soğuk derz, soğuk derz, beton dökümleri arasında uygun birleşim sağlanamadığında oluşabilen zayıf ara yüzdür. Döküm kesintisi ve birleşim yüzeyi teknik ekipçe değerlendirilip projeye uygun yüzey hazırlığı ve detay uygulanmalıdır.",
+      "answer": "Soğuk derz önemlidir; soğuk derz, beton dökümleri arasında uygun birleşim sağlanamadığında oluşabilen zayıf ara yüzdür Uygulamada Döküm kesintisi ve birleşim yüzeyi teknik ekipçe değerlendirilip projeye uygun yüzey hazırlığı ve detay uygulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
       ],
@@ -8390,7 +8390,7 @@
         "donati pas payi",
         "insaat teknik"
       ],
-      "answer": "Donatı pas payı, pas payı, betonarme donatısını çevresel etkilerden koruyan beton örtüsüdür. Donatı yerleşimi, pas payı takozları ve kalıp öncesi kontrol fotoğrafları incelenmelidir.",
+      "answer": "Donatı pas payı önemlidir; pas payı, betonarme donatısını çevresel etkilerden koruyan beton örtüsüdür Uygulamada Donatı yerleşimi, pas payı takozları ve kalıp öncesi kontrol fotoğrafları incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -8505,7 +8505,7 @@
         "donati bindirme",
         "insaat teknik"
       ],
-      "answer": "Donatı bindirme boyu, bindirme boyu, donatı çubuklarının kuvvet aktarımı için gerekli uzunlukta üst üste getirilmesidir. Boy, konum, şaşırtma ve sıklaştırma detayları statik projeye göre kontrol edilmeli; sahada gelişigüzel kesme yapılmamalıdır.",
+      "answer": "Donatı bindirme boyu önemlidir; bindirme boyu, donatı çubuklarının kuvvet aktarımı için gerekli uzunlukta üst üste getirilmesidir Uygulamada Boy, konum, şaşırtma ve sıklaştırma detayları statik projeye göre kontrol edilmeli; sahada gelişigüzel kesme yapılmamalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -8620,7 +8620,7 @@
         "kolon kiris birlesim",
         "insaat teknik"
       ],
-      "answer": "Kolon-kiriş birleşimi, kolon-kiriş birleşim bölgesi, deprem etkilerinde taşıyıcı sistem davranışı açısından kritik bir bölgedir. Donatı sıklaştırması, etriye detayları, beton yerleşimi ve proje uygunluğu yapı denetim kayıtlarıyla incelenmelidir.",
+      "answer": "Kolon-kiriş birleşimi önemlidir; kolon-kiriş birleşim bölgesi, deprem etkilerinde taşıyıcı sistem davranışı açısından kritik bir bölgedir Uygulamada Donatı sıklaştırması, etriye detayları, beton yerleşimi ve proje uygunluğu yapı denetim kayıtlarıyla incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -8735,7 +8735,7 @@
         "perde duvar konum",
         "insaat teknik"
       ],
-      "answer": "Perde duvar yerleşimi, perde duvarların konumu ve sürekliliği yapının yatay yük davranışını etkiler. Perdelerin katlar boyunca devamlılığı, simetri, açıklıklar ve temel bağlantısı statik proje üzerinden kontrol edilmelidir.",
+      "answer": "Perde duvar yerleşimi önemlidir; perde duvarların konumu ve sürekliliği yapının yatay yük davranışını etkiler Uygulamada Perdelerin katlar boyunca devamlılığı, simetri, açıklıklar ve temel bağlantısı statik proje üzerinden kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -8850,7 +8850,7 @@
         "yumusak kat",
         "insaat teknik"
       ],
-      "answer": "Yumuşak kat düzensizliği, yumuşak kat, bir katta rijitlik veya dayanımın üst katlara göre belirgin biçimde düşük olması durumudur. Zemin kat ticari açıklıkları, kolon/perde düzeni ve dolgu duvar etkileri statik analizde değerlendirilmelidir.",
+      "answer": "Yumuşak kat düzensizliği önemlidir; yumuşak kat, bir katta rijitlik veya dayanımın üst katlara göre belirgin biçimde düşük olması durumudur Uygulamada Zemin kat ticari açıklıkları, kolon/perde düzeni ve dolgu duvar etkileri statik analizde değerlendirilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -8965,7 +8965,7 @@
         "burulma duzensizligi",
         "insaat teknik"
       ],
-      "answer": "Burulma düzensizliği, burulma düzensizliği, deprem etkisi altında kütle ve rijitlik dağılımı nedeniyle yapının dönme davranışının artmasıdır. Taşıyıcı eleman yerleşimi, plan geometrisi ve analiz sonuçları proje müellifi tarafından kontrol edilmelidir.",
+      "answer": "Burulma düzensizliği önemlidir; burulma düzensizliği, deprem etkisi altında kütle ve rijitlik dağılımı nedeniyle yapının dönme davranışının artmasıdır Uygulamada Taşıyıcı eleman yerleşimi, plan geometrisi ve analiz sonuçları proje müellifi tarafından kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -9080,7 +9080,7 @@
         "dilatasyon derzi",
         "insaat teknik"
       ],
-      "answer": "Dilatasyon derzi, dilatasyon derzi, yapı bloklarının hareketlerini birbirinden ayırmak için bırakılan kontrollü boşluktur. Derz genişliği, temel ve cephe devamlılığı, yangın/su yalıtım detayları projeyle uyumlu olmalıdır.",
+      "answer": "Dilatasyon derzi önemlidir; dilatasyon derzi, yapı bloklarının hareketlerini birbirinden ayırmak için bırakılan kontrollü boşluktur Uygulamada Derz genişliği, temel ve cephe devamlılığı, yangın/su yalıtım detayları projeyle uyumlu olmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -9195,7 +9195,7 @@
         "betonarme kalite",
         "insaat teknik"
       ],
-      "answer": "Betonarme kalite kontrolü, betonarme kalite kontrolü, malzeme, uygulama ve deney kayıtlarının birlikte izlenmesidir. Beton irsaliyeleri, numune sonuçları, donatı belgeleri, yapı denetim tutanakları ve uygunsuzluk kapatma kayıtları saklanmalıdır.",
+      "answer": "Betonarme kalite kontrolü önemlidir; betonarme kalite kontrolü, malzeme, uygulama ve deney kayıtlarının birlikte izlenmesidir Uygulamada Beton irsaliyeleri, numune sonuçları, donatı belgeleri, yapı denetim tutanakları ve uygunsuzluk kapatma kayıtları saklanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
       ],
@@ -9310,7 +9310,7 @@
         "celik donati",
         "insaat teknik"
       ],
-      "answer": "Donatı çeliği sınıfı, donatı çeliğinin sınıfı ve mekanik özellikleri betonarme tasarımının girdilerindendir. Malzeme sertifikası, çap, sınıf, yüzey ve sevk belgeleri projedeki şartlarla karşılaştırılmalıdır.",
+      "answer": "Donatı çeliği sınıfı önemlidir; donatı çeliğinin sınıfı ve mekanik özellikleri betonarme tasarımının girdilerindendir Uygulamada Malzeme sertifikası, çap, sınıf, yüzey ve sevk belgeleri projedeki şartlarla karşılaştırılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm"
       ],
@@ -9425,7 +9425,7 @@
         "duvar gazbeton",
         "insaat teknik"
       ],
-      "answer": "Gazbeton duvar, gazbeton, hafif ve gözenekli yapıda duvar elemanıdır; ısı ve ses performansı ürün ve detaylara bağlıdır. Ürün sınıfı, duvar kalınlığı, bağlantılar, nemden korunma ve cephe birleşim detayları kontrol edilmelidir.",
+      "answer": "Gazbeton duvar önemlidir; gazbeton, hafif ve gözenekli yapıda duvar elemanıdır; ısı ve ses performansı ürün ve detaylara bağlıdır Uygulamada Ürün sınıfı, duvar kalınlığı, bağlantılar, nemden korunma ve cephe birleşim detayları kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -9540,7 +9540,7 @@
         "duvar tugla",
         "insaat teknik"
       ],
-      "answer": "Tuğla duvar, tuğla duvarlar bölme veya projeye göre farklı işlevlerde kullanılabilir; taşıyıcı olup olmadığı projeden anlaşılır. Tuğla tipi, kalınlık, harç, düşey bağlantı ve tesisat kanallarının taşıyıcı elemana zarar vermemesi kontrol edilmelidir.",
+      "answer": "Tuğla duvar önemlidir; tuğla duvarlar bölme veya projeye göre farklı işlevlerde kullanılabilir; taşıyıcı olup olmadığı projeden anlaşılır Uygulamada Tuğla tipi, kalınlık, harç, düşey bağlantı ve tesisat kanallarının taşıyıcı elemana zarar vermemesi kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -9655,7 +9655,7 @@
         "isi koprusu",
         "insaat teknik"
       ],
-      "answer": "Isı köprüsü, isı köprüsü, yapı kabuğunda ısı akışının çevresine göre arttığı bölgedir ve yoğuşma riskini yükseltebilir. Kolon-kiriş, balkon, parapet ve pencere birleşimlerinde yalıtım sürekliliği detayları incelenmelidir.",
+      "answer": "Isı köprüsü önemlidir; isı köprüsü, yapı kabuğunda ısı akışının çevresine göre arttığı bölgedir ve yoğuşma riskini yükseltebilir Uygulamada Kolon-kiriş, balkon, parapet ve pencere birleşimlerinde yalıtım sürekliliği detayları incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -9770,7 +9770,7 @@
         "buhar kesici",
         "insaat teknik"
       ],
-      "answer": "Buhar kesici ve buhar dengeleyici, buhar kontrol katmanları, yapı elemanlarında nem taşınımını yönetmek için tasarlanır. Katman sırası, iklim koşulu, ürün teknik föyü ve yoğuşma hesabı yapı fiziği uzmanına kontrol ettirilmelidir.",
+      "answer": "Buhar kesici ve buhar dengeleyici önemlidir; buhar kontrol katmanları, yapı elemanlarında nem taşınımını yönetmek için tasarlanır Uygulamada Katman sırası, iklim koşulu, ürün teknik föyü ve yoğuşma hesabı yapı fiziği uzmanına kontrol ettirilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -9885,7 +9885,7 @@
         "cephe mantolama dubel",
         "insaat teknik"
       ],
-      "answer": "Mantolama dübeli, dübeller, dış cephe ısı yalıtım levhalarının alt zemine mekanik tutunmasına katkı sağlar. Dübel tipi, uzunluğu, adedi, zemin uygunluğu ve uygulama şeması sistem üreticisi detayına göre kontrol edilmelidir.",
+      "answer": "Mantolama dübeli önemlidir; dübeller, dış cephe ısı yalıtım levhalarının alt zemine mekanik tutunmasına katkı sağlar Uygulamada Dübel tipi, uzunluğu, adedi, zemin uygunluğu ve uygulama şeması sistem üreticisi detayına göre kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10000,7 +10000,7 @@
         "cephe file siva",
         "insaat teknik"
       ],
-      "answer": "Mantolama file ve sıvası, donatı filesi ve sıva katmanı, ısı yalıtım sisteminin yüzey dayanımı ve çatlak kontrolüne katkı sağlar. File bindirmeleri, köşe profilleri, katman kalınlığı ve kuruma koşulları uygulama sırasında izlenmelidir.",
+      "answer": "Mantolama file ve sıvası önemlidir; donatı filesi ve sıva katmanı, ısı yalıtım sisteminin yüzey dayanımı ve çatlak kontrolüne katkı sağlar Uygulamada File bindirmeleri, köşe profilleri, katman kalınlığı ve kuruma koşulları uygulama sırasında izlenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10115,7 +10115,7 @@
         "pencere dograma",
         "insaat teknik"
       ],
-      "answer": "Pencere doğraması, pencere performansı; profil, cam, conta, montaj ve hava-su sızdırmazlığına bağlıdır. Cam kombinasyonu, profil sınıfı, açılım, montaj köpüğü/bantları ve denizlik detayları teknik şartnameyle karşılaştırılmalıdır.",
+      "answer": "Pencere doğraması önemlidir; pencere performansı; profil, cam, conta, montaj ve hava-su sızdırmazlığına bağlıdır Uygulamada Cam kombinasyonu, profil sınıfı, açılım, montaj köpüğü/bantları ve denizlik detayları teknik şartnameyle karşılaştırılmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10230,7 +10230,7 @@
         "cam isi kontrol",
         "insaat teknik"
       ],
-      "answer": "Isı kontrol camı, isı kontrol camı, güneş enerjisi ve ısı geçişini belirli ölçüde düzenlemek üzere tasarlanır. Camın kaplama yönü, U değeri, güneş enerjisi geçirgenliği ve güvenlik özellikleri ürün belgesinden doğrulanmalıdır.",
+      "answer": "Isı kontrol camı önemlidir; isı kontrol camı, güneş enerjisi ve ısı geçişini belirli ölçüde düzenlemek üzere tasarlanır Uygulamada Camın kaplama yönü, U değeri, güneş enerjisi geçirgenliği ve güvenlik özellikleri ürün belgesinden doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10345,7 +10345,7 @@
         "cati yalitim",
         "insaat teknik"
       ],
-      "answer": "Çatı yalıtımı, çatı yalıtımı, ısı kaybı ve su sızıntısı riskini azaltmak için katmanlı bir sistem olarak uygulanır. Eğim, su yalıtımı, ısı yalıtımı, buhar kontrolü, süzgeç ve parapet dönüşleri birlikte kontrol edilmelidir.",
+      "answer": "Çatı yalıtımı önemlidir; çatı yalıtımı, ısı kaybı ve su sızıntısı riskini azaltmak için katmanlı bir sistem olarak uygulanır Uygulamada Eğim, su yalıtımı, ısı yalıtımı, buhar kontrolü, süzgeç ve parapet dönüşleri birlikte kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10460,7 +10460,7 @@
         "teras su yalitim",
         "insaat teknik"
       ],
-      "answer": "Teras su yalıtımı, teras su yalıtımı, yağmur suyunun döşeme ve alt hacimlere geçmesini önlemeyi amaçlar. Eğim, süzgeç, parapet dönüşü, kapı eşiği, koruma katmanı ve su testi kayıtları incelenmelidir.",
+      "answer": "Teras su yalıtımı önemlidir; teras su yalıtımı, yağmur suyunun döşeme ve alt hacimlere geçmesini önlemeyi amaçlar Uygulamada Eğim, süzgeç, parapet dönüşü, kapı eşiği, koruma katmanı ve su testi kayıtları incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10575,7 +10575,7 @@
         "bodrum drenaj",
         "insaat teknik"
       ],
-      "answer": "Bodrum drenajı, drenaj, yapı çevresinde biriken suyun kontrollü biçimde uzaklaştırılmasına yardımcı olur. Drenaj borusu, filtre tabakası, rögar, pompa ve deşarj noktasının projeyle uyumu kontrol edilmelidir.",
+      "answer": "Bodrum drenajı önemlidir; drenaj, yapı çevresinde biriken suyun kontrollü biçimde uzaklaştırılmasına yardımcı olur Uygulamada Drenaj borusu, filtre tabakası, rögar, pompa ve deşarj noktasının projeyle uyumu kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10690,7 +10690,7 @@
         "banyo su yalitim",
         "insaat teknik"
       ],
-      "answer": "Islak hacim su yalıtımı, banyo ve benzeri ıslak hacimlerde su yalıtımı, alt kata sızıntı riskini azaltır. Zemin-duvar dönüşleri, süzgeç, boru geçişleri, kapı eşiği ve kaplama öncesi test kontrol edilmelidir.",
+      "answer": "Islak hacim su yalıtımı önemlidir; banyo ve benzeri ıslak hacimlerde su yalıtımı, alt kata sızıntı riskini azaltır Uygulamada Zemin-duvar dönüşleri, süzgeç, boru geçişleri, kapı eşiği ve kaplama öncesi test kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10805,7 +10805,7 @@
         "mekanik havalandirma",
         "insaat teknik"
       ],
-      "answer": "Mekanik havalandırma, mekanik havalandırma, iç ortam havasının taze hava ile yenilenmesini ve kirli havanın uzaklaştırılmasını sağlar. Debi, kanal kesiti, filtre, ses seviyesi, yangın damperi ve bakım erişimi proje üzerinden incelenmelidir.",
+      "answer": "Mekanik havalandırma önemlidir; mekanik havalandırma, iç ortam havasının taze hava ile yenilenmesini ve kirli havanın uzaklaştırılmasını sağlar Uygulamada Debi, kanal kesiti, filtre, ses seviyesi, yangın damperi ve bakım erişimi proje üzerinden incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -10920,7 +10920,7 @@
         "isi pompasi",
         "insaat teknik"
       ],
-      "answer": "Isı pompası, isı pompası, çevreden aldığı ısı enerjisini kullanarak ısıtma veya uygun sistemlerde soğutma sağlar. Cihaz kapasitesi, dış hava koşulları, elektrik altyapısı, hidrolik denge ve servis erişimi hesapla doğrulanmalıdır.",
+      "answer": "Isı pompası önemlidir; isı pompası, çevreden aldığı ısı enerjisini kullanarak ısıtma veya uygun sistemlerde soğutma sağlar Uygulamada Cihaz kapasitesi, dış hava koşulları, elektrik altyapısı, hidrolik denge ve servis erişimi hesapla doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -11035,7 +11035,7 @@
         "kombi kapasite",
         "insaat teknik"
       ],
-      "answer": "Kombi kapasitesi, kombi kapasitesi, dairenin ısıtma ve sıcak su ihtiyacına göre seçilmelidir. Isı kaybı hesabı, radyatör/yerden ısıtma devresi, baca koşulu ve gaz projesi yetkili mühendisçe kontrol edilmelidir.",
+      "answer": "Kombi kapasitesi önemlidir; kombi kapasitesi, dairenin ısıtma ve sıcak su ihtiyacına göre seçilmelidir Uygulamada Isı kaybı hesabı, radyatör/yerden ısıtma devresi, baca koşulu ve gaz projesi yetkili mühendisçe kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -11150,7 +11150,7 @@
         "yerden isitma kollektor",
         "insaat teknik"
       ],
-      "answer": "Yerden ısıtma kollektörü, kollektör, yerden ısıtma devrelerinin dağıtım ve debi ayarını sağlar. Devre etiketleri, debimetre, vana, basınç testi, erişim kapağı ve devre uzunlukları kontrol edilmelidir.",
+      "answer": "Yerden ısıtma kollektörü önemlidir; kollektör, yerden ısıtma devrelerinin dağıtım ve debi ayarını sağlar Uygulamada Devre etiketleri, debimetre, vana, basınç testi, erişim kapağı ve devre uzunlukları kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -11265,7 +11265,7 @@
         "elektrik topraklama",
         "insaat teknik"
       ],
-      "answer": "Elektrik topraklaması, topraklama, arıza akımının güvenli yoldan iletilmesine ve elektrik çarpması riskinin azaltılmasına yardımcı olur. Topraklama ölçüm raporu, eşpotansiyel bağlantı ve koruma iletkenleri yetkili elektrik uzmanına kontrol ettirilmelidir.",
+      "answer": "Elektrik topraklaması önemlidir; topraklama, arıza akımının güvenli yoldan iletilmesine ve elektrik çarpması riskinin azaltılmasına yardımcı olur Uygulamada Topraklama ölçüm raporu, eşpotansiyel bağlantı ve koruma iletkenleri yetkili elektrik uzmanına kontrol ettirilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -11380,7 +11380,7 @@
         "elektrik kacak akim",
         "insaat teknik"
       ],
-      "answer": "Kaçak akım koruma anahtarı, kaçak akım koruma anahtarı, belirli kaçak akım koşullarında devreyi keserek elektrik güvenliğine katkı sağlar. Anma akımı, hassasiyet, devre ayrımı ve test düğmesi işlevi elektrik projesi ve ölçümlerle doğrulanmalıdır.",
+      "answer": "Kaçak akım koruma anahtarı önemlidir; kaçak akım koruma anahtarı, belirli kaçak akım koşullarında devreyi keserek elektrik güvenliğine katkı sağlar Uygulamada Anma akımı, hassasiyet, devre ayrımı ve test düğmesi işlevi elektrik projesi ve ölçümlerle doğrulanmalıdır. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -11495,7 +11495,7 @@
         "paratoner",
         "insaat teknik"
       ],
-      "answer": "Yıldırımdan korunma sistemi, yıldırımdan korunma sistemi, yıldırım akımının kontrollü şekilde toprağa aktarılmasını hedefler. Risk değerlendirmesi, yakalama ucu, iniş iletkeni, topraklama ve periyodik ölçüm kayıtları incelenmelidir.",
+      "answer": "Yıldırımdan korunma sistemi önemlidir; yıldırımdan korunma sistemi, yıldırım akımının kontrollü şekilde toprağa aktarılmasını hedefler Uygulamada Risk değerlendirmesi, yakalama ucu, iniş iletkeni, topraklama ve periyodik ölçüm kayıtları incelenmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -11610,7 +11610,7 @@
         "jenerator",
         "insaat teknik"
       ],
-      "answer": "Jeneratör sistemi, jeneratör, elektrik kesintisinde belirlenen kritik yükleri beslemek üzere tasarlanır. Kapasite, yakıt deposu, egzoz, havalandırma, otomatik transfer ve test kayıtları kontrol edilmelidir.",
+      "answer": "Jeneratör sistemi önemlidir; jeneratör, elektrik kesintisinde belirlenen kritik yükleri beslemek üzere tasarlanır Uygulamada Kapasite, yakıt deposu, egzoz, havalandırma, otomatik transfer ve test kayıtları kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
@@ -11725,7 +11725,7 @@
         "yangin alarm",
         "insaat teknik"
       ],
-      "answer": "Yangın algılama ve alarm, yangın algılama sistemi, duman/ısı gibi belirtileri algılayarak uyarı ve senaryoları başlatır. Dedektör yerleşimi, panel, siren, acil besleme, kablo tipi ve devreye alma testleri kontrol edilmelidir.",
+      "answer": "Yangın algılama ve alarm önemlidir; yangın algılama sistemi, duman/ısı gibi belirtileri algılayarak uyarı ve senaryoları başlatır Uygulamada Dedektör yerleşimi, panel, siren, acil besleme, kablo tipi ve devreye alma testleri kontrol edilmelidir. Bu noktalar gözden kaçırılırsa teknik değerlendirme, maliyet veya hak sahipliği konusunda yanlış varsayım oluşabilir.",
       "sources": [
         "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
       ],
