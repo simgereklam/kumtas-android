@@ -254,18 +254,13 @@
     display: block;
   }
 
-  /* Mavi nefes efekti yalnızca KUMTAŞ İNŞAAT harflerinin dolgu renginde görünür. */
+  /* Neon parıltı SVG harflerinin içinde yatay olarak akar; dışarı taşan halo yoktur. */
   .hero-logo-text {
-    animation: kumtasTextFillPulse 3.8s ease-in-out infinite;
-  }
-
-  @keyframes kumtasTextFillPulse {
-    0%, 100% { fill: #0755a6; }
-    50% { fill: #168bd0; }
+    fill: url(#kumtasTextShimmer);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .hero-logo-text { animation: none !important; }
+    #kumtasTextShimmer animateTransform { display: none; }
   }
 
   /* ---- 3B. Live Website Subpage Container (solid white bg hides native home video cleanly!) ---- */
@@ -482,7 +477,19 @@
               <g fill="#0755a6" stroke="#ffffff" stroke-width="2.2" paint-order="stroke fill">
                 <path d="M687 228.2 756.6 182.6V485H687ZM775.8 129.8 867 65V302.6L888.6 285.8V165.8L984.6 228.2 867 326.6V401L939 485H775.8ZM907.8 362.6 982.2 302.6V451.4Z"/>
               </g>
-              <g class="hero-logo-text" fill="#0755a6" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="150">
+              <defs>
+                <linearGradient id="kumtasTextShimmer" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="850" y2="0">
+                  <stop offset="0" stop-color="#0755a6"/>
+                  <stop offset="0.42" stop-color="#0755a6"/>
+                  <stop offset="0.48" stop-color="#20bfff"/>
+                  <stop offset="0.50" stop-color="#eafcff"/>
+                  <stop offset="0.52" stop-color="#20bfff"/>
+                  <stop offset="0.58" stop-color="#0755a6"/>
+                  <stop offset="1" stop-color="#0755a6"/>
+                  <animateTransform attributeName="gradientTransform" type="translate" from="-850 0" to="850 0" dur="3.4s" repeatCount="indefinite"/>
+                </linearGradient>
+              </defs>
+              <g class="hero-logo-text" fill="url(#kumtasTextShimmer)" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="150">
                 <text x="836" y="650" textLength="830" lengthAdjust="spacingAndGlyphs">KUMTAŞ</text>
                 <text x="836" y="825" textLength="730" lengthAdjust="spacingAndGlyphs">İNŞAAT</text>
               </g>
