@@ -444,30 +444,65 @@ jobs:
           ls -lh app/src/main/assets/yakut-3d/hero-video.mp4 app/src/main/assets/yakut-3d/hero-poster.jpg
           rm -rf /tmp/kumtas-video
 
-      - name: Download verified 500 MP3 archive
+      - name: Download exact 295 base APK
         uses: actions/download-artifact@v4
         with:
-          name: yakut-500-mp3
-          run-id: 49353249308
+          name: Kumtas-Yakut-v14.3-APK
+          run-id: 50761997423
           github-token: ${{ github.token }}
-          path: /tmp/yakut-500
+          path: /tmp/yakut-base-295
 
-      - name: Install 500 MP3 assets
+      - name: Download prepared 500-question MP3 package
+        uses: actions/download-artifact@v4
+        with:
+          name: Kumtas-APK
+          run-id: 50797033069
+          github-token: ${{ github.token }}
+          path: /tmp/yakut-500-source
+
+      - name: Replace only local Yakut MP3 assets and FAQ mapping
         run: |
           python3 - <<'PY'
-          import json, shutil
+          import json, zipfile
           from pathlib import Path
-          src=Path('/tmp/yakut-500')
-          dst=Path('app/src/main/assets/yakut-sesler')
-          files=list(src.glob('*.mp3'))
-          assert len(files)==500, len(files)
-          for p in dst.glob('*.mp3'):
-              assert (src/p.name).read_bytes()==p.read_bytes(), p.name
-          for p in files:
-              shutil.copy2(p,dst/p.name)
-          for name in ['manifest.json','extra-faq.json']:
-              shutil.copy2(src/name,dst/name)
-          assert len(list(dst.glob('*.mp3')))==500
+
+          base_apk = Path('/tmp/yakut-base-295/Kumtas-Yakut-v14.3.apk')
+          source_apk = Path('/tmp/yakut-500-source/Kumtas.apk')
+          dst = Path('app/src/main/assets/yakut-sesler')
+          dst.mkdir(parents=True, exist_ok=True)
+          assert base_apk.is_file() and source_apk.is_file()
+
+          with zipfile.ZipFile(base_apk) as base, zipfile.ZipFile(source_apk) as src:
+              base_faq = json.loads(base.read('assets/yakut-sesler/extra-faq.json'))
+              knowledge = json.loads(src.read('assets/yakut-bilgi-bankasi.json'))
+              manifest = json.loads(src.read('assets/yakut-sesler/manifest.json'))
+              mp3_names = [n for n in src.namelist()
+                           if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
+              assert len(mp3_names) == 703, f'Expected 703 total MP3s, got {len(mp3_names)}'
+
+              merged = dict(base_faq)
+              mapped = 0
+              for entry in knowledge['entries']:
+                  audio = manifest.get(entry['answer'])
+                  assert audio, f"No MP3 manifest mapping for {entry['id']}"
+                  assert f"assets/yakut-sesler/{audio}" in src.namelist(), f"Missing MP3: {audio}"
+                  merged[entry['question']] = {'answer': entry['answer'], 'file': audio}
+                  mapped += 1
+              assert mapped == 500
+              (dst / 'manifest.json').write_text(
+                  json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+              (dst / 'extra-faq.json').write_text(
+                  json.dumps(merged, ensure_ascii=False, indent=2), encoding='utf-8')
+
+              for old_mp3 in dst.glob('*.mp3'):
+                  old_mp3.unlink()
+              for name in mp3_names:
+                  (dst / Path(name).name).write_bytes(src.read(name))
+
+          assert len(list(dst.glob('*.mp3'))) == 703
+          assert len(merged) >= 600, f'Expected merged FAQ set, got {len(merged)}'
+          print(f'Installed {mapped} new Q&A MP3 mappings; 703 local MP3 files; {len(merged)} FAQ records.')
+          print('Java/Kotlin, UI, navigation, audio engine, controller and command parser remain unchanged.')
           PY
 
       - name: Run Unit Tests & Build APK
@@ -525,7 +560,11 @@ jobs:
               assert three_size > 400_000, f'three.module.min.js too small: {three_size}'
               assert seda_enc > 20_000_000, f'Expected Seda FULL 66M encoder (>20MB), got {seda_enc}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
-              assert len(mp3s) == 500, f'Expected exactly 500 bundled Emel MP3s, found {len(mp3s)}'
+              assert len(mp3s) == 703, f'Expected 703 bundled MP3s, found {len(mp3s)}'
+              faq = __import__('json').loads(z.read('assets/yakut-sesler/extra-faq.json'))
+              assert len(faq) >= 600, f'Expected merged 500 Q&A FAQ records, found {len(faq)}'
+              manifest = __import__('json').loads(z.read('assets/yakut-sesler/manifest.json'))
+              assert len(manifest) == 703, f'Expected 703 manifest entries, found {len(manifest)}'
               offline_htmls = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.html')]
               assert len(offline_htmls) >= 19, f'Expected >=19 bundled offline HTML pages, found {len(offline_htmls)}'
               offline_webps = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.webp')]
@@ -535,7 +574,7 @@ jobs:
               assert 'lib/arm64-v8a/libvosk.so' in names, 'Missing arm64-v8a Vosk native lib'
               assert 'lib/arm64-v8a/libwebrtc_aec3_jni.so' in names, 'Missing arm64-v8a WebRTC AEC3 native lib'
               assert 'lib/armeabi-v7a/libwebrtc_aec3_jni.so' in names, 'Missing armeabi-v7a WebRTC AEC3 native lib'
-          print(f'APK v14.3 verification passed! Bundled {len(offline_htmls)} offline pages + {len(offline_webps)} offline WebPs + 7 offline videos + {len(mp3s)} Emel MP3s + Hero Video ({vid_size/1048576:.2f} MB) + Fast 3D Yakut ({glb_size/1048576:.2f} MB) + Verbatim v1.3 Audio Engine.')
+          print(f'APK v14.3 verification passed! Bundled {len(offline_htmls)} offline pages + {len(offline_webps)} offline WebPs + 7 offline videos + {len(mp3s)} local MP3s + 500 Q&A FAQ records + Hero Video ({vid_size/1048576:.2f} MB) + Fast 3D Yakut ({glb_size/1048576:.2f} MB) + Verbatim v1.3 Audio Engine.')
           PY
 
       - name: Rename APK
