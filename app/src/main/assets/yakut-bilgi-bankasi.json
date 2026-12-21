@@ -1,0 +1,2492 @@
+{
+  "schema_version": "1.0.0",
+  "title": "Yakut Kentsel Dönüşüm ve İnşaat Bilgi Bankası",
+  "language": "tr-TR",
+  "created_at": "2026-12-21",
+  "reviewed_at": "2026-12-21",
+  "notes": [
+    "Bu dosya APK içine paketlenmek üzere hazırlanmış yerel soru-cevap içeriğidir.",
+    "Hukuki cevaplar genel bilgilendirmedir; somut tapu, tebligat, sözleşme ve proje dosyası incelenmeden kişiye özel hukuki görüş sayılmaz.",
+    "Tutar, kampanya süresi, kira yardımı, imar koşulu ve belediye uygulamaları değişebileceği için dynamic=true olan cevaplar güncel resmî kaynaktan teyit edilmelidir.",
+    "MP3 eşlemesi ayrı manifest ile yapılır. Bu JSON'un eklenmesi, tüm cevapların önceden kaydedilmiş MP3 olarak APK içinde bulunduğu anlamına gelmez."
+  ],
+  "sources": [
+    {
+      "id": "6306-kanun",
+      "url": "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm",
+      "title": "6306 sayılı Kanun"
+    },
+    {
+      "id": "6306-uygulama-yonetmeligi",
+      "url": "https://www.mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=16849&MevzuatTertip=5&MevzuatTur=7",
+      "title": "6306 sayılı Kanunun Uygulama Yönetmeliği"
+    },
+    {
+      "id": "imar-kanunu",
+      "url": "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm",
+      "title": "3194 sayılı İmar Kanunu"
+    },
+    {
+      "id": "kat-mulkiyeti",
+      "url": "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm",
+      "title": "634 sayılı Kat Mülkiyeti Kanunu"
+    },
+    {
+      "id": "borclar-kanunu",
+      "url": "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm",
+      "title": "6098 sayılı Türk Borçlar Kanunu"
+    },
+    {
+      "id": "yapi-denetim",
+      "url": "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm",
+      "title": "4708 sayılı Yapı Denetimi Hakkında Kanun"
+    },
+    {
+      "id": "deprem-yonetmeligi",
+      "url": "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm",
+      "title": "Türkiye Bina Deprem Yönetmeliği"
+    },
+    {
+      "id": "yarisi-bizden",
+      "url": "https://kdb.gov.tr/files/yarisibizdenmain.pdf",
+      "title": "Kentsel Dönüşüm Başkanlığı Yarısı Bizden Soru-Cevap"
+    },
+    {
+      "id": "yarisi-bizden-2027",
+      "url": "https://kdb.gov.tr/Haber-Detay/98a73ed5-1325-406a-b0d9-8b15b7e6fdbf",
+      "title": "Yarısı Bizden kampanyası süre uzatımı duyurusu"
+    }
+  ],
+  "entries": [
+    {
+      "id": "malik-riskli-tespit",
+      "category": "malik_haklari",
+      "question": "Binamın riskli olup olmadığını nasıl öğrenirim?",
+      "aliases": [
+        "binam riskli mi",
+        "risk raporu nasıl alınır",
+        "karot testi yaptırmak istiyorum"
+      ],
+      "keywords": [
+        "riskli yapı",
+        "risk tespiti",
+        "karot",
+        "lisanslı kuruluş"
+      ],
+      "answer": "6306 sayılı Kanun kapsamında resmî riskli yapı tespiti, Bakanlıkça lisanslandırılmış kurum ve kuruluşlara yaptırılır. Başvuru malik veya kanuni temsilcisi tarafından yapılır; yalnızca gözle inceleme, hızlı tarama ya da tek başına karot sonucu resmî riskli yapı kararı yerine geçmez. Raporun ilgili idarece incelenip sisteme işlenmesi gerekir. Binanızın adresi ve tapu bilgileriyle lisanslı kuruluş ve ilgili Kentsel Dönüşüm Müdürlüğünden süreci teyit edin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm",
+        "https://istanbulakdm.csb.gov.tr/riskli-yapi-sureci-104407"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "riskli-itiraz",
+      "category": "malik_haklari",
+      "question": "Riskli yapı raporuna nasıl itiraz ederim?",
+      "aliases": [
+        "risk raporuna itiraz süresi kaç gün",
+        "karot raporu yanlış çıktı ne yapmalıyım"
+      ],
+      "keywords": [
+        "itiraz",
+        "riskli yapı raporu",
+        "15 gün",
+        "teknik heyet"
+      ],
+      "answer": "Genel usulde riskli yapı tespitine, tebliğ yerine geçen usule göre ilan/tebliğ tarihinden itibaren 15 gün içinde malik veya kanuni temsilcisi tarafından itiraz edilebilir. İtiraz ilgili Kentsel Dönüşüm Müdürlüğüne veya yetki devredilmiş idareye dilekçeyle yapılır ve teknik heyetçe incelenir. Acil tehlike nedeniyle özel usulle işlem yapılan yapılar için farklı, çok daha kısa süre uygulanabilir. Tebligat tarihini ve rapor türünü görmeden süre hesabı yapmayın.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm",
+        "https://www.mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=16849&MevzuatTertip=5&MevzuatTur=7"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-uygulama-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "riskli-tapu-serhi",
+      "category": "malik_haklari",
+      "question": "Tapuda riskli yapı şerhi varsa evimi satabilir miyim?",
+      "aliases": [
+        "tapuya riskli yapı şerhi kondu",
+        "riskli bina şerhi satışa engel mi"
+      ],
+      "keywords": [
+        "tapu",
+        "şerh",
+        "satış",
+        "riskli yapı"
+      ],
+      "answer": "Riskli yapı belirtmesi tapu kaydında görünür ve taşınmazın 6306 sayılı Kanun kapsamındaki durumunu alıcıya bildirir. Bu, her durumda satışın mutlak olarak yasak olduğu anlamına gelmez; ancak satış, devir, tebligat ve dönüşüm işlemlerinin sonuçları somut dosyaya göre değerlendirilmelidir. Satıştan önce tapu müdürlüğünden güncel kayıt ve Kentsel Dönüşüm Müdürlüğünden dosya durumunu alın.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "malik-cogunluk",
+      "category": "malik_haklari",
+      "question": "Kentsel dönüşümde kaç malik imza vermeli?",
+      "aliases": [
+        "üçte iki çoğunluk kalktı mı",
+        "apartmanda çoğunluk nasıl hesaplanır",
+        "kaç kişinin onayı gerekiyor"
+      ],
+      "keywords": [
+        "salt çoğunluk",
+        "arsa payı",
+        "imza",
+        "çoğunluk"
+      ],
+      "answer": "6306 sayılı Kanun kapsamındaki riskli yapı uygulamalarında karar, malik sayısına göre değil, sahip olunan arsa payları oranında paydaşların salt çoğunluğuyla alınır. Yani toplam arsa payının yarısından fazlası gerekir; tam yüzde 50 yeterli değildir. Bu kural her apartman kararı için otomatik uygulanmaz; taşınmazın gerçekten 6306 kapsamına girip girmediği ve kararın konusu kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm",
+        "https://www.lexpera.com.tr/mevzuat/yonetmelikler/6306-sayili-kanunun-uygulama-yonetmeligi"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "2026-toplanti",
+      "category": "malik_haklari",
+      "question": "2026'da kentsel dönüşüm malik toplantısı nasıl yapılır?",
+      "aliases": [
+        "malikler toplantıya nasıl çağrılır",
+        "Ek 12 formu nedir",
+        "toplantı çağrısı 15 gün mü"
+      ],
+      "keywords": [
+        "2026",
+        "malik toplantısı",
+        "Ek-12",
+        "15 gün",
+        "muhtarlık"
+      ],
+      "answer": "4 Şubat 2026 tarihli yönetmelik değişikliğiyle riskli yapı parsellerinde karar toplantısı usulü ayrıntılandırıldı. Maliklerden birinin istemiyle bütün malikler toplantıya çağrılır; çağrı, Ek-12 formuyla muhtarlıkta veya yapı yıkılmamışsa bina kapısı/duyuru panosunda 15 gün ilan edilerek ya da noter aracılığıyla yapılabilir. Toplantı ve karar yeter sayısı hisseler oranında salt çoğunluktur. Dosyanın özel durumuna göre güncel yönetmelik ve tebligat evrakı kontrol edilmelidir.",
+      "sources": [
+        "https://www.lexpera.com.tr/mevzuat/yonetmelikler/6306-sayili-kanunun-uygulama-yonetmeligi",
+        "https://www.resmigazete.gov.tr/eskiler/2026/02/20260204.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "imza-vermeyen",
+      "category": "malik_haklari",
+      "question": "Bir malik imza vermezse kentsel dönüşüm durur mu?",
+      "aliases": [
+        "komşum imzalamıyor ne olur",
+        "dönüşüme katılmayan malikin payı satılır mı"
+      ],
+      "keywords": [
+        "imza vermeyen",
+        "katılmayan malik",
+        "arsa payı satışı",
+        "tebligat"
+      ],
+      "answer": "6306 kapsamındaki uygulamada gerekli arsa payı salt çoğunluğu sağlanmışsa, karara katılmayan malik için kanunda ve yönetmelikte düzenlenen bildirim ve pay satış süreci gündeme gelebilir. Önce karar ve teklif koşulları usulüne uygun bildirilir; ardından payın rayiç değerden az olmamak üzere açık artırmayla satılması gibi aşamalar işletilebilir. Bu, imza atmayan kişinin payının kendiliğinden ve bedelsiz alınması demek değildir. Tebligat ve değerleme işlemleri önemlidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm",
+        "https://www.lexpera.com.tr/mevzuat/yonetmelikler/6306-sayili-kanunun-uygulama-yonetmeligi"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "malik-deger-paylasimi",
+      "category": "malik_haklari",
+      "question": "Yeni binada dairem aynı metrekarede mi olacak?",
+      "aliases": [
+        "eski dairemin metrekaresi korunur mu",
+        "dönüşümde dairem küçülür mü"
+      ],
+      "keywords": [
+        "metrekare",
+        "bağımsız bölüm",
+        "paylaşım",
+        "arsa payı"
+      ],
+      "answer": "Eski dairenin net veya brüt metrekaresinin aynen korunacağına dair her proje için geçerli otomatik bir kural yoktur. Yeni projedeki bağımsız bölüm; arsa payı, imar hakkı, proje alanı, maliyet, tarafların anlaşması ve imzalanan sözleşmeye göre belirlenir. Net alan, brüt alan, eklentiler, cephe, kat ve ortak alan payları sözleşme ekindeki onaylı proje ve mahal listesinde açıkça yazılmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.634.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "kat-mulkiyeti"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "malik-kiraci",
+      "category": "malik_haklari",
+      "question": "Kiracı kentsel dönüşümde hangi haklara sahip?",
+      "aliases": [
+        "kiracıya taşınma yardımı verilir mi",
+        "kiracı kira yardımı alabilir mi"
+      ],
+      "keywords": [
+        "kiracı",
+        "taşınma yardımı",
+        "kira yardımı",
+        "tahliye"
+      ],
+      "answer": "Kiracı, malik olmadığı için yeni binadaki mülkiyet paylaşımına malik gibi katılmaz; ancak 6306 kapsamındaki şartları sağlıyorsa tahliye/taşınma yardımı veya ilgili programlarda tek seferlik desteklerden yararlanabilir. Yardım türü, yapının riskli yapı mı riskli alan mı olduğu, fiilî ikamet/işyeri kullanımı, başvuru tarihi ve yürürlükteki kılavuza göre değişir. Kira yardımı tutarı ve süresi için güncel il/ilçe duyurusunu kontrol edin.",
+      "sources": [
+        "https://istanbulakdm.csb.gov.tr/kira-yardimi-104466",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6306.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "malik-kira",
+      "category": "malik_haklari",
+      "question": "Riskli yapı malikine kira yardımı kaç ay verilir?",
+      "aliases": [
+        "kira yardımı ne kadar sürer",
+        "malik 18 ay kira yardımı alır mı"
+      ],
+      "keywords": [
+        "kira yardımı",
+        "18 ay",
+        "malik",
+        "riskli yapı"
+      ],
+      "answer": "Riskli alan dışında kalan riskli yapılarda Bakanlık kira yardımı süresi genel olarak 18 aya kadar olabilir. Riskli alan ve rezerv yapı alanlarında süre ilgili kurumca belirlenir ve mevzuattaki üst sınırlara tabidir. Başvuru, tahliye veya yıkım tarihinden itibaren kılavuzda belirtilen süre içinde yapılmalıdır. Güncel aylık tutar il bazında değişebildiğinden sabit rakam vermek yerine ilgili Kentsel Dönüşüm Müdürlüğü veya ilçe belediyesinden teyit alın.",
+      "sources": [
+        "https://istanbulakdm.csb.gov.tr/kira-yardimi-104466",
+        "https://webdosya.csb.gov.tr/db/altyapi/icerikler/kira-yardim-kilavuzu-2024-20240506155234.pdf"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "kira-basvuru",
+      "category": "malik_haklari",
+      "question": "Kira yardımı başvurusu nereye ve ne zaman yapılır?",
+      "aliases": [
+        "kira yardımı için nereye gideceğim",
+        "başvuru süresi bir yıl mı"
+      ],
+      "keywords": [
+        "kira yardımı başvurusu",
+        "ilçe belediyesi",
+        "bir yıl",
+        "evrak"
+      ],
+      "answer": "İstanbul'da riskli yapı kira yardımı başvuruları, yetki ve güncel uygulamaya göre ilgili ilçe belediyesine yapılır. Bakanlık kılavuzunda tahliye veya yıkım tarihinden itibaren bir yıllık başvuru süresi öngörülür. Tapu kaydı, adres/ikamet bilgileri, başvuru dilekçesi ve IBAN gibi belgeler istenebilir; belge listesi güncel kılavuzdan kontrol edilmelidir.",
+      "sources": [
+        "https://istanbulakdm.csb.gov.tr/kira-yardimi-104466",
+        "https://webdosya.csb.gov.tr/db/altyapi/icerikler/kira-yardim-kilavuzu-2024-20240506155234.pdf"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "yarisi-bizden-tutar",
+      "category": "destekler",
+      "question": "Yarısı Bizden kampanyasında ne kadar destek var?",
+      "aliases": [
+        "875 bin hibe kredi doğru mu",
+        "bir konut için devlet desteği ne kadar",
+        "iş yeri desteği ne kadar"
+      ],
+      "keywords": [
+        "Yarısı Bizden",
+        "hibe",
+        "kredi",
+        "875 bin",
+        "437 bin",
+        "125 bin"
+      ],
+      "answer": "21 Aralık 2026 itibarıyla Kentsel Dönüşüm Başkanlığının yayımladığı bilgilere göre bina bazlı dönüşümde bir konut için 875.000 TL hibe, 875.000 TL kredi ve 125.000 TL tahliye desteği; bir işyeri için 437.500 TL hibe, 437.500 TL kredi ve 125.000 TL tahliye desteği öngörülüyor. Diğer bağımsız bölümler için destek bileşimi farklı olabilir. Hak sahipliği, proje koşulları ve sözleşme tarihi belirleyicidir; başvuru öncesi Başkanlık duyurusu teyit edilmelidir.",
+      "sources": [
+        "https://kdb.gov.tr/Haber-Detay/1597f610-672a-4592-abf7-11d6c50c20a3",
+        "https://kdb.gov.tr/files/yarisibizdenmain.pdf"
+      ],
+      "source_ids": [
+        "yarisi-bizden",
+        "yarisi-bizden"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "yarisi-bizden-sure",
+      "category": "destekler",
+      "question": "Yarısı Bizden kampanyası ne zamana kadar uzatıldı?",
+      "aliases": [
+        "son başvuru tarihi ne zaman",
+        "kampanya 2027'ye uzadı mı"
+      ],
+      "keywords": [
+        "Yarısı Bizden",
+        "son tarih",
+        "2027",
+        "31 Aralık"
+      ],
+      "answer": "Kentsel Dönüşüm Başkanlığının 2026 tarihli duyurusuna göre Yarısı Bizden kampanyasının ilgili uygulama süresi 31 Aralık 2027'ye uzatılmıştır. Bu tarih, her başvuru şartının otomatik karşılandığı anlamına gelmez. Riskli yapı onayı, ruhsat, kat irtifakı, hak sahipliği ve sözleşme aşamaları için kampanyanın güncel usul ve esasları ayrıca sağlanmalıdır.",
+      "sources": [
+        "https://kdb.gov.tr/Haber-Detay/98a73ed5-1325-406a-b0d9-8b15b7e6fdbf"
+      ],
+      "source_ids": [
+        "yarisi-bizden"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "yarisi-bizden-basvuru",
+      "category": "destekler",
+      "question": "Yarısı Bizden'e nasıl başvurulur?",
+      "aliases": [
+        "kampanya için e devlet başvurusu gerekiyor mu",
+        "hibeyi almak için hangi adımlar var"
+      ],
+      "keywords": [
+        "Yarısı Bizden",
+        "başvuru",
+        "riskli yapı",
+        "ruhsat",
+        "kat irtifakı"
+      ],
+      "answer": "Kentsel Dönüşüm Başkanlığının yayımladığı adımlara göre önce riskli yapı tespiti yapılır, yapı tahliye edilip yıkılır, yeni yapı için ruhsat ve kat irtifakı süreçleri tamamlanır. Ardından ilçe belediyesinde bağımsız bölüm ve hak sahipliği tespiti yapılır; Başkanlık randevusunda hibe taahhütnamesi ve kredi sözleşmesi imzalanır. Güncel kampanya metninde e-Devlet ön başvurusunun zorunlu olmadığı belirtilmektedir; yerel başvuru adımlarını güncel duyurudan teyit edin.",
+      "sources": [
+        "https://kdb.gov.tr/files/yarisibizdenmain.pdf",
+        "https://kdb.gov.tr/files/yarisibizdenmain.pdf#page=2"
+      ],
+      "source_ids": [
+        "yarisi-bizden",
+        "yarisi-bizden"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yarisi-bizden-odeme",
+      "category": "destekler",
+      "question": "Yarısı Bizden ödemesi müteahhide nasıl yapılır?",
+      "aliases": [
+        "hibe parası kime ödeniyor",
+        "kredi hak sahibine mi müteahhide mi"
+      ],
+      "keywords": [
+        "Yarısı Bizden",
+        "ödeme aşamaları",
+        "yüklenici",
+        "hak sahibi"
+      ],
+      "answer": "Kampanya kapsamındaki yapım yardımı ödemeleri hak sahibi adına yükleniciye, inşaatın ilerleme seviyesine bağlı aşamalarla yapılır. Kentsel Dönüşüm Başkanlığının bilgilendirme dokümanında kat irtifakı, taşıyıcı sistemin tamamlanması, sıva aşaması ve yapı kullanma izin belgesi gibi kilometre taşlarına bağlı ödeme oranları açıklanır. Sözleşme ve güncel kampanya usulündeki ödeme planı birlikte incelenmelidir.",
+      "sources": [
+        "https://kdb.gov.tr/files/yarisibizdenmain.pdf"
+      ],
+      "source_ids": [
+        "yarisi-bizden"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yarisi-bizden-kredi",
+      "category": "destekler",
+      "question": "Yarısı Bizden kredisinde gelir şartı var mı?",
+      "aliases": [
+        "kredi notuna bakılıyor mu",
+        "maaşım düşükse kampanyadan yararlanabilir miyim"
+      ],
+      "keywords": [
+        "Yarısı Bizden",
+        "gelir şartı",
+        "kredi puanı",
+        "kredi"
+      ],
+      "answer": "Kentsel Dönüşüm Başkanlığının yayımladığı Yarısı Bizden bilgilendirmesinde hak sahiplerine sağlanan kampanya kredisi için gelir ve kredi puanı durumuna bakılmayacağı belirtilmektedir. Yine de hak sahipliği, bağımsız bölüm sayısı, proje ve sözleşme koşulları kontrol edilir; bu bilgi tüm banka kredileri veya diğer destek programları için geçerli değildir.",
+      "sources": [
+        "https://kdb.gov.tr/files/yarisibizdenmain.pdf"
+      ],
+      "source_ids": [
+        "yarisi-bizden"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yarisi-bizden-1-5",
+      "category": "destekler",
+      "question": "Yarısı Bizden'de yeni bina eski binanın kaç katı olabilir?",
+      "aliases": [
+        "proje alanı yüzde 50 artabilir mi",
+        "eski binanın 1.5 katı sınırı var mı"
+      ],
+      "keywords": [
+        "Yarısı Bizden",
+        "bir buçuk kat",
+        "1.5 kat",
+        "inşaat alanı"
+      ],
+      "answer": "Kampanyanın bina bazlı uygulama koşullarında yeni projedeki yapı büyüklüğü ve bağımsız bölüm sayısı bakımından eski yapıyla karşılaştırmalı sınırlar bulunur; Kentsel Dönüşüm Başkanlığının yayımladığı dokümanda otopark ve zorunlu sığınak hariç alan ve bağımsız bölüm sayısının eski yapının 1,5 katını geçmemesi şartı açıklanmıştır. Parselin imar hakkı ve kampanya kapsamı ayrıca incelenmelidir.",
+      "sources": [
+        "https://kdb.gov.tr/files/yarisibizdenmain.pdf#page=2"
+      ],
+      "source_ids": [
+        "yarisi-bizden"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "muteahhit-secim",
+      "category": "muteahhit_haklari",
+      "question": "Kentsel dönüşümde müteahhit seçerken nelere bakmalıyız?",
+      "aliases": [
+        "güvenilir müteahhit nasıl seçilir",
+        "müteahhitten hangi belgeleri istemeliyim"
+      ],
+      "keywords": [
+        "müteahhit seçimi",
+        "yetki belgesi",
+        "iş deneyimi",
+        "mali yeterlilik"
+      ],
+      "answer": "Müteahhidin ticaret sicili ve vergi bilgilerini, yapı müteahhitliği yetki belge numarasını, tamamladığı işlerin ruhsat ve iskân durumunu, mali yeterliliğini, devam eden şantiyelerini ve referanslarını inceleyin. Arsa payı karşılığı sözleşme, teknik şartname, iş programı, teminat ve teslim koşulları bağımsız bir avukat ve teknik uzman tarafından kontrol edilmeden imzalanmamalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "muteahhit-yukumluluk",
+      "category": "muteahhit_haklari",
+      "question": "Müteahhidin inşaatta temel sorumlulukları nelerdir?",
+      "aliases": [
+        "yüklenici hangi işlerden sorumlu",
+        "müteahhit binayı nasıl teslim etmeli"
+      ],
+      "keywords": [
+        "müteahhit",
+        "yüklenici",
+        "sorumluluk",
+        "ruhsat",
+        "şartname"
+      ],
+      "answer": "Yüklenici, sözleşmede üstlendiği işi ruhsat ve onaylı projelere, teknik mevzuata, yapı denetimi kurallarına ve sözleşme şartlarına uygun yapmak; iş sağlığı ve güvenliği ile şantiye yükümlülüklerini yerine getirmek; ayıplı veya eksik imalatları gidermek ve kararlaştırılan teslim koşullarına uymakla yükümlüdür. Somut sorumluluk sözleşme, ruhsat ve olayın niteliğine göre belirlenir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6098.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.4708.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.3194.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu",
+        "yapi-denetim",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "muteahhit-gecikme",
+      "category": "muteahhit_haklari",
+      "question": "Müteahhit inşaatı zamanında bitirmezse ne olur?",
+      "aliases": [
+        "teslim gecikirse tazminat alabilir miyim",
+        "gecikme cezası nasıl uygulanır"
+      ],
+      "keywords": [
+        "gecikme",
+        "teslim tarihi",
+        "cezai şart",
+        "kira kaybı"
+      ],
+      "answer": "Öncelikle sözleşmedeki teslim tarihi, ek süre, mücbir sebep, gecikme cezası ve kira kaybı hükümleri incelenir. Yüklenicinin kusurlu gecikmesi halinde sözleşmesel cezai şart, gecikme tazminatı veya şartlarına göre diğer hukuki talepler gündeme gelebilir. Her gecikme otomatik olarak aynı tutarda tazminat doğurmaz; ihtar ve deliller önemlidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6098.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "muteahhit-isi-birakti",
+      "category": "muteahhit_haklari",
+      "question": "Müteahhit işi bırakırsa ne yapmalıyız?",
+      "aliases": [
+        "şantiye durdu müteahhit ortada yok",
+        "inşaat yarım kaldı nasıl ilerleriz"
+      ],
+      "keywords": [
+        "işi bırakma",
+        "yarım inşaat",
+        "fesih",
+        "ihtarname"
+      ],
+      "answer": "Önce şantiye mevcut durumu, imalat seviyesi, ödemeler, malzeme ve hakedişler teknik uzmanla tespit edilip fotoğraf, tutanak ve yazışmalarla kayıt altına alınmalıdır. Sözleşmedeki temerrüt, ihtar, süre verme, fesih ve teminat hükümleri incelenmelidir. Ruhsat ve yapı denetim durumu da ilgili idareden öğrenilmelidir. Fesih veya yeni yükleniciye geçiş kararı, hak kaybı doğurabileceğinden avukat ve mühendisle dosya bazında alınmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6098.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.3194.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "muteahhit-teminat",
+      "category": "sozlesme",
+      "question": "Müteahhitten hangi teminatları istemeliyiz?",
+      "aliases": [
+        "bina yapımında teminat mektubu alınır mı",
+        "müteahhit güvence vermeli mi"
+      ],
+      "keywords": [
+        "teminat",
+        "banka teminat mektubu",
+        "ipotek",
+        "garanti"
+      ],
+      "answer": "Projenin büyüklüğüne ve tarafların pazarlığına göre banka teminat mektubu, belirli şartlarla ipotek, kefalet, sigorta veya aşamalı devir gibi güvenceler değerlendirilebilir. Teminatın tutarı, süresi, hangi ihlalde nakde çevrileceği ve iade şartları sözleşmede açıkça yazılmalıdır. Teminatın gerçekten tahsil edilebilir olup olmadığı ayrıca kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6098.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "kat-karsiligi",
+      "category": "sozlesme",
+      "question": "Kat karşılığı inşaat sözleşmesinde nelere dikkat edilmeli?",
+      "aliases": [
+        "arsa payı karşılığı sözleşme nasıl yapılır",
+        "müteahhide arsa payı ne zaman verilir"
+      ],
+      "keywords": [
+        "kat karşılığı",
+        "arsa payı karşılığı",
+        "noter",
+        "sözleşme"
+      ],
+      "answer": "Sözleşmede taraflar ve arsa bilgileri, bağımsız bölüm paylaşım listesi, net/brüt alanlar, kat/cephe, teknik şartname, ruhsat ve teslim takvimi, kira/taşınma desteği, teminat, gecikme cezası, ayıp giderimi, fesih, vekâlet sınırları ve tapu devir aşamaları açıkça düzenlenmelidir. Taşınmaz devrini veya satış vaadini içeren işlemlerde kanunun öngördüğü resmî şekil şartları kontrol edilmelidir; noter ve avukat incelemesi olmadan imza atmayın.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6098.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.2644.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "teknik-sartname",
+      "category": "sozlesme",
+      "question": "İnşaat teknik şartnamesinde neler yazmalı?",
+      "aliases": [
+        "kullanılacak malzemeleri nasıl garantiye alırım",
+        "marka model sözleşmeye yazılır mı"
+      ],
+      "keywords": [
+        "teknik şartname",
+        "mahal listesi",
+        "marka",
+        "model",
+        "malzeme"
+      ],
+      "answer": "Teknik şartname; beton ve donatı sınıfı gibi projeye bağlı teknik özellikleri, yalıtım sistemlerini, pencere ve doğrama performansını, kapı, seramik, parke, armatür, elektrik ve mekanik tesisat ürünlerini, marka/model veya eşdeğerlik ölçütlerini, uygulama standardını ve kabul yöntemini belirtmelidir. Sadece 'birinci sınıf malzeme' gibi yoruma açık ifadelerle yetinmeyin; mahal listesi ve onaylı projeyle birlikte sözleşmeye ekleyin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.3194.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.4708.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu",
+        "yapi-denetim"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "fiyat-farki",
+      "category": "sozlesme",
+      "question": "Müteahhit sözleşmeden sonra ek para isteyebilir mi?",
+      "aliases": [
+        "inşaatta sonradan para talep edilirse ne yaparım",
+        "fiyat farkı istenebilir mi"
+      ],
+      "keywords": [
+        "ek ödeme",
+        "fiyat farkı",
+        "sözleşme bedeli",
+        "tüfe"
+      ],
+      "answer": "Ek ödeme talebinin haklı olup olmadığı sözleşmedeki bedel, fiyat farkı, iş artışı, değişiklik ve beklenmeyen durum hükümlerine bağlıdır. Sözleşmede sabit bedel ve ek ödeme yasağı varsa yüklenici tek taraflı olarak yeni bedel belirleyemez; ancak tarafların sonradan yazılı değişiklik yapması veya kanundan doğan istisnalar farklı sonuç doğurabilir. Talebi yazılı alın ve sözleşmeyi hukukçuya inceletin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6098.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "ayipli-insaat",
+      "category": "malik_haklari",
+      "question": "Yeni dairede eksik veya hatalı iş çıkarsa ne yapabilirim?",
+      "aliases": [
+        "ayıplı imalat olursa haklarım neler",
+        "su sızdırıyor müteahhit düzeltmiyor"
+      ],
+      "keywords": [
+        "ayıplı iş",
+        "eksik imalat",
+        "ayıp",
+        "teslim",
+        "garanti"
+      ],
+      "answer": "Eksik veya ayıplı imalatı teslim tutanağına açıkça yazın; fotoğraf, video ve uzman raporuyla belgeleyin ve yükleniciye yazılı bildirim yapın. Türk Borçlar Kanunu'ndaki eser sözleşmesi hükümleri ve sözleşme şartlarına göre ayıbın giderilmesi, bedel indirimi, zarar talebi veya koşulları varsa dönme gibi haklar gündeme gelebilir. Ayıp türüne göre ihbar ve zamanaşımı süreleri değişebilir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.6098.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "belediye-imar-durumu",
+      "category": "belediye",
+      "question": "İmar durumu belgesi nedir, nereden alınır?",
+      "aliases": [
+        "imar durumunu nasıl öğrenirim",
+        "parselimin imarı kaç kat"
+      ],
+      "keywords": [
+        "imar durumu",
+        "belediye",
+        "parsel",
+        "plan"
+      ],
+      "answer": "İmar durumu belgesi, parsel için yürürlükteki imar planı ve plan notlarına göre yapılaşma koşullarını gösteren idari bilgidir. İlgili belediyenin imar ve şehircilik biriminden veya belediyenin e-imar hizmetinden sorgulanabilir. Parsel numarası tek başına yeterli olmayabilir; güncel plan değişiklikleri, plan notları ve çap/ölçüm belgeleri birlikte incelenmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "imar-capi",
+      "category": "belediye",
+      "question": "İmar çapı nedir?",
+      "aliases": [
+        "bina çapı ne demek",
+        "imar çapında hangi bilgiler olur"
+      ],
+      "keywords": [
+        "imar çapı",
+        "bina çapı",
+        "çekme mesafesi",
+        "kat"
+      ],
+      "answer": "İmar çapı, parselde yapılabilecek yapının plan ve imar mevzuatına göre temel yapılaşma koşullarını gösteren belgedir. Yapı yaklaşma sınırları, yol kotu, kat adedi veya yükseklik, kullanım kararı ve ilgili diğer koşullar yer alabilir. Tek başına inşaat ruhsatı değildir; plan notları ve ilgili yönetmeliklerle birlikte değerlendirilir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5.3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "taks",
+      "category": "belediye",
+      "question": "TAKS nedir?",
+      "aliases": [
+        "taban alanı katsayısı nasıl hesaplanır",
+        "TAKS ne anlama gelir"
+      ],
+      "keywords": [
+        "TAKS",
+        "taban alanı",
+        "parsel"
+      ],
+      "answer": "TAKS, taban alanı katsayısıdır; yapının zeminde kapladığı taban alanının imar parseli alanına oranını ifade eder. Örneğin 1.000 metrekare parselde TAKS 0,30 ise, diğer plan ve yönetmelik koşulları saklı kalmak üzere taban alanı hesabı 300 metrekare olur. Çekme mesafeleri, bahçe alanları ve plan notları ayrıca uygulanır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "kaks-emsal",
+      "category": "belediye",
+      "question": "KAKS veya emsal nedir?",
+      "aliases": [
+        "emsal hesabı nasıl yapılır",
+        "KAKS ne demek"
+      ],
+      "keywords": [
+        "KAKS",
+        "emsal",
+        "katlar alanı",
+        "inşaat alanı"
+      ],
+      "answer": "KAKS yani emsal, emsale dahil katlar alanının imar parseli alanına oranıdır. Örneğin 1.000 metrekare parselde emsal 1,50 ise, emsale dahil toplam katlar alanı hesabı 1.500 metrekare olur. Hangi alanların emsale dahil veya hariç olduğu plan notları ve yürürlükteki yönetmeliğe göre belirlenir; otopark, sığınak, balkon ve teknik alanlar için genelleme yapılmamalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "yençok",
+      "category": "belediye",
+      "question": "Yençok ne demektir?",
+      "aliases": [
+        "maksimum bina yüksekliği nedir",
+        "yençok kat sayısı mı"
+      ],
+      "keywords": [
+        "Yençok",
+        "yükseklik",
+        "kat adedi",
+        "imar"
+      ],
+      "answer": "Yençok, imar planında veya plan notlarında belirlenen yapı yüksekliği üst sınırını ifade eder. Her zaman doğrudan kat sayısı anlamına gelmez; kat yüksekliği, çatı, kot ve ilgili yönetmelik hükümleri sonucu etkiler. Parsel için güncel plan notu ve belediyenin imar durumu esas alınmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "cekme-mesafesi",
+      "category": "belediye",
+      "question": "Çekme mesafesi nedir?",
+      "aliases": [
+        "bina yola ne kadar yaklaşabilir",
+        "yan bahçe mesafesi nedir"
+      ],
+      "keywords": [
+        "çekme mesafesi",
+        "ön bahçe",
+        "yan bahçe",
+        "arka bahçe"
+      ],
+      "answer": "Çekme mesafeleri, yapının parsel sınırlarına ve yola göre yaklaşabileceği sınırları belirler. Ön, yan ve arka bahçe mesafeleri imar planı, plan notları, parselin konumu ve ilgili yönetmeliğe göre değişir. Komşu binaya bakarak aynı mesafeyi varsaymayın; parselin kendi imar çapını inceleyin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "plan-notu",
+      "category": "belediye",
+      "question": "İmar planı notları neden önemli?",
+      "aliases": [
+        "plan notu ne işe yarar",
+        "imar çapında yazmayan koşullar"
+      ],
+      "keywords": [
+        "plan notu",
+        "imar planı",
+        "yapılaşma koşulu"
+      ],
+      "answer": "Plan notları, plan paftasındaki kullanım ve yapılaşma kararlarını tamamlayan bağlayıcı plan hükümleridir. Emsal, yükseklik, çekme mesafesi, kullanım türü, tevhit şartı veya özel uygulama koşulları plan notlarında düzenlenebilir. Yalnızca emsal ve kat sayısına bakarak parselin tüm inşaat hakkı hesaplanamaz.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "ruhsat",
+      "category": "belediye",
+      "question": "Yapı ruhsatı nedir ve ne zaman gerekir?",
+      "aliases": [
+        "inşaata başlamadan izin alınır mı",
+        "ruhsatsız inşaat yapılabilir mi"
+      ],
+      "keywords": [
+        "yapı ruhsatı",
+        "inşaat izni",
+        "belediye"
+      ],
+      "answer": "Yapı ruhsatı, mevzuat kapsamındaki yapının onaylı proje ve koşullarla inşa edilmesine izin veren idari belgedir. Genel kural olarak ruhsat alınmadan yapıya başlanamaz; kanundaki istisnalar ayrıca değerlendirilir. Ruhsatın kapsamı, eki projeler ve geçerlilik süresi takip edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "ruhsat-suresi",
+      "category": "belediye",
+      "question": "Yapı ruhsatı kaç yıl geçerlidir?",
+      "aliases": [
+        "ruhsat süresi ne kadar",
+        "iki yılda başlamazsak ruhsat iptal olur mu"
+      ],
+      "keywords": [
+        "ruhsat süresi",
+        "iki yıl",
+        "beş yıl",
+        "3194"
+      ],
+      "answer": "3194 sayılı İmar Kanunu'nun genel kuralına göre ruhsat tarihinden itibaren iki yıl içinde yapıya başlanmalı ve başlanmış yapı ruhsat tarihinden itibaren beş yıl içinde bitirilmelidir; aksi halde ruhsat hükümsüz hale gelebilir ve yeniden ruhsat gerekebilir. Özel mevzuat, geçiş hükümleri ve somut ruhsat tarihi ayrıca kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "iskan",
+      "category": "belediye",
+      "question": "İskân belgesi nedir?",
+      "aliases": [
+        "yapı kullanma izin belgesi ne işe yarar",
+        "iskan olmadan dairede oturulur mu"
+      ],
+      "keywords": [
+        "iskan",
+        "yapı kullanma izin belgesi",
+        "belediye"
+      ],
+      "answer": "İskân, yapının ruhsat ve eklerine uygun tamamlandığının ve kullanılmasında fen bakımından sakınca bulunmadığının ilgili idarece tespit edilmesi üzerine verilen yapı kullanma izin belgesidir. Binanın tamamı veya kullanıma elverişli bölümleri için düzenlenebilir. İskânın bulunmaması abonelik, kat mülkiyeti ve kullanım işlemlerinde sorun yaratabilir; somut durum belediyeden teyit edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yikim-ruhsati",
+      "category": "belediye",
+      "question": "Riskli binanın yıkımı için ne gerekir?",
+      "aliases": [
+        "yıkım ruhsatı nasıl alınır",
+        "binayı hemen yıkabilir miyiz"
+      ],
+      "keywords": [
+        "yıkım ruhsatı",
+        "tahliye",
+        "elektrik su doğalgaz",
+        "riskli yapı"
+      ],
+      "answer": "Yıkım süreci, riskli yapı kararının kesinleşmesi ve tahliye bildirimleri sonrasında yürütülür. Yıkım ruhsatı için ilgili idarenin istediği başvuru, tahliye ve elektrik-su-doğalgaz kesintisi belgeleri ile yıkım sorumlusu ve iş güvenliği tedbirleri gerekebilir. 6306 kapsamındaki özel usul ve belediyenin güncel yıkım yönetmeliği birlikte uygulanır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "belediye-red",
+      "category": "belediye",
+      "question": "Belediye ruhsat başvurumu reddederse ne yapabilirim?",
+      "aliases": [
+        "belediye projeyi onaylamıyor",
+        "imar başvurusu reddedildi"
+      ],
+      "keywords": [
+        "belediye",
+        "ruhsat reddi",
+        "idari işlem",
+        "itiraz"
+      ],
+      "answer": "Ret kararının gerekçesini ve dayandığı plan, yönetmelik veya eksik belgeyi yazılı olarak alın. Eksiklerin giderilebilir olup olmadığını mimar ve ilgili mühendislerle değerlendirin. İdari işlemlere karşı başvuru ve dava süreleri bulunabilir; süreler kararın türüne ve tebliğine göre değiştiğinden gecikmeden idare hukuku uzmanına danışın.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/2577.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "ada-parsel",
+      "category": "belediye",
+      "question": "Ada ve parsel numarası nereden öğrenilir?",
+      "aliases": [
+        "taşınmazın ada parselini nasıl bulurum",
+        "parsel sorgulama"
+      ],
+      "keywords": [
+        "ada",
+        "parsel",
+        "tapu",
+        "kadastro"
+      ],
+      "answer": "Ada ve parsel bilgisi tapu belgesinde, e-Devlet Tapu Bilgileri hizmetinde veya Tapu ve Kadastro Genel Müdürlüğünün parsel sorgu hizmetinde görülebilir. Harita üzerindeki konumun doğru parsel olduğundan emin olun; adres bilgisi tek başına hukuki parsel sınırını göstermez.",
+      "sources": [
+        "https://parselsorgu.tkgm.gov.tr/",
+        "https://www.tkgm.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "zemin-etudu",
+      "category": "insaat_teknik",
+      "question": "Zemin etüdü nedir, neden yapılır?",
+      "aliases": [
+        "zemin araştırması ne işe yarar",
+        "sondaj niçin yapılır"
+      ],
+      "keywords": [
+        "zemin etüdü",
+        "jeoteknik",
+        "sondaj",
+        "temel"
+      ],
+      "answer": "Zemin ve temel etüdü, arazinin jeolojik-jeoteknik özelliklerini, yeraltı suyu ve zemin tabakalarını, taşıma gücü ve oturma davranışını belirlemek için yapılır. Temel tipi, kazı ve iksa tasarımı bu verilere göre projelendirilir. Komşu parselin raporu kendi parseliniz için otomatik olarak yeterli değildir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/",
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "karot",
+      "category": "insaat_teknik",
+      "question": "Karot testi nedir?",
+      "aliases": [
+        "betondan numune neden alınır",
+        "karot almak binaya zarar verir mi"
+      ],
+      "keywords": [
+        "karot",
+        "beton numunesi",
+        "dayanım",
+        "risk tespiti"
+      ],
+      "answer": "Karot, mevcut betonarme yapıdan silindirik beton numunesi alınarak beton özelliklerinin laboratuvarda incelenmesidir. Riskli yapı tespiti veya mühendislik değerlendirmesinde kullanılan yöntemlerden biridir; numune alınan noktalar ve sayısı ilgili mevzuat ve teknik esaslara göre belirlenir. Deliklerin uygun şekilde tamir edilmesi ve işlemin uzman ekipçe yapılması gerekir. Tek bir karot sonucu binanın tüm güvenliğini tek başına açıklamaz.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=16849&MevzuatTertip=5&MevzuatTur=7",
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "6306-uygulama-yonetmeligi",
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "fore-kazik",
+      "category": "insaat_teknik",
+      "question": "Fore kazık nedir, ne zaman kullanılır?",
+      "aliases": [
+        "fore kazık temel mi",
+        "zemin güçlendirme kazığı ne işe yarar"
+      ],
+      "keywords": [
+        "fore kazık",
+        "kazık temel",
+        "zemin",
+        "taşıma"
+      ],
+      "answer": "Fore kazık, zeminde delgi yapılıp içine donatı kafesi yerleştirildikten sonra beton dökülerek oluşturulan derin temel veya zemin destek elemanıdır. Zemin koşulları, yapı yükleri, komşu yapılar ve yeraltı suyu dikkate alınarak geoteknik ve statik projeyle belirlenir. Her binada gerekli değildir; karar zemin etüdü ve mühendislik hesabına dayanmalıdır.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "iksa",
+      "category": "insaat_teknik",
+      "question": "İksa sistemi nedir?",
+      "aliases": [
+        "kazı sırasında komşu bina nasıl korunur",
+        "iksa neden yapılır"
+      ],
+      "keywords": [
+        "iksa",
+        "kazı",
+        "iksa perdesi",
+        "komşu yapı"
+      ],
+      "answer": "İksa, temel veya bodrum kazısı sırasında kazı yüzeylerinin göçmesini önlemek ve çevredeki zemin ile yapıları desteklemek için kurulan geçici veya kalıcı destek sistemidir. Diyafram duvar, fore kazık, ankraj ve palplanş gibi çözümler projeye göre kullanılabilir. Tasarım, zemin etüdü ve komşu yapıların durumu üzerinden geoteknik mühendisince yapılmalıdır.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "radye-temel",
+      "category": "insaat_teknik",
+      "question": "Radye temel nedir?",
+      "aliases": [
+        "radye jeneral temel ne demek",
+        "her binaya radye temel yapılmalı mı"
+      ],
+      "keywords": [
+        "radye temel",
+        "temel",
+        "betonarme"
+      ],
+      "answer": "Radye temel, yapının altındaki geniş bir betonarme plak aracılığıyla kolon ve perde yüklerini zemine dağıtan temel sistemidir. Zemin koşulları ve yapı analizine göre tercih edilir; her durumda en iyi veya zorunlu temel tipi değildir. Temel seçimi geoteknik rapor ve statik proje ile yapılmalıdır.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "beton-sinifi",
+      "category": "insaat_teknik",
+      "question": "C25, C30, C35 beton sınıfı ne demek?",
+      "aliases": [
+        "beton sınıfı nasıl anlaşılır",
+        "hangi beton daha dayanıklı"
+      ],
+      "keywords": [
+        "beton sınıfı",
+        "C25",
+        "C30",
+        "C35",
+        "basınç dayanımı"
+      ],
+      "answer": "C sınıfı betonun karakteristik basınç dayanımı sınıfını ifade eder; örneğin C30, standart deney koşullarında 30 MPa karakteristik silindir dayanım sınıfını belirtir. Daha yüksek sınıf tek başına daha güvenli bina garantisi değildir. Beton sınıfı statik projeye, maruziyet koşullarına ve ilgili betonarme standartlarına göre belirlenir; üretim, döküm, kür ve numune deneyleri de önemlidir.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "donati",
+      "category": "insaat_teknik",
+      "question": "Betonarme demiri ne işe yarar?",
+      "aliases": [
+        "nervürlü demir neden kullanılır",
+        "inşaat demiri kalitesi nasıl kontrol edilir"
+      ],
+      "keywords": [
+        "donatı",
+        "nervürlü demir",
+        "betonarme",
+        "çelik"
+      ],
+      "answer": "Betonarme donatısı, betonun özellikle çekme etkilerine karşı taşıma kapasitesini artırır ve elemanın sünek davranmasına katkı sağlar. Çap, sınıf, aralık, bindirme, ankraj ve yerleşim statik projeye göre uygulanmalıdır. Şantiyede kullanılan çeliğin sertifikası, etiketleri ve gerekli deneyleri yapı denetim sistemi kapsamında kontrol edilmelidir.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi",
+        "yapi-denetim"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "deprem-yonetmeligi",
+      "category": "insaat_teknik",
+      "question": "Yeni bina hangi deprem yönetmeliğine göre yapılır?",
+      "aliases": [
+        "Türkiye Bina Deprem Yönetmeliği nedir",
+        "deprem yönetmeliği 2018 geçerli mi"
+      ],
+      "keywords": [
+        "Türkiye Bina Deprem Yönetmeliği",
+        "TBDY",
+        "2018",
+        "deprem tasarımı"
+      ],
+      "answer": "Türkiye Bina Deprem Yönetmeliği 2018, 1 Ocak 2019'da yürürlüğe giren ve yeni binaların deprem etkisi altında tasarımı ile mevcut binaların değerlendirilmesi/güçlendirilmesine ilişkin esasları belirleyen temel yönetmeliktir. Projede yürürlükteki mevzuat ve varsa sonraki değişiklikler esas alınır. Güvenlik, yalnızca yönetmelik adını yazmakla değil, doğru zemin verisi, analiz, detaylandırma, malzeme ve denetimle sağlanır.",
+      "sources": [
+        "https://www.resmigazete.gov.tr/eskiler/2018/03/20180318M1-2.htm",
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi",
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "perde-beton",
+      "category": "insaat_teknik",
+      "question": "Betonarme perde duvar ne işe yarar?",
+      "aliases": [
+        "deprem perdesi nedir",
+        "perde beton binayı güçlendirir mi"
+      ],
+      "keywords": [
+        "perde beton",
+        "perde duvar",
+        "deprem",
+        "taşıyıcı sistem"
+      ],
+      "answer": "Betonarme perdeler, yatay deprem ve rüzgâr etkilerine karşı yapının rijitliğini ve dayanımını artıran taşıyıcı elemanlardır. Yerleri, kalınlıkları, donatıları ve temele bağlantıları statik projeyle belirlenir. Sonradan gelişigüzel perde eklemek veya mevcut perdeyi kesmek tehlikelidir; tüm değişiklikler yetkili mühendislik projesi ve izinlerle yapılmalıdır.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yapi-denetim",
+      "category": "insaat_teknik",
+      "question": "Yapı denetim firması neyi kontrol eder?",
+      "aliases": [
+        "inşaatı kim denetler",
+        "yapı denetim şirketinin görevi nedir"
+      ],
+      "keywords": [
+        "yapı denetim",
+        "4708",
+        "kontrol",
+        "şantiye"
+      ],
+      "answer": "4708 sayılı Yapı Denetimi Hakkında Kanun kapsamındaki yapı denetim kuruluşları, kapsama giren yapılarda proje ve uygulamanın mevzuata ve ruhsata uygunluğunu, belirli imalat ve malzeme kontrollerini ve ilgili kayıtları denetler. Yapı denetimi, müteahhidin sorumluluğunu ortadan kaldırmaz; maliklerin de sözleşme ve teslim kontrollerini yapması gerekir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
+      ],
+      "source_ids": [
+        "yapi-denetim"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "mantolama",
+      "category": "insaat_teknik",
+      "question": "Mantolama ve dış cephe ısı yalıtımı nedir?",
+      "aliases": [
+        "ısı yalıtımı neden yapılır",
+        "taş yünü mü eps mi"
+      ],
+      "keywords": [
+        "mantolama",
+        "ısı yalıtımı",
+        "taş yünü",
+        "EPS"
+      ],
+      "answer": "Dış cephe ısı yalıtımı, binanın ısı kaybını ve yoğuşma riskini azaltmak için cepheye uygun yalıtım levhası ve tamamlayıcı katmanların uygulanmasıdır. Taş yünü ve EPS gibi malzemelerin seçimi yangın güvenliği, bina yüksekliği, proje, iklim, ses ve nem koşullarına göre yapılır. Levha kalınlığı, dübel, yapıştırıcı, file ve sıva sistemi birbiriyle uyumlu olmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/",
+        "https://www.csb.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "su-yalitimi",
+      "category": "insaat_teknik",
+      "question": "Temel ve bodrum su yalıtımı neden önemlidir?",
+      "aliases": [
+        "bodrum kata su girmesin diye ne yapılır",
+        "temel izolasyonu nedir"
+      ],
+      "keywords": [
+        "su yalıtımı",
+        "temel",
+        "bodrum",
+        "drenaj"
+      ],
+      "answer": "Temel ve bodrum su yalıtımı, yeraltı suyu ve zemin neminin betonarme elemanlara ve iç mekâna zarar vermesini önlemeye yardımcı olur. Uygulama, zemin su seviyesi, basınçlı su koşulları, derzler, perde birleşimleri, drenaj ve koruma katmanlarıyla birlikte projelendirilmelidir. Yalnızca yüzeye sürülen tek bir ürün her bodrum için yeterli çözüm değildir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/",
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yangin",
+      "category": "insaat_teknik",
+      "question": "Yeni binada yangın güvenliği için neler gerekir?",
+      "aliases": [
+        "yangın merdiveni zorunlu mu",
+        "binalarda yangın önlemleri"
+      ],
+      "keywords": [
+        "yangın",
+        "yangın merdiveni",
+        "kaçış",
+        "algılama"
+      ],
+      "answer": "Yangın güvenliği; binanın kullanım amacı, yüksekliği, kişi kapasitesi ve tasarımına göre kaçış yolları, merdivenler, yangın kapıları, algılama ve alarm, söndürme sistemleri, duman kontrolü ve itfaiye erişimi gibi unsurları kapsar. Hangi önlemlerin zorunlu olduğu Binaların Yangından Korunması Hakkında Yönetmelik ve onaylı projeye göre belirlenir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "asansor",
+      "category": "insaat_teknik",
+      "question": "Yeni binada asansör zorunlu mu?",
+      "aliases": [
+        "kaç katlı binada asansör gerekir",
+        "asansör standardı nedir"
+      ],
+      "keywords": [
+        "asansör",
+        "zorunluluk",
+        "bina yüksekliği"
+      ],
+      "answer": "Asansör gerekliliği bina kat sayısı, yapı yüksekliği, kullanım türü ve erişilebilirlik mevzuatına göre değerlendirilir. Asansörün sayısı, kapasitesi, ölçüleri ve erişilebilirlik koşulları mimari proje ve ilgili yönetmeliklerle belirlenir. Her parsel için tek bir kat sınırı söylemek doğru olmaz; ruhsat projesi kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "elektrik",
+      "category": "insaat_teknik",
+      "question": "Yeni binanın elektrik tesisatında nelere dikkat edilir?",
+      "aliases": [
+        "elektrik tesisatı nasıl kontrol edilir",
+        "kaçak akım rölesi gerekli mi"
+      ],
+      "keywords": [
+        "elektrik tesisatı",
+        "topraklama",
+        "kaçak akım",
+        "pano"
+      ],
+      "answer": "Elektrik tesisatı, onaylı elektrik projesine ve yürürlükteki elektrik iç tesisleri, topraklama ve yangın güvenliği kurallarına uygun kurulmalıdır. Kablo kesitleri, koruma elemanları, kaçak akım koruması, topraklama, pano etiketleri ve ortak alan beslemeleri kontrol edilmelidir. Test ve ölçümler yetkili elektrik mühendisi/uzmanı tarafından yapılmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "sihhi",
+      "category": "insaat_teknik",
+      "question": "Sıhhi tesisat ve pis su tesisatı nasıl olmalı?",
+      "aliases": [
+        "temiz su borusu ve atık su sistemi",
+        "sessiz pimaş ne demek"
+      ],
+      "keywords": [
+        "sıhhi tesisat",
+        "temiz su",
+        "pis su",
+        "drenaj"
+      ],
+      "answer": "Temiz su, sıcak su, atık su ve yağmur suyu hatları projeye uygun çap, eğim, malzeme ve bağlantılarla döşenmelidir. Sızdırmazlık testleri, havalık, yangın geçişleri, ses yalıtımı ve bakım erişimi önemlidir. Boru markası kadar ürün standardı, doğru montaj ve test tutanakları da kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yerden-isitma",
+      "category": "insaat_teknik",
+      "question": "Yerden ısıtma sistemi nasıl çalışır?",
+      "aliases": [
+        "yerden ısıtma iyi mi",
+        "şap altı ısıtma borusu nasıl döşenir"
+      ],
+      "keywords": [
+        "yerden ısıtma",
+        "ısıtma",
+        "kollektör",
+        "şap"
+      ],
+      "answer": "Yerden ısıtma, döşeme içinde dolaşan sıcak su borularıyla ısıyı geniş yüzeyden odaya veren düşük sıcaklıklı bir sistemdir. Isı kaybı hesabı, boru aralığı, devre uzunluğu, kollektör, yalıtım, şap ve kontrol sistemi birlikte projelendirilmelidir. Devreler kapatılmadan önce basınç testi yapılmalı ve test kayıt altına alınmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "karot-vs-tarama",
+      "category": "insaat_teknik",
+      "question": "Hızlı bina taraması ile resmî riskli yapı raporu aynı mı?",
+      "aliases": [
+        "İBB hızlı tarama risk raporu yerine geçer mi",
+        "deprem taraması binayı riskli ilan eder mi"
+      ],
+      "keywords": [
+        "hızlı tarama",
+        "riskli yapı raporu",
+        "karot",
+        "resmî"
+      ],
+      "answer": "Hayır. Hızlı tarama, binanın önceliklendirilmesi ve yaklaşık performans göstergeleri için kullanılabilir; 6306 sayılı Kanun kapsamındaki resmî riskli yapı tespiti ise ilgili yönetmelikteki yöntem ve lisanslı kuruluş süreciyle yapılır. Hızlı tarama sonucu tek başına tapuya riskli yapı belirtmesi işlenmesini sağlamaz.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://istanbulakdm.csb.gov.tr/riskli-yapi-sureci-104407"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "guclendirme-mi-yenileme",
+      "category": "malik_haklari",
+      "question": "Binayı yıkıp yapmak mı güçlendirmek mi daha doğru?",
+      "aliases": [
+        "güçlendirme mi kentsel dönüşüm mü",
+        "bina güçlendirme yapılabilir mi"
+      ],
+      "keywords": [
+        "güçlendirme",
+        "yenileme",
+        "deprem performansı",
+        "maliyet"
+      ],
+      "answer": "Bu karar, mevcut binanın deprem performans analizi, taşıyıcı sistem ve temel durumu, zemin koşulları, güçlendirme projesinin teknik uygulanabilirliği, maliyeti ve imar hakları karşılaştırılarak verilir. Güçlendirme her binada mümkün veya ekonomik olmayabilir; yıkıp yeniden yapmak da her durumda tek seçenek değildir. Yetkin inşaat mühendisi tarafından rapor hazırlanmalı ve 6306 kapsamındaki resmî süreçle karıştırılmamalıdır.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "kat-irtifaki",
+      "category": "tapu",
+      "question": "Kat irtifakı ile kat mülkiyeti arasındaki fark nedir?",
+      "aliases": [
+        "kat mülkiyeti ne zaman kurulur",
+        "kat irtifakı tapusu ne demek"
+      ],
+      "keywords": [
+        "kat irtifakı",
+        "kat mülkiyeti",
+        "tapu",
+        "iskan"
+      ],
+      "answer": "Kat irtifakı, yapılacak veya yapılmakta olan yapıda bağımsız bölümlere ilişkin arsa payı bağlantısını kuran ayni haktır. Kat mülkiyeti ise tamamlanmış ve gerekli yapı kullanma izin koşulları sağlanmış bağımsız bölümler üzerinde kurulur. Tapu kaydı, onaylı proje ve iskân durumu birlikte kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
+      ],
+      "source_ids": [
+        "kat-mulkiyeti"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "vekalet",
+      "category": "sozlesme",
+      "question": "Müteahhide geniş vekâlet vermeli miyim?",
+      "aliases": [
+        "müteahhide tapu vekaleti verilir mi",
+        "vekaletname nasıl sınırlandırılır"
+      ],
+      "keywords": [
+        "vekalet",
+        "müteahhit",
+        "tapu devri",
+        "yetki"
+      ],
+      "answer": "Vekâletname yalnızca gerekli işlemlerle sınırlı, açık ve süre/işlem bazında düzenlenmelidir. Satış, devir, ipotek, kredi kullanımı, sulh, ibra veya bedel tahsili gibi geniş yetkiler ciddi sonuç doğurabilir. İmzadan önce noter metnini bağımsız bir avukata inceletin; boş veya kapsamı belirsiz vekâlet vermeyin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "tapu-devri",
+      "category": "sozlesme",
+      "question": "Arsa payı müteahhide ne zaman devredilmeli?",
+      "aliases": [
+        "müteahhit payını baştan alabilir mi",
+        "tapu devri aşamalı yapılır mı"
+      ],
+      "keywords": [
+        "arsa payı devri",
+        "tapu",
+        "müteahhit",
+        "aşamalı devir"
+      ],
+      "answer": "Arsa payı devrinin zamanı ve oranı sözleşmede açıkça kararlaştırılmalıdır. Baştan ve koşulsuz devir, malik açısından yüksek risk yaratabilir; inşaat ilerlemesine bağlı aşamalı devir, teminat ve geri alma/fesih mekanizmaları değerlendirilebilir. Tapu işleminin resmî şekli ve 6306 kapsamındaki özel hükümler ayrıca kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "teslim-tutanagi",
+      "category": "sozlesme",
+      "question": "Daire tesliminde hangi kontroller yapılmalı?",
+      "aliases": [
+        "anahtar alırken nelere bakılır",
+        "teslim tutanağı nasıl hazırlanır"
+      ],
+      "keywords": [
+        "daire teslimi",
+        "teslim tutanağı",
+        "eksik işler",
+        "test"
+      ],
+      "answer": "Teslimde net alan ve proje uyumu, kapı-pencere, su sızdırmazlık, elektrik priz ve kaçak akım, temiz/pis su, ısıtma-soğutma, havalandırma, seramik ve parke, boya, ortak alanlar, asansör, sayaçlar ve anahtarlar kontrol edilmelidir. Eksikler fotoğrafla tutanağa yazılmalı; giderim süresi ve sorumlusu belirtilmelidir. İskân ve garanti belgeleri de teslim dosyasına eklenmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "ortak-alan",
+      "category": "malik_haklari",
+      "question": "Otopark ve sığınak yeni daire metrekare hakkımı azaltır mı?",
+      "aliases": [
+        "ortak alanlar daireden düşülür mü",
+        "otopark sığınak emsale dahil mi"
+      ],
+      "keywords": [
+        "otopark",
+        "sığınak",
+        "ortak alan",
+        "emsal"
+      ],
+      "answer": "Otopark, sığınak ve diğer ortak alanların emsale dahil olup olmadığı ilgili imar mevzuatı, plan notları ve proje koşullarına göre belirlenir. Ortak alanlar bağımsız bölümün net kullanım alanıyla aynı şey değildir. Yarısı Bizden kampanyasında bazı alanların destek hesabı bakımından hariç tutulmasına ilişkin özel açıklamalar da vardır. Projenizin onaylı alan cetveli ve sözleşme eki paylaşım tablosu incelenmelidir.",
+      "sources": [
+        "https://kdb.gov.tr/files/yarisibizdenmain.pdf",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "yarisi-bizden",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yapim-suresi",
+      "category": "sozlesme",
+      "question": "Kentsel dönüşüm inşaatı kaç ay sürer?",
+      "aliases": [
+        "yeni bina ne kadar sürede teslim edilir",
+        "inşaat süresi kaç ay"
+      ],
+      "keywords": [
+        "inşaat süresi",
+        "teslim süresi",
+        "ruhsat",
+        "sözleşme"
+      ],
+      "answer": "Süre; parselin imar durumu, proje ve ruhsat işlemleri, yıkım, zemin ve temel koşulları, yapı büyüklüğü, finansman ve iş programına göre değişir. Tek bir standart süre yoktur. Sözleşmede ruhsat alınma tarihi, yer teslimi, işe başlama, toplam süre, resmi tatil/mücbir sebep ve gecikme yaptırımları ayrı ayrı yazılmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "müteahhit-yetki",
+      "category": "muteahhit_haklari",
+      "question": "Müteahhit yetki belgesi numarası nedir?",
+      "aliases": [
+        "yapı müteahhitliği belgesi nasıl kontrol edilir",
+        "müteahhit sınıfı ne demek"
+      ],
+      "keywords": [
+        "yapı müteahhitliği",
+        "yetki belge numarası",
+        "sınıf"
+      ],
+      "answer": "Yapı müteahhitliği yetki belge numarası, müteahhidin ilgili mevzuat kapsamında kayıt ve yetkilendirme durumunu gösteren numaradır. İşin büyüklüğü ve niteliğine göre belge grubu ve yeterlilik koşulları önemlidir. Sözleşme öncesinde numara ve yetki durumu Bakanlığın ilgili sistemi veya il müdürlüğü üzerinden doğrulanmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "isg",
+      "category": "insaat_teknik",
+      "question": "Şantiyede iş güvenliği kimin sorumluluğunda?",
+      "aliases": [
+        "baret ve emniyet kemerini kim sağlar",
+        "şantiye kazasında kim sorumlu"
+      ],
+      "keywords": [
+        "iş sağlığı güvenliği",
+        "şantiye",
+        "işveren",
+        "yüklenici"
+      ],
+      "answer": "Şantiyede iş sağlığı ve güvenliği yükümlülükleri işveren, alt işveren, işveren vekilleri ve ilgili diğer tarafların kanuni rollerine göre belirlenir. Risk değerlendirmesi, eğitim, kişisel koruyucu donanım, iskele, kazı, kaldırma ve elektrik güvenliği tedbirleri alınmalıdır. Sorumluluk yalnızca baret dağıtmakla yerine getirilmiş sayılmaz.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6331.htm"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "beton-kur",
+      "category": "insaat_teknik",
+      "question": "Beton döküldükten sonra kür neden yapılır?",
+      "aliases": [
+        "beton sulanmalı mı",
+        "beton kaç gün sulanır"
+      ],
+      "keywords": [
+        "beton kürü",
+        "sulama",
+        "dayanım",
+        "çatlak"
+      ],
+      "answer": "Beton kürü, çimentonun hidratasyonu için gerekli nem ve sıcaklık koşullarını koruyarak dayanım gelişimini ve yüzey kalitesini destekler. Yöntem ve süre; beton karışımı, hava sıcaklığı, rüzgâr, eleman türü ve teknik şartnameye göre belirlenir. Döküm sonrası erken kurumaya izin vermek rötre çatlakları ve dayanım kaybı riskini artırabilir.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "numune",
+      "category": "insaat_teknik",
+      "question": "Beton numunesi ve küp testi nedir?",
+      "aliases": [
+        "beton küpü neden kırılır",
+        "şantiyede beton kalitesi nasıl ölçülür"
+      ],
+      "keywords": [
+        "beton numunesi",
+        "küp testi",
+        "basınç deneyi",
+        "laboratuvar"
+      ],
+      "answer": "Taze betondan standartlara uygun numuneler alınır ve belirlenen kür koşullarından sonra laboratuvarda basınç dayanımı deneyine tabi tutulur. Numune alma zamanı, sayısı, etiketleme ve deney sonuçlarının ilgili imalatla eşleştirilmesi önemlidir. Sonuçlar yapı denetim ve beton kalite kontrol kayıtlarıyla birlikte değerlendirilir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4708.htm"
+      ],
+      "source_ids": [
+        "yapi-denetim"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "deprem-izolatör",
+      "category": "insaat_teknik",
+      "question": "Deprem izolatörü nedir, her binaya takılır mı?",
+      "aliases": [
+        "sismik izolatör ne işe yarar",
+        "izolatörlü bina daha mı güvenli"
+      ],
+      "keywords": [
+        "deprem izolatörü",
+        "sismik izolasyon",
+        "temel"
+      ],
+      "answer": "Sismik izolatörler, yapının deprem hareketine verdiği tepkiyi azaltmak için temel ile üst yapı arasında özel cihazlarla hareket ve enerji sönümleme sağlayan sistemlerdir. Her bina için zorunlu veya ekonomik değildir; yapı türü, zemin, deprem tehlikesi, kullanım amacı ve mühendislik analizine göre tasarlanır. Uygun tasarım ve bakım olmadan tek başına güvenlik garantisi değildir.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "bina-performans",
+      "category": "insaat_teknik",
+      "question": "Deprem performans analizi nedir?",
+      "aliases": [
+        "binam depreme dayanıklı mı nasıl öğrenirim",
+        "deprem dayanıklılık testi"
+      ],
+      "keywords": [
+        "performans analizi",
+        "mevcut bina",
+        "deprem",
+        "güçlendirme"
+      ],
+      "answer": "Mevcut bina deprem performans değerlendirmesi, binanın taşıyıcı sistemi, malzeme özellikleri, zemin ve deprem etkileri dikkate alınarak yönetmelikteki yöntemlerle yapılır. Rapor, binanın hedef performans düzeyini sağlayıp sağlamadığını ve güçlendirme ihtiyacını değerlendirmeye yardımcı olur. Bu çalışma, 6306 kapsamındaki resmî riskli yapı tespitiyle aynı işlem değildir.",
+      "sources": [
+        "https://www.afad.gov.tr/turkiye-bina-deprem-yonetmeligi",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
+      ],
+      "source_ids": [
+        "deprem-yonetmeligi",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "kat-mulkiyeti",
+      "category": "tapu",
+      "question": "Kat mülkiyeti almak için ne gerekir?",
+      "aliases": [
+        "iskan sonrası tapu nasıl çıkar",
+        "kat irtifakı kat mülkiyetine nasıl döner"
+      ],
+      "keywords": [
+        "kat mülkiyeti",
+        "iskan",
+        "tapu",
+        "proje"
+      ],
+      "answer": "Kat mülkiyeti kurulması için ana taşınmazın ve bağımsız bölümlerin Kat Mülkiyeti Kanunu ile ilgili tapu mevzuatındaki şartları sağlaması gerekir. Genellikle yapı kullanma izin belgesi, onaylı mimari proje, yönetim planı ve gerekli tapu belgeleri aranır. Eksik veya projeye aykırı imalat varsa önce ilgili idare ve tapu müdürlüğüyle eksiklik giderilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "kat-mulkiyeti",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "arsa-pay",
+      "category": "malik_haklari",
+      "question": "Arsa payı neden önemlidir?",
+      "aliases": [
+        "arsa payım daire metrekaresiyle aynı mı",
+        "arsa payı nasıl hesaplanır"
+      ],
+      "keywords": [
+        "arsa payı",
+        "bağımsız bölüm",
+        "değer",
+        "çoğunluk"
+      ],
+      "answer": "Arsa payı, bağımsız bölümün ana taşınmazdaki ortak mülkiyet payını gösterir; 6306 kapsamındaki bazı karar yeter sayılarında ve paylaşım/değerleme süreçlerinde önem taşır. Arsa payı dairenin net metrekaresiyle birebir aynı olmak zorunda değildir; bağımsız bölümün konumu, büyüklüğü ve değeri gibi ölçütlerle belirlenmesi gerekir. Hatalı olduğunu düşünüyorsanız tapu ve proje kayıtları üzerinden hukuki/teknik inceleme yaptırın.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
+      ],
+      "source_ids": [
+        "kat-mulkiyeti",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "riskli-kiraci-tahliye",
+      "category": "malik_haklari",
+      "question": "Riskli bina tahliye edilmezse ne olur?",
+      "aliases": [
+        "yıkım kararı çıktı evden çıkmazsak",
+        "tahliye zorunlu mu"
+      ],
+      "keywords": [
+        "tahliye",
+        "yıkım",
+        "riskli yapı",
+        "süre"
+      ],
+      "answer": "Riskli yapı tespiti kesinleştiğinde ilgili idare mevzuattaki bildirim usulüyle tahliye ve yıkım için süre verir. Süre ve tebligat yöntemi dosyanın türüne göre değişebilir; verilen sürede tahliye edilmezse idare kanuni şartlarla tahliye ve yıkım işlemlerini yaptırabilir. Tebligatın yapılış şeklini ve son tarihi mutlaka kontrol edin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://www.mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=16849&MevzuatTertip=5&MevzuatTur=7"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-uygulama-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "belediye-otopark",
+      "category": "belediye",
+      "question": "Yeni binada otopark zorunlu mu?",
+      "aliases": [
+        "otopark yönetmeliği ne diyor",
+        "daire başına otopark şartı var mı"
+      ],
+      "keywords": [
+        "otopark",
+        "zorunluluk",
+        "parsel",
+        "yönetmelik"
+      ],
+      "answer": "Otopark zorunluluğu; binanın kullanım türü, bağımsız bölüm sayısı ve büyüklüğü, bulunduğu bölge, parsel koşulları ve yürürlükteki Otopark Yönetmeliğine göre hesaplanır. Parselde yeterli alan olmaması halinde yönetmelikteki alternatif uygulamalar gündeme gelebilir. Belediyenin ruhsat projesindeki otopark hesabı esas alınmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "belediye-siginak",
+      "category": "belediye",
+      "question": "Sığınak her binada zorunlu mu?",
+      "aliases": [
+        "apartmanda sığınak şart mı",
+        "sığınak alanı nasıl hesaplanır"
+      ],
+      "keywords": [
+        "sığınak",
+        "zorunluluk",
+        "bina",
+        "yönetmelik"
+      ],
+      "answer": "Sığınak zorunluluğu, yapının türü, büyüklüğü, kullanım amacı ve yürürlükteki Sığınak Yönetmeliği hükümlerine göre belirlenir. İstisnalar ve alan hesabı değişebildiğinden tüm binalar için aynı kural söylenemez. Onaylı mimari projede sığınak alanı ve kullanım amacı kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "iskan-olmayan-satis",
+      "category": "malik_haklari",
+      "question": "İskânı olmayan daire satılabilir mi?",
+      "aliases": [
+        "iskan yoksa tapu devri olur mu",
+        "iskan alınmamış ev alınır mı"
+      ],
+      "keywords": [
+        "iskan",
+        "satış",
+        "tapu",
+        "risk"
+      ],
+      "answer": "İskânı bulunmayan bağımsız bölümün satışı bazı durumlarda mümkün olabilir; ancak bu, yapının ruhsat ve projeye uygun olduğu veya tüm kullanım koşullarını sağladığı anlamına gelmez. Kat irtifakı/kat mülkiyeti, yapı ruhsatı, belediye dosyası, abonelik ve iskân eksiklikleri ayrı ayrı incelenmelidir. Alım öncesi belediye ve tapu kayıtlarıyla teknik-hukuki inceleme yapın.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu",
+        "kat-mulkiyeti"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "noter-sozlesme",
+      "category": "sozlesme",
+      "question": "Kentsel dönüşüm sözleşmesi noterde yapılmalı mı?",
+      "aliases": [
+        "noter sözleşmesi şart mı",
+        "arsa payı karşılığı sözleşmenin şekli nedir"
+      ],
+      "keywords": [
+        "noter",
+        "resmî şekil",
+        "sözleşme",
+        "taşınmaz"
+      ],
+      "answer": "Taşınmaz devri veya satış vaadi içeren arsa payı karşılığı inşaat sözleşmelerinde kanunun öngördüğü resmî şekil şartları önemlidir; yalnızca adi yazılı metin yeterli olmayabilir. Sözleşmenin türüne göre noter düzenlemesi veya tapuda resmî işlem gerekebilir. Tarafların imzalayacağı metin, ekleri ve vekâletnameler imzadan önce avukat ve noter tarafından kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/2644.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yuklenici-iflas",
+      "category": "muteahhit_haklari",
+      "question": "Müteahhit iflas ederse maliklerin hakları ne olur?",
+      "aliases": [
+        "müteahhit konkordato ilan ederse ne yapmalıyız",
+        "şirket kapanırsa inşaat ne olacak"
+      ],
+      "keywords": [
+        "iflas",
+        "konkordato",
+        "müteahhit",
+        "teminat"
+      ],
+      "answer": "Şirketin iflası veya konkordato süreci, sözleşmenin kendiliğinden ve her durumda aynı şekilde sona erdiği anlamına gelmez. Alacak, teminat, tapu devri, şantiye ve sözleşme durumu birlikte değerlendirilir; iflas idaresi ve mahkeme süreçleri önemlidir. Hak kaybı yaşamamak için ticaret ve inşaat hukuku avukatıyla derhal dosya incelemesi yapılmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/2004.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "komsu-zarar",
+      "category": "insaat_teknik",
+      "question": "Yıkım veya kazı komşu binaya zarar verirse kim sorumlu?",
+      "aliases": [
+        "komşu binada çatlak oluştu",
+        "kazıdan dolayı bina zarar gördü"
+      ],
+      "keywords": [
+        "komşu yapı",
+        "kazı zararı",
+        "yıkım",
+        "sorumluluk"
+      ],
+      "answer": "Yıkım ve kazı öncesinde komşu yapıların mevcut durumu belgelenmeli; gerekli iksa, destekleme, titreşim ve güvenlik tedbirleri projelendirilmelidir. Zarar oluşursa bağımsız teknik inceleme, fotoğraf, tutanak ve uzman raporu alınmalı; yüklenici, işveren ve ilgili tarafların sorumluluğu olay ve sözleşmeye göre değerlendirilmelidir. Acil yapısal risk varsa ilgili belediye ve acil birimlere bildirin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "borclar-kanunu",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "karot-kesim",
+      "category": "insaat_teknik",
+      "question": "Karot alırken kolon veya kiriş kesilir mi?",
+      "aliases": [
+        "karot kolon demirine zarar verir mi",
+        "numune nereden alınır"
+      ],
+      "keywords": [
+        "karot",
+        "kolon",
+        "kiriş",
+        "donatı"
+      ],
+      "answer": "Karot numunesi alınacak yer, taşıyıcı sisteme zarar vermemek ve temsil edici veri elde etmek için teknik uzman tarafından belirlenir. Kolon, kiriş veya donatıya gelişigüzel müdahale edilmemelidir. Numune noktası ve tamir yöntemi ilgili standart ve risk tespit esaslarına göre uygulanmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=16849&MevzuatTertip=5&MevzuatTur=7"
+      ],
+      "source_ids": [
+        "6306-uygulama-yonetmeligi"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "proje-degisikligi",
+      "category": "belediye",
+      "question": "Ruhsat alındıktan sonra projede değişiklik yapılabilir mi?",
+      "aliases": [
+        "inşaat sırasında proje değişir mi",
+        "kolon yeri değiştirilebilir mi"
+      ],
+      "keywords": [
+        "proje değişikliği",
+        "tadilat ruhsatı",
+        "statik proje"
+      ],
+      "answer": "Ruhsatlı yapıda değişikliklerin niteliğine göre tadilat projesi ve yeniden ruhsat gerekebilir. Taşıyıcı sistem elemanlarının yeri, boyutu veya donatısı yetkili statik proje müellifinin onayı ve idari izin olmadan değiştirilemez. Basit bakım-onarım istisnaları ile esaslı proje değişiklikleri birbirinden ayrılmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "imar-artis",
+      "category": "belediye",
+      "question": "Kentsel dönüşümde imar hakkı otomatik artar mı?",
+      "aliases": [
+        "riskli bina yıkılınca ekstra kat çıkar mı",
+        "dönüşümde emsal artışı var mı"
+      ],
+      "keywords": [
+        "imar hakkı",
+        "emsal artışı",
+        "kentsel dönüşüm",
+        "plan"
+      ],
+      "answer": "Riskli yapının yıkılması, parselin imar hakkının otomatik artacağı anlamına gelmez. Yeni yapılaşma koşulları yürürlükteki imar planı, plan notları, özel dönüşüm mevzuatı, parsel özellikleri ve varsa geçiş hükümlerine göre belirlenir. Belediye yazılı imar durumu ve plan notları görülmeden kat veya metrekare garantisi verilmemelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "degerleme",
+      "category": "malik_haklari",
+      "question": "Dönüşümde dairelerin değeri nasıl belirlenir?",
+      "aliases": [
+        "eski daireye kaç metrekare verilecek",
+        "şerefiye farkı nasıl hesaplanır"
+      ],
+      "keywords": [
+        "değerleme",
+        "şerefiye",
+        "arsa payı",
+        "bağımsız bölüm"
+      ],
+      "answer": "Değerleme; arsa payı, bağımsız bölümün konumu, katı, cephesi, alanı, kullanım niteliği, piyasa koşulları ve projenin paylaşım modeli gibi unsurlara göre yapılabilir. Salt metrekare eşitliği her zaman ekonomik değer eşitliği sağlamaz. Değerleme yöntemi ve itiraz süreci sözleşmede açıkça yazılmalı; gerektiğinde lisanslı değerleme uzmanından rapor alınmalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6362.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "malik-miras",
+      "category": "malik_haklari",
+      "question": "Mirasçılar kentsel dönüşüm kararına nasıl katılır?",
+      "aliases": [
+        "hisseli tapuda mirasçılar imza vermeli mi",
+        "veraset ilamı olmadan dönüşüm olur mu"
+      ],
+      "keywords": [
+        "mirasçı",
+        "veraset ilamı",
+        "hisseli tapu",
+        "arsa payı"
+      ],
+      "answer": "Miras yoluyla intikal eden taşınmazlarda paydaşlık ve temsil yetkisi güncel tapu kaydı ile mirasçılık belgesine göre belirlenir. Karar yeter sayısı arsa payı üzerinden hesaplanır; kimin hangi payı temsil ettiği ve vekâletin kapsamı kontrol edilmelidir. Elbirliği mülkiyeti veya miras paylaşımı bulunması halinde özel hukuki değerlendirme gerekebilir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/4721.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "bina-ortaklik",
+      "category": "malik_haklari",
+      "question": "Apartmanda ortak alanlar dönüşümde kime ait olur?",
+      "aliases": [
+        "çatı bodrum otopark ortak alan mı",
+        "ortak alanı müteahhit daire yapabilir mi"
+      ],
+      "keywords": [
+        "ortak alan",
+        "çatı",
+        "bodrum",
+        "otopark",
+        "kat mülkiyeti"
+      ],
+      "answer": "Ortak yerlerin niteliği ve kullanımı Kat Mülkiyeti Kanunu, tapu kaydı, yönetim planı ve onaylı projeye göre belirlenir. Müteahhit ortak alanı bağımsız bölüme çeviremez veya maliklerin haklarını sözleşme ve mevzuata aykırı biçimde ortadan kaldıramaz. Yeni projedeki ortak alanlar ve eklentiler paylaşım listesinde açıkça gösterilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm"
+      ],
+      "source_ids": [
+        "kat-mulkiyeti"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "teslim-iskan",
+      "category": "sozlesme",
+      "question": "Müteahhit iskân almadan daireyi teslim edebilir mi?",
+      "aliases": [
+        "iskan alınmadan anahtar teslim olur mu",
+        "teslim için iskan şart mı"
+      ],
+      "keywords": [
+        "iskan",
+        "teslim",
+        "sözleşme",
+        "yapı kullanma"
+      ],
+      "answer": "Anahtar teslimi ile hukuken yapı kullanma izni alınmış olması aynı şey değildir. Sözleşmede teslimin hangi belgelerle tamamlanacağı açıkça yazılmalıdır. İskân alınmadan fiilî teslim yapılması bazı riskler ve eksik yükümlülükler doğurabilir; yapı kullanma izin belgesi, ortak alanlar, abonelikler ve kat mülkiyeti işlemleri kontrol edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu",
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "m2-net-brut",
+      "category": "malik_haklari",
+      "question": "Net metrekare ile brüt metrekare farkı nedir?",
+      "aliases": [
+        "daire net alanı nasıl hesaplanır",
+        "brüt alan ortak alanları içerir mi"
+      ],
+      "keywords": [
+        "net metrekare",
+        "brüt metrekare",
+        "alan",
+        "bağımsız bölüm"
+      ],
+      "answer": "Net alan, bağımsız bölüm içinde duvarlar arasında kalan kullanılabilir alanı; brüt alan ise tanıma ve mevzuata göre duvarlar ve belirli eklentiler/ortak alan payları dahil daha geniş ölçümü ifade edebilir. Farklı belgelerde kullanılan brüt alan tanımları değişebildiğinden sözleşmede hangi standardın esas alındığı belirtilmelidir. Onaylı mimari proje ve alan cetveli üzerinden kontrol edin.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/634.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "kat-mulkiyeti",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yangin-kapi",
+      "category": "insaat_teknik",
+      "question": "Yangın kapısı ve kaçış merdiveni neden önemlidir?",
+      "aliases": [
+        "yangın merdiveni kapısı nasıl olmalı",
+        "apartman yangın güvenliği"
+      ],
+      "keywords": [
+        "yangın kapısı",
+        "kaçış merdiveni",
+        "duman",
+        "yangın"
+      ],
+      "answer": "Yangın kapıları ve kaçış merdivenleri, yangın ve dumanın yayılmasını sınırlandırmak ve bina kullanıcılarının güvenli tahliyesini sağlamak için tasarlanır. Kapının yangına dayanım sınıfı, kendiliğinden kapanması, kaçış yönü ve merdiven basınçlandırması gibi koşullar bina türü ve yüksekliğine göre yönetmelikte belirlenir. Kapıların kilitlenmesi veya önüne eşya konulması güvenliği tehlikeye atar.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "engelli-erisim",
+      "category": "insaat_teknik",
+      "question": "Yeni binada engelli erişimi için neler olmalı?",
+      "aliases": [
+        "rampa asansör erişilebilirlik şartları",
+        "engelli dairesi erişimi"
+      ],
+      "keywords": [
+        "erişilebilirlik",
+        "engelli",
+        "rampa",
+        "asansör"
+      ],
+      "answer": "Erişilebilirlik; bina girişi, rampalar, kapı genişlikleri, asansör, ortak alanlar, yönlendirme ve gerekli durumlarda bağımsız bölümlerin kullanımını kapsar. Uygulanacak ölçüler ve zorunluluklar yapının türüne, kullanımına ve ilgili erişilebilirlik standartları ile imar mevzuatına göre belirlenir. Proje aşamasında mimari tasarıma dahil edilmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/",
+        "https://www.csb.gov.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "belediye-harclar",
+      "category": "belediye",
+      "question": "Kentsel dönüşümde belediye harç muafiyeti var mı?",
+      "aliases": [
+        "ruhsat harcı ödenir mi",
+        "6306 kapsamında tapu harcı muaf mı"
+      ],
+      "keywords": [
+        "harç muafiyeti",
+        "6306",
+        "belediye harcı",
+        "tapu harcı"
+      ],
+      "answer": "6306 sayılı Kanun kapsamındaki bazı işlem ve uygulamalarda kanunda sayılan tapu, noter, belediye harç ve ücretleri ile diğer mali yükümlülükler bakımından muafiyetler bulunabilir. Muafiyet her işlem ve her parsel için otomatik değildir; işlemin 6306 kapsamı, taraflar, yeni yapı ve mevcut yapı bağlantısı ile kanundaki şartlar incelenmelidir. Belediyeden ve tapu müdürlüğünden yazılı tahakkuk/istisna dayanağı istenmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "arsa-tevhid",
+      "category": "belediye",
+      "question": "Parseller birleştirilerek kentsel dönüşüm yapılabilir mi?",
+      "aliases": [
+        "tevhit nedir",
+        "komşu parseller birleşebilir mi"
+      ],
+      "keywords": [
+        "tevhit",
+        "parsel birleştirme",
+        "imar adası",
+        "6306"
+      ],
+      "answer": "Parsellerin tevhit edilmesi, yani birleştirilmesi, imar mevzuatı ve 6306 kapsamındaki uygulama hükümlerine göre mümkün olabilir. Riskli yapı uygulamalarında gerekli karar yeter sayısı ve tapu işlemleri özel hükümlere tabidir. Yeni parselin imar koşulları, terkler, arsa payları ve paylaşım modeli işlem öncesinde harita mühendisi, mimar ve hukukçu tarafından incelenmelidir.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "imar-ifraz",
+      "category": "belediye",
+      "question": "İfraz nedir?",
+      "aliases": [
+        "parsel bölme ne demek",
+        "arsa ikiye ayrılabilir mi"
+      ],
+      "keywords": [
+        "ifraz",
+        "parsel bölme",
+        "imar",
+        "kadastro"
+      ],
+      "answer": "İfraz, bir parselin imar ve kadastro mevzuatına uygun şekilde birden fazla parsele ayrılmasıdır. Her parselin yola cephe, asgari büyüklük, plan kararları ve diğer şartları sağlaması gerekir. Belediyenin ve kadastro/tapu birimlerinin onay süreçleri tamamlanmadan parsel hukuken bölünmüş sayılmaz.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "yikim-guvenlik",
+      "category": "insaat_teknik",
+      "question": "Bina yıkımı sırasında hangi güvenlik önlemleri alınır?",
+      "aliases": [
+        "kontrollü yıkım nasıl yapılır",
+        "yıkımda komşu binalar korunur mu"
+      ],
+      "keywords": [
+        "yıkım",
+        "kontrollü yıkım",
+        "iş güvenliği",
+        "toz",
+        "komşu"
+      ],
+      "answer": "Yıkım öncesi yapı ve çevre incelemesi, gerekli izinler, enerji-su-gaz bağlantılarının kesilmesi, tehlikeli maddelerin kontrolü, çevre güvenlik alanı, toz ve gürültü tedbirleri, komşu yapıların korunması ve iş sağlığı güvenliği planı hazırlanmalıdır. Yıkım yöntemi yapının taşıyıcı sistemi ve çevresine göre uzman ekipçe belirlenir; kontrolsüz yıkım yapılmamalıdır.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/3194.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6331.htm"
+      ],
+      "source_ids": [
+        "imar-kanunu",
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "hak-kaybi",
+      "category": "malik_haklari",
+      "question": "Kentsel dönüşümde hak kaybı yaşamamak için ne yapmalıyım?",
+      "aliases": [
+        "sözleşmeden önce nelere dikkat etmeliyim",
+        "malik olarak kendimi nasıl güvenceye alırım"
+      ],
+      "keywords": [
+        "hak kaybı",
+        "sözleşme",
+        "arsa payı",
+        "teminat",
+        "teknik şartname"
+      ],
+      "answer": "Tapu ve arsa payınızı, risk tespiti ve tebligatları, imar hakkını, paylaşım tablosunu, net/brüt alanları, teknik şartnameyi, teslim süresini, teminatı, gecikme cezasını, kira/taşınma düzenini ve fesih koşullarını yazılı olarak kontrol edin. Boş belge veya geniş vekâlet imzalamayın. Karar ve sözleşme öncesinde bağımsız avukat, mimar ve inşaat mühendisinden görüş alın.",
+      "sources": [
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6306.htm",
+        "https://www.mevzuat.gov.tr/mevzuatmetin/1.5/6098.htm"
+      ],
+      "source_ids": [
+        "6306-kanun",
+        "borclar-kanunu"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "kumtas-ucretsiz-kesif",
+      "category": "kumtas_hizmet",
+      "question": "Kumtaş İnşaat ücretsiz keşif yapıyor mu?",
+      "aliases": [
+        "ücretsiz keşif var mı",
+        "binam için ön değerlendirme istiyorum"
+      ],
+      "keywords": [
+        "Kumtaş",
+        "ücretsiz keşif",
+        "ön değerlendirme"
+      ],
+      "answer": "Kumtaş İnşaat'ın paylaştığı hizmet bilgilerine göre kentsel dönüşüm için ücretsiz ön keşif ve ön değerlendirme talep edebilirsiniz. Binanın adresi, tapu/arsa payı bilgileri, mevcut kat ve bağımsız bölüm sayısı ile varsa imar belgeleri ilk değerlendirmeyi kolaylaştırır. Resmî riskli yapı tespiti ve belediye işlemleri ayrıca yetkili kurumlarca yürütülür.",
+      "sources": [
+        "https://kentseldönüşüm.com.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "kumtas-odeme",
+      "category": "kumtas_hizmet",
+      "question": "Kumtaş İnşaat ödeme planı nasıl?",
+      "aliases": [
+        "peşin ödeme indirimi var mı",
+        "12 taksit kampanyası nedir"
+      ],
+      "keywords": [
+        "Kumtaş",
+        "ödeme planı",
+        "yüzde 20",
+        "12 taksit"
+      ],
+      "answer": "Kumtaş İnşaat'ın paylaştığı kampanya koşullarında peşin ödemede yüzde 20 indirim ve kalan tutar için 12 taksit seçeneği belirtilmiştir. Bu teklifin geçerliliği, proje, sözleşme tarihi ve yazılı teklif koşullarına göre teyit edilmelidir. Kesin bedel ve ödeme planı sözleşme ekinde gösterilmelidir.",
+      "sources": [
+        "https://kentseldönüşüm.com.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    },
+    {
+      "id": "kumtas-sozlesme",
+      "category": "kumtas_hizmet",
+      "question": "Kumtaş İnşaat sözleşme ve teminat konusunda ne sunuyor?",
+      "aliases": [
+        "avukat eşliğinde sözleşme yapılıyor mu",
+        "noter sözleşmesi ve teminat var mı"
+      ],
+      "keywords": [
+        "Kumtaş",
+        "noter",
+        "avukat",
+        "teminat",
+        "sözleşme"
+      ],
+      "answer": "Kumtaş İnşaat'ın tanıtımında sözleşmenin avukat eşliğinde ve noter süreciyle güvence altına alınması, teminat ve net fiyat koşullarının yazılı hale getirilmesi vurgulanmaktadır. Her proje için geçerli somut teminat türü, tutarı ve şartları teklif ve sözleşme metninde açıkça belirtilmelidir; sözlü beyanla yetinmeyin.",
+      "sources": [
+        "https://kentseldönüşüm.com.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": false
+    },
+    {
+      "id": "kumtas-iletisim",
+      "category": "kumtas_hizmet",
+      "question": "Kumtaş İnşaat'a nasıl ulaşırım?",
+      "aliases": [
+        "Kumtaş telefon numarası",
+        "WhatsApp iletişim"
+      ],
+      "keywords": [
+        "Kumtaş",
+        "telefon",
+        "WhatsApp",
+        "iletişim"
+      ],
+      "answer": "Kumtaş İnşaat için daha önce paylaşılan WhatsApp iletişim numarası 0543 181 34 85'tir. Ofis telefonu ve adres bilgisi değişebileceğinden güncel iletişim bilgisini şirketin resmî iletişim sayfasından teyit edin.",
+      "sources": [
+        "https://kentseldönüşüm.com.tr/"
+      ],
+      "source_ids": [
+        "6306-kanun"
+      ],
+      "reviewed_at": "2026-12-21",
+      "dynamic": true
+    }
+  ]
+}
