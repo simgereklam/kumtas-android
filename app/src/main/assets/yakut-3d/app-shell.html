@@ -238,6 +238,8 @@
   }
 
   .hero-logo-halo {
+    position: relative;
+    isolation: isolate;
     width: 88vw;
     max-width: 430px;
     padding: 0;
@@ -247,12 +249,70 @@
     justify-content: center;
   }
 
+  /* Soft electric-blue breathing glow behind the untouched original logo. */
+  .hero-logo-halo::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -9% -7%;
+    border-radius: 50%;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse at center,
+        rgba(0, 217, 255, 0.52) 0%,
+        rgba(0, 145, 255, 0.30) 34%,
+        rgba(0, 105, 255, 0.13) 58%,
+        rgba(0, 105, 255, 0) 76%);
+    filter: blur(17px);
+    opacity: 0.42;
+    transform: scale(0.91);
+    animation: kumtasLogoBluePulse 3.8s ease-in-out infinite;
+  }
+
   .hero-company-logo {
+    position: relative;
+    z-index: 1;
     width: 100%;
     height: auto;
     max-height: 50dvh;
     display: block;
-    filter: drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40));
+    filter:
+      drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40))
+      drop-shadow(0 0 5px rgba(0, 190, 255, 0.22));
+    animation: kumtasLogoEdgeGlow 3.8s ease-in-out infinite;
+  }
+
+  @keyframes kumtasLogoBluePulse {
+    0%, 100% {
+      opacity: 0.28;
+      transform: scale(0.91);
+      filter: blur(19px);
+    }
+    50% {
+      opacity: 0.88;
+      transform: scale(1.045);
+      filter: blur(13px);
+    }
+  }
+
+  @keyframes kumtasLogoEdgeGlow {
+    0%, 100% {
+      filter:
+        drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40))
+        drop-shadow(0 0 3px rgba(0, 190, 255, 0.16));
+    }
+    50% {
+      filter:
+        drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40))
+        drop-shadow(0 0 10px rgba(0, 217, 255, 0.58));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero-logo-halo::before,
+    .hero-company-logo {
+      animation: none !important;
+    }
   }
 
   /* ---- 3B. Live Website Subpage Container (solid white bg hides native home video cleanly!) ---- */
