@@ -474,12 +474,25 @@ jobs:
 
           with zipfile.ZipFile(base_apk) as base, zipfile.ZipFile(source_apk) as src:
               base_faq = json.loads(base.read('assets/yakut-sesler/extra-faq.json'))
+              base_manifest = json.loads(base.read('assets/yakut-sesler/manifest.json'))
+              legacy_files = {item['file'] for item in base_faq.values()}
+              legacy_payloads = {
+                  name: base.read(f'assets/yakut-sesler/{name}')
+                  for name in legacy_files
+              }
+              legacy_manifest = {
+                  answer: name for answer, name in base_manifest.items()
+                  if name in legacy_files
+              }
               knowledge = json.loads(src.read('assets/yakut-bilgi-bankasi.json'))
               manifest = json.loads(src.read('assets/yakut-sesler/manifest.json'))
               mp3_names = [n for n in src.namelist()
                            if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
-              assert len(mp3_names) == 703, f'Expected 703 total MP3s, got {len(mp3_names)}'
+              assert len(mp3_names) == 703, f'Expected 703 source MP3s, got {len(mp3_names)}'
+              assert len(legacy_payloads) == 128 and len(legacy_manifest) == 128
 
+              # Keep the exact audio files used by the 128 pre-existing FAQ records.
+              manifest.update(legacy_manifest)
               merged = dict(base_faq)
               mapped = 0
               for entry in knowledge['entries']:
@@ -498,10 +511,12 @@ jobs:
                   old_mp3.unlink()
               for name in mp3_names:
                   (dst / Path(name).name).write_bytes(src.read(name))
+              for name, payload in legacy_payloads.items():
+                  (dst / name).write_bytes(payload)
 
-          assert len(list(dst.glob('*.mp3'))) == 703
+          assert len(list(dst.glob('*.mp3'))) == 831
           assert len(merged) >= 600, f'Expected merged FAQ set, got {len(merged)}'
-          print(f'Installed {mapped} new Q&A MP3 mappings; 703 local MP3 files; {len(merged)} FAQ records.')
+          print(f'Installed {mapped} new Q&A MP3 mappings; 831 local MP3 files including 128 legacy FAQ recordings; {len(merged)} FAQ records.')
           print('Java/Kotlin, UI, navigation, audio engine, controller and command parser remain unchanged.')
           PY
 
@@ -560,11 +575,11 @@ jobs:
               assert three_size > 400_000, f'three.module.min.js too small: {three_size}'
               assert seda_enc > 20_000_000, f'Expected Seda FULL 66M encoder (>20MB), got {seda_enc}'
               mp3s = [n for n in names if n.startswith('assets/yakut-sesler/') and n.endswith('.mp3')]
-              assert len(mp3s) == 703, f'Expected 703 bundled MP3s, found {len(mp3s)}'
+              assert len(mp3s) == 831, f'Expected 831 bundled MP3s (500 Q&A + 203 site + 128 legacy FAQ), found {len(mp3s)}'
               faq = __import__('json').loads(z.read('assets/yakut-sesler/extra-faq.json'))
               assert len(faq) >= 600, f'Expected merged 500 Q&A FAQ records, found {len(faq)}'
               manifest = __import__('json').loads(z.read('assets/yakut-sesler/manifest.json'))
-              assert len(manifest) == 703, f'Expected 703 manifest entries, found {len(manifest)}'
+              assert len(manifest) == 831, f'Expected 831 manifest entries, found {len(manifest)}'
               offline_htmls = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.html')]
               assert len(offline_htmls) >= 19, f'Expected >=19 bundled offline HTML pages, found {len(offline_htmls)}'
               offline_webps = [n for n in names if n.startswith('assets/offline-site/') and n.endswith('.webp')]
