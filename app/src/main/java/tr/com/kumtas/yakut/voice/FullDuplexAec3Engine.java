@@ -981,9 +981,9 @@ public final class FullDuplexAec3Engine {
                     if (sileroReady) {
                         boolean vadSpeech = sileroVad.isSpeechActive();
                         float baseStartRms = (useHwDsp && hwAecActive)
-                                ? (strictStandby ? 0.0055f : 0.0022f)
-                                : (strictStandby ? 0.012f : 0.006f);
-                        float vadMinRms = Math.max(baseStartRms, idleNoiseFloor * 2.0f);
+                                ? (strictStandby ? 0.0055f : 0.0032f)
+                                : (strictStandby ? 0.012f : 0.0075f);
+                        float vadMinRms = Math.max(baseStartRms, idleNoiseFloor * 2.2f);
                         if (!inUtterance) {
                             if (vadSpeech && cleanRms >= vadMinRms) {
                                 inUtterance = true;
@@ -1038,11 +1038,11 @@ public final class FullDuplexAec3Engine {
                                 trailingSilenceFrames = 0;
 
                                 float basePeak = (useHwDsp && hwAecActive)
-                                        ? (strictStandby ? 0.0065f : 0.0030f)
-                                        : (strictStandby ? 0.014f : 0.008f);
+                                        ? (strictStandby ? 0.0065f : 0.0042f)
+                                        : (strictStandby ? 0.014f : 0.010f);
                                 float minPeak = fromBarge
                                         ? 0.0025f
-                                        : Math.max(basePeak, idleNoiseFloor * 2.1f);
+                                        : Math.max(basePeak, idleNoiseFloor * 2.3f);
                                 if (finalLen >= 3200 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, fromBarge));
@@ -1053,9 +1053,9 @@ public final class FullDuplexAec3Engine {
                         // Safe fallback while Silero ONNX initializes during the first ~200ms of startup
                         float startThresh = strictStandby
                                 ? Math.max(0.016f, idleNoiseFloor * 2.8f)
-                                : Math.max(0.010f, idleNoiseFloor * 2.2f);
+                                : Math.max(0.012f, idleNoiseFloor * 2.4f);
                         float peakKeep = Math.min(0.016f, uttPeakRms * 0.12f);
-                        float keepThresh = Math.max(Math.max(0.008f, idleNoiseFloor * 2.0f), peakKeep);
+                        float keepThresh = Math.max(Math.max(0.0095f, idleNoiseFloor * 2.2f), peakKeep);
 
                         if (!inUtterance) {
                             if (cleanRms >= startThresh && cleanZcr <= 0.60f) {
@@ -1112,7 +1112,7 @@ public final class FullDuplexAec3Engine {
 
                                 float minPeak = fromBarge
                                         ? 0.004f
-                                        : Math.max(strictStandby ? 0.016f : 0.010f, idleNoiseFloor * 2.4f);
+                                        : Math.max(strictStandby ? 0.016f : 0.012f, idleNoiseFloor * 2.6f);
                                 if (finalLen >= 3200 && peak >= minPeak) {
                                     final float[] clip = Arrays.copyOf(uttBuf, finalLen);
                                     eventExecutor.execute(() -> listener.onSpeechSegment(clip, fromBarge));
