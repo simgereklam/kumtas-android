@@ -131,27 +131,40 @@ jobs:
                   raise ValueError('empty answer')
               filename = f'kb-{entry_id}.mp3'
               target = asset_dir / filename
-              communicate = edge_tts.Communicate(answer, 'tr-TR-EmelNeural')
-              await communicate.save(str(target))
-              if not target.is_file() or target.stat().st_size < 500:
-                  raise RuntimeError(f'MP3 missing or too small: {filename}')
-              return answer, filename
+              last_error = None
+              for attempt in range(4):
+                  try:
+                      communicate = edge_tts.Communicate(answer, 'tr-TR-EmelNeural')
+                      await communicate.save(str(target))
+                      if not target.is_file() or target.stat().st_size < 500:
+                          raise RuntimeError(f'MP3 missing or too small: {filename}')
+                      return answer, filename
+                  except Exception as exc:
+                      last_error = exc
+                      if attempt < 3:
+                          await asyncio.sleep(1.5 * (attempt + 1))
+              raise RuntimeError(f'{type(last_error).__name__}: {last_error}')
 
           async def main():
               global generated
-              for entry in entries:
+              for index, entry in enumerate(entries, start=1):
                   try:
                       answer, filename = await make_one(entry)
                       manifest[answer] = filename
                       generated += 1
+                      if index % 25 == 0:
+                          print(f'Emel MP3 progress: {generated}/{len(entries)}', flush=True)
+                      await asyncio.sleep(0.25)
                   except Exception as exc:
-                      failed.append(f"{entry.get('id', '?')}: {exc}")
+                      failed.append(f"{entry.get('id', '?')}: {type(exc).__name__}: {exc}")
+                      if len(failed) <= 10:
+                          print(f"MP3 ERROR {entry.get('id', '?')}: {type(exc).__name__}: {exc}", flush=True)
               manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8')
-              print(f'Generated {generated}/{len(entries)} offline Emel Neural Q&A MP3 recordings')
+              print(f'Generated {generated}/{len(entries)} offline Emel Neural Q&A MP3 recordings', flush=True)
               if failed:
-                  print('Failed recordings:', *failed, sep='\\n')
+                  print(f'Failed recordings: {len(failed)}', *failed[:10], sep='\\n', flush=True)
               assert len(entries) == 500, f'Expected exactly 500 offline Q&A entries, found {len(entries)}'
-          assert generated == 500, f'Incomplete Q&A MP3 recordings: {generated}/500'
+              assert generated == 500, f'Incomplete Q&A MP3 recordings: {generated}/500'
 
           asyncio.run(main())
           PY
