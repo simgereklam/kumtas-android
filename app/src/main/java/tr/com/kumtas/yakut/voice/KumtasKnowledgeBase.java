@@ -151,10 +151,11 @@ public final class KumtasKnowledgeBase {
         String n = CommandParser.normalize(rawQuestion);
         if (n.isEmpty()) return null;
 
-        // Prefer the richer local Q&A answer only when no exact studio recording
-        // already exists for that answer. Existing MP3 answers keep their priority.
+        // Always return the matched local Q&A answer phrase. Its exact manifest mapping
+        // selects either an existing studio recording or the generated offline Emel MP3.
+        // Returning the phrase is required so newly generated Q&A recordings are reachable.
         List<String> structuredAnswer = matchStructuredQuestion(n);
-        if (structuredAnswer != null && !hasBundledMapping(structuredAnswer.get(0))) {
+        if (structuredAnswer != null) {
             return structuredAnswer;
         }
 
