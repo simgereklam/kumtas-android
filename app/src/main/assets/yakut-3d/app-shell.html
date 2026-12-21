@@ -238,8 +238,6 @@
   }
 
   .hero-logo-halo {
-    position: relative;
-    isolation: isolate;
     width: 88vw;
     max-width: 430px;
     padding: 0;
@@ -249,70 +247,25 @@
     justify-content: center;
   }
 
-  /* Soft electric-blue breathing glow behind the untouched original logo. */
-  .hero-logo-halo::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: -9% -7%;
-    border-radius: 50%;
-    pointer-events: none;
-    background:
-      radial-gradient(ellipse at center,
-        rgba(0, 217, 255, 0.52) 0%,
-        rgba(0, 145, 255, 0.30) 34%,
-        rgba(0, 105, 255, 0.13) 58%,
-        rgba(0, 105, 255, 0) 76%);
-    filter: blur(17px);
-    opacity: 0.42;
-    transform: scale(0.91);
-    animation: kumtasLogoBluePulse 3.8s ease-in-out infinite;
-  }
-
   .hero-company-logo {
-    position: relative;
-    z-index: 1;
     width: 100%;
     height: auto;
     max-height: 50dvh;
     display: block;
-    filter:
-      drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40))
-      drop-shadow(0 0 5px rgba(0, 190, 255, 0.22));
-    animation: kumtasLogoEdgeGlow 3.8s ease-in-out infinite;
   }
 
-  @keyframes kumtasLogoBluePulse {
-    0%, 100% {
-      opacity: 0.28;
-      transform: scale(0.91);
-      filter: blur(19px);
-    }
-    50% {
-      opacity: 0.88;
-      transform: scale(1.045);
-      filter: blur(13px);
-    }
+  /* Mavi nefes efekti yalnızca KUMTAŞ İNŞAAT harflerinin dolgu renginde görünür. */
+  .hero-logo-text {
+    animation: kumtasTextFillPulse 3.8s ease-in-out infinite;
   }
 
-  @keyframes kumtasLogoEdgeGlow {
-    0%, 100% {
-      filter:
-        drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40))
-        drop-shadow(0 0 3px rgba(0, 190, 255, 0.16));
-    }
-    50% {
-      filter:
-        drop-shadow(0 3px 7px rgba(4, 22, 48, 0.40))
-        drop-shadow(0 0 10px rgba(0, 217, 255, 0.58));
-    }
+  @keyframes kumtasTextFillPulse {
+    0%, 100% { fill: #0755a6; }
+    50% { fill: #168bd0; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .hero-logo-halo::before,
-    .hero-company-logo {
-      animation: none !important;
-    }
+    .hero-logo-text { animation: none !important; }
   }
 
   /* ---- 3B. Live Website Subpage Container (solid white bg hides native home video cleanly!) ---- */
@@ -529,7 +482,7 @@
               <g fill="#0755a6" stroke="#ffffff" stroke-width="2.2" paint-order="stroke fill">
                 <path d="M687 228.2 756.6 182.6V485H687ZM775.8 129.8 867 65V302.6L888.6 285.8V165.8L984.6 228.2 867 326.6V401L939 485H775.8ZM907.8 362.6 982.2 302.6V451.4Z"/>
               </g>
-              <g fill="#0755a6" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="150">
+              <g class="hero-logo-text" fill="#0755a6" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="150">
                 <text x="836" y="650" textLength="830" lengthAdjust="spacingAndGlyphs">KUMTAŞ</text>
                 <text x="836" y="825" textLength="730" lengthAdjust="spacingAndGlyphs">İNŞAAT</text>
               </g>
