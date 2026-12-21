@@ -640,6 +640,38 @@
         }
       }
 
+      // Horizontal swipe navigation between the APK's existing pages.
+      // Vertical scrolling and interactive controls keep their normal behavior.
+      var SWIPE_PAGES = Object.keys(PAGE_TITLES);
+      function installSwipeNavigation(targetDoc) {
+        if (!targetDoc || targetDoc.__kumtasSwipeReady) return;
+        targetDoc.__kumtasSwipeReady = true;
+        var startX = 0, startY = 0, started = false;
+        targetDoc.addEventListener('touchstart', function (ev) {
+          if (!ev.touches || ev.touches.length !== 1) { started = false; return; }
+          var t = ev.target;
+          if (t && t.closest && t.closest('input,textarea,select,button,a,[contenteditable="true"],video,[data-no-page-swipe]')) { started = false; return; }
+          if (drawer && drawer.classList.contains('open')) { started = false; return; }
+          startX = ev.touches[0].clientX;
+          startY = ev.touches[0].clientY;
+          started = true;
+        }, {passive:true});
+        targetDoc.addEventListener('touchend', function (ev) {
+          if (!started || !ev.changedTouches || ev.changedTouches.length !== 1) return;
+          started = false;
+          var dx = ev.changedTouches[0].clientX - startX;
+          var dy = ev.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) < 85 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+          var active = document.querySelector('.drawer-btn.active[data-page]');
+          var current = active ? active.getAttribute('data-page') : 'index.html';
+          var index = SWIPE_PAGES.indexOf(current);
+          if (index < 0) index = 0;
+          var next = dx < 0 ? Math.min(SWIPE_PAGES.length - 1, index + 1) : Math.max(0, index - 1);
+          if (next !== index) navigateTo(SWIPE_PAGES[next]);
+        }, {passive:true});
+      }
+      installSwipeNavigation(document);
+
       window.__kumtasNavigate = navigateTo;
       window.__kumtasGoHome = showHome;
 
@@ -649,6 +681,7 @@
         try {
           var doc = pageFrame.contentDocument;
           if (!doc || !doc.body) return;
+          installSwipeNavigation(doc);
           var style = doc.getElementById('kumtas-iframe-polish');
           if (!style) {
             style = doc.createElement('style');
