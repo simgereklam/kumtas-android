@@ -103,6 +103,53 @@ jobs:
           print(f'Bundled {img_count} Kumtas WebP photos ({img_bytes/1024:.1f} KB total)')
           assert img_count >= 20, f'Too few Kumtas photos bundled: {img_count}'
           PY
+          # Generate a local Emel Neural MP3 for every structured offline Q&A answer.
+          # These recordings are bundled into the APK; playback does not fetch audio from the website.
+          python3 -m pip install -q edge-tts
+          python3 - <<'PY'
+          import asyncio, json, re
+          from pathlib import Path
+          import edge_tts
+
+          asset_dir = Path('app/src/main/assets/yakut-sesler')
+          bank_path = Path('app/src/main/assets/yakut-bilgi-bankasi.json')
+          manifest_path = asset_dir / 'manifest.json'
+          bank = json.loads(bank_path.read_text(encoding='utf-8'))
+          manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+          entries = bank.get('entries', [])
+          generated = 0
+          failed = []
+
+          async def make_one(entry):
+              answer = entry.get('answer', '').strip()
+              entry_id = re.sub(r'[^a-zA-Z0-9_-]+', '-', entry.get('id', f'entry-{generated}')).strip('-')
+              if not answer:
+                  raise ValueError('empty answer')
+              filename = f'kb-{entry_id}.mp3'
+              target = asset_dir / filename
+              communicate = edge_tts.Communicate(answer, 'tr-TR-EmelNeural')
+              await communicate.save(str(target))
+              if not target.is_file() or target.stat().st_size < 500:
+                  raise RuntimeError(f'MP3 missing or too small: {filename}')
+              return answer, filename
+
+          async def main():
+              global generated
+              for entry in entries:
+                  try:
+                      answer, filename = await make_one(entry)
+                      manifest[answer] = filename
+                      generated += 1
+                  except Exception as exc:
+                      failed.append(f"{entry.get('id', '?')}: {exc}")
+              manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8')
+              print(f'Generated {generated}/{len(entries)} offline Emel Neural Q&A MP3 recordings')
+              if failed:
+                  print('Failed recordings:', *failed, sep='\\n')
+              assert generated == len(entries), f'Incomplete Q&A MP3 recordings: {generated}/{len(entries)}'
+
+          asyncio.run(main())
+          PY
           rm -rf /tmp/kentseldonusum-voice
 
       - name: Run Unit Tests & Build APK
