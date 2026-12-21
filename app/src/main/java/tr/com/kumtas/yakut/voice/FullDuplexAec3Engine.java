@@ -976,6 +976,7 @@ public final class FullDuplexAec3Engine {
                         continue;
                     }
 
+                    // Standby pickup is intentionally less sensitive to distant TV and room noise.
                     // ---- C3. Silent / Paused / Post-Barge-In Neural Silero VAD Speech Segmenter ----
                     boolean strictStandby = !pausedNow && wakeWordStandby;
                     if (sileroReady) {
